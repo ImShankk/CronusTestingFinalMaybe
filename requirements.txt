@@ -14,5 +14,11 @@ webrtcvad-wheels>=2.0.14; sys_platform == "win32"
 webrtcvad>=2.0.10; sys_platform != "win32"
 # Windows ships no timezone database
 tzdata>=2024.1
+# Numbers, dates and times in spoken form (chronos/speakable.py)
+num2words>=0.5
+# The desktop app: Edge WebView2 windows and the tray icon
+pywebview>=6.0; sys_platform == "win32"
+pystray>=0.19; sys_platform == "win32"
+pillow>=10.0; sys_platform == "win32"
 # Tests
 pytest>=8.0

@@ -10,8 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import log
+    from chronos import history, log
     monkeypatch.setattr(log, "_file", open(tmp_path / "test.log", "a", encoding="utf-8"))
     monkeypatch.setattr(log, "QUIET", True)
+    # ...and record conversations in a temp folder, never the real history
+    monkeypatch.setattr(history, "HIST_DIR", tmp_path / "conversations")
     yield
     log._file.close()

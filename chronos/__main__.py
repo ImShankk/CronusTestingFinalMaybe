@@ -271,6 +271,8 @@ def main() -> int:
     f.add_argument("--port", type=int, default=0)
     f.add_argument("--no-browser", action="store_true")
     sub.add_parser("mcp")
+    dk = sub.add_parser("desktop", help="the desktop app: tray, companion, full window")
+    dk.add_argument("--background", action="store_true", help="start in the tray, no window")
     v = sub.add_parser("voices")
     v.add_argument("voices", nargs="*")
     d = sub.add_parser("doctor")
@@ -303,6 +305,9 @@ def main() -> int:
             sys.stdout.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    if args.cmd == "desktop":
+        from chronos import desktop
+        return desktop.run(background=args.background)
     return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices,
             "doctor": cmd_doctor}.get(args.cmd, cmd_talk)(args)
 

@@ -50,12 +50,16 @@ def run_voices(engine, job, load, prepare, generate):
             list(generate(model, state, "Warming up."))      # first call compiles kernels
             firsts, rtfs, files = [], [], []
             for i, text in enumerate(job["lines"], 1):
+                # Fed one sentence at a time, the way Chronos's voice feeds an
+                # engine, so "first audio" means the same thing for every engine.
                 t = time.perf_counter()
                 first, chunks = None, []
-                for chunk in generate(model, state, text):
-                    if first is None:
-                        first = time.perf_counter() - t
-                    chunks.append(np.asarray(chunk, dtype=np.float32).reshape(-1))
+                for sentence in split_sentences(text):
+                    for chunk in generate(model, state, sentence):
+                        if first is None:
+                            first = time.perf_counter() - t
+                        chunks.append(np.asarray(chunk, dtype=np.float32).reshape(-1))
+                    chunks.append(np.zeros(int(model_rate(model) * 0.17), dtype=np.float32))
                 total = time.perf_counter() - t
                 name = f"{engine}__{voice.replace('/', '-').replace(',', '+')}__{i}.wav"
                 dur = write_wav(out / name, np.concatenate(chunks), model_rate(model))
@@ -69,6 +73,11 @@ def run_voices(engine, job, load, prepare, generate):
         except Exception as e:
             results.append({"engine": engine, "voice": voice, "error": f"{type(e).__name__}: {e}"[:300]})
     print("RESULT " + json.dumps(results), flush=True)
+
+
+def split_sentences(text):
+    import re
+    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
 
 
 def model_rate(model):

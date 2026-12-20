@@ -46,9 +46,11 @@ ENGINES = {
               "about": "Very light ONNX voices on the CPU.",
               "voices": ["en_GB-alan-medium", "en_GB-northern_english_male-medium", "en_GB-cori-high",
                          "en_GB-jenny_dioco-medium", "en_GB-alba-medium"]},
-    "pocket": {"python": LAB / "pocket" / "Scripts" / "python.exe", "licence": "see model card",
-               "about": "Kyutai Pocket TTS, 100M parameters on the CPU (leaves the GPU free).",
-               "voices": ["alba", "marius", "javert", "fantine"] + [f"ref-{v}" for v in REF_VOICES]},
+    "pocket": {"python": LAB / "pocket" / "Scripts" / "python.exe", "licence": "code MIT; weights: see huggingface.co/kyutai/pocket-tts (not verified here)",
+               "about": "Kyutai Pocket TTS, 100M parameters on the CPU (leaves the GPU free). Built-in voices; "
+                        "its voice-copying weights are gated behind a Hugging Face sign-in, so they're not used.",
+               "voices": ["george", "charles", "paul", "michael", "peter_yearsley", "stuart_bell", "bill_boerst",
+                          "caro_davy", "jane", "mary", "eve", "alba", "marius", "javert"]},
     "chatterbox": {"python": LAB / "chatterbox" / "Scripts" / "python.exe", "licence": "MIT",
                    "about": "Chatterbox Turbo, 350M, GPU. Expressive; takes its timbre from a reference clip "
                             "(here: synthetic British voices from Kokoro).",
@@ -97,6 +99,43 @@ def run_engine(name, spec, lines):
     return res
 
 
+def _words(text):
+    import re
+    t = speakable(text).lower().replace("-", " ")
+    return re.sub(r"[^a-z0-9' ]+", " ", t).split()
+
+
+def _wer(ref, hyp):
+    d = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        prev, d[0] = d[0], i
+        for j, h in enumerate(hyp, 1):
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (r != h))
+    return d[-1] / max(len(ref), 1)
+
+
+def score(results, lines):
+    """Intelligibility: Whisper transcribes every clip; word accuracy against the
+    intended text. Measures clarity and pronunciation, not naturalness."""
+    from chronos.ears import _add_cuda_dll_dirs
+    _add_cuda_dll_dirs()                     # cuBLAS/cuDNN come from torch/lib, as in Chronos
+    from faster_whisper import WhisperModel
+    try:
+        model = WhisperModel("small.en", device="cuda", compute_type="float16")
+    except Exception:
+        model = WhisperModel("small.en", device="cpu", compute_type="int8")
+    refs = [_words(l) for l in lines]
+    for r in results:
+        if r.get("error") or "accuracy" in r:
+            continue
+        errs = []
+        for ref, f in zip(refs, r["files"]):
+            segs, _ = model.transcribe(str(AUDIO / f), language="en", beam_size=5)
+            errs.append(_wer(ref, _words(" ".join(s.text for s in segs))))
+        r["accuracy"] = round(100 * (1 - sum(errs) / len(errs)), 1)
+        print(f"    {r['engine']:<11} {r['voice']:<34} word accuracy {r['accuracy']}%")
+
+
 def build_page(results, lines):
     def esc(s):
         return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -116,7 +155,9 @@ def build_page(results, lines):
             voices.append(
                 f'<div class="voice"><h3>{esc(r["voice"])}</h3>'
                 f'<p class="m">first audio <b>{r["first_audio_s"]} s</b> · <b>{r["realtime_x"]}×</b> real time'
-                f' · GPU <b>{r["gpu_mb"]} MB</b> · load {r["load_s"]} s</p>{players}</div>')
+                f' · GPU <b>{r["gpu_mb"]} MB</b> · load {r["load_s"]} s'
+                + (f' · heard right <b>{r["accuracy"]}%</b>' if "accuracy" in r else "")
+                + f'</p>{players}</div>')
         cards.append(f'<section><h2>{esc(name)} <small>{esc(spec["licence"])}</small></h2>'
                      f'<p class="about">{esc(spec["about"])}</p><div class="grid">{"".join(voices)}</div></section>')
     script = "".join(f"<li>{esc(l)}</li>" for l in lines)
@@ -135,13 +176,19 @@ h2{{margin:40px 0 4px;font-weight:600}} h2 small{{color:var(--muted);font-weight
 .line span{{width:16px;color:var(--muted);font-size:12px}} audio{{width:100%;height:30px}} .err p{{color:#e0867a;font-size:13px}}
 </style></head><body><main>
 <h1>Chronos voice lab</h1><p class="lead">Same six lines, every candidate voice. Listen with the headphones or
-speakers you'll use with Chronos, then tell Chronos (or me) which engine and voice to use. Measured on this PC.</p>
+speakers you'll use with Chronos, then tell Chronos (or me) which engine and voice to use. Measured on this PC,
+each line fed one sentence at a time the way Chronos speaks: <b>first audio</b> is how long until the first sentence
+can start playing; <b>real time</b> is how many times faster than speech it renders (above 1 keeps up);
+<b>heard right</b> is the share of words speech recognition transcribed exactly as intended (clarity and
+pronunciation, not naturalness).</p>
 <ol>{script}</ol>{''.join(cards)}</main></body></html>"""
     (OUT / "audition.html").write_text(html, encoding="utf-8")
 
 
 def main():
     wanted = [a for a in sys.argv[1:] if not a.startswith("-")] or list(ENGINES)
+    if "--score-only" in sys.argv:          # re-score and rebuild the page, render nothing
+        wanted = []
     AUDIO.mkdir(parents=True, exist_ok=True)
     lines = [speakable(l) for l in LINES]
     make_refs()
@@ -152,6 +199,10 @@ def main():
         if res is not None:
             results = [r for r in results if r["engine"] != name] + res
             store.write_text(json.dumps(results, indent=1), encoding="utf-8")
+    if "--no-score" not in sys.argv:
+        print("  scoring intelligibility (Whisper transcribes every clip)...", flush=True)
+        score(results, lines)
+        store.write_text(json.dumps(results, indent=1), encoding="utf-8")
     build_page(results, LINES)
     page = OUT / "audition.html"
     print(f"audition page: {page}")

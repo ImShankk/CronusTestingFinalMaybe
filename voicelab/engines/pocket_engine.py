@@ -21,8 +21,8 @@ def prepare(model, voice):
 
 
 def generate(model, state, text):
-    audio = model.generate_audio(state, text)
-    yield audio.detach().float().cpu().numpy().reshape(-1) if hasattr(audio, "detach") else audio
+    for chunk in model.generate_audio_stream(state, text):      # streams: honest first-audio time
+        yield chunk.detach().float().cpu().numpy().reshape(-1)
 
 
 if __name__ == "__main__":

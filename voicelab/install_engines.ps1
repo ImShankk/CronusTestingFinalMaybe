@@ -24,7 +24,7 @@ foreach ($e in $Engines) {
     }
     "pocket" {
       $p = New-Env "pocket"; & $p -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-      & $p -m pip install -q pocket-tts soundfile numpy
+      & $p -m pip install -q pocket-tts soundfile numpy "tokenizers<1.0"   # 1.0 dropped get_vocab_size
     }
     "chatterbox" {
       $p = New-Env "chatterbox"

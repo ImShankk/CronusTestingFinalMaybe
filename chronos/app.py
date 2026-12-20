@@ -21,7 +21,7 @@ import webbrowser
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import clock, console, gate, window
+from chronos import clock, console, gate, history, window
 from chronos.brain import Brain, saved_session
 from chronos.bus import Bus
 from chronos.config import STATE_DIR, save_key
@@ -118,6 +118,8 @@ class Chronos:
         self.brain = Brain(cfg, can_use_tool=self._gate)
         self.brain_ok = False
         self.server = FaceServer(self.bus, int(cfg.get("face_port") or 8790), self._from_thread)
+        from chronos.api import DesktopApi
+        self.server.api = DesktopApi(self)
         self.turn: asyncio.Task | None = None
         self.pending: dict | None = None
         self.confirm: tuple[str, float] | None = None
@@ -253,8 +255,10 @@ class Chronos:
         self.mouth.set_ticking(True)
         stamped = f"{clock.stamp(self.now())} {text}"
         spoken: list[str] = []
+        tools: list[str] = []
         cap = SpokenCaption(self.bus)
         t0 = time.time()
+        finished = False
         try:
             async for kind, val in self.brain.ask(stamped):
                 if kind == "say":
@@ -269,12 +273,15 @@ class Chronos:
                 elif kind == "tool":
                     self.bus.set_activity(tool_label(str(val)))
                     log(f"[tool] {val}")
+                    tools.append(str(val)[:200])
                     self.mouth.set_ticking(True)
                 elif kind == "error":
                     self.report_error(str(val))
             if spoken:
                 say(f"[{self.name.lower()}] {' '.join(spoken)}")
+            finished = True
         finally:
+            history.record(text, " ".join(spoken), tools, interrupted=not finished)
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
             if not self.mouth.speaking and not self.pending:

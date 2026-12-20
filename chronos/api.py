@@ -1,0 +1,260 @@
+"""The full app's data, served by the face server under /api/ (token required,
+reads included). Everything stays on this machine.
+
+  GET  /api/history      recent conversation turns
+  GET  /api/reminders    upcoming reminders       POST /api/reminders/cancel {id}
+  GET  /api/memory/tree  vault notes              GET  /api/memory/file?path=
+                                                  POST /api/memory/file {path, text}
+  GET  /api/settings     editable settings        POST /api/settings {key, value}
+  GET  /api/voices       voices + lab results     POST /api/voice/try {voice}
+  GET  /api/health       what's loaded and how it's doing
+  GET  /api/activity     the engine log's tail
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+from chronos import clock, history
+from chronos.config import STATE_DIR, save_key
+
+LOG_FILE = STATE_DIR / "chronos.log"
+
+# key: (kind, options, label, applies) ; applies: "live" or "restart"
+SETTINGS = {
+    "user_name": ("text", None, "What Chronos calls you", "restart"),
+    "timezone": ("text", None, "Time zone (IANA, blank = this PC's)", "restart"),
+    "voice": ("text", None, "Voice", "live"),
+    "speed": ("number", [0.8, 1.5], "Speaking rate", "live"),
+    "mic_mode": ("choice", ["ptt", "wake", "open"], "Microphone", "live"),
+    "ptt_key": ("text", None, "Talk key", "restart"),
+    "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
+    "thinking_tick": ("bool", None, "Tick while thinking", "live"),
+    "model": ("text", None, "Claude model", "restart"),
+    "effort": ("choice", ["low", "medium", "high"], "Reasoning effort", "restart"),
+    "deep_model": ("text", None, "Model for \u201cthink harder\u201d (blank = same)", "restart"),
+    "stt_model": ("choice", ["tiny.en", "base.en", "small.en", "medium.en"], "Speech recognition model", "restart"),
+    "stt_device": ("choice", ["auto", "cuda", "cpu"], "Speech recognition device", "restart"),
+    "tts_device": ("choice", ["auto", "cuda", "cpu"], "Voice device", "restart"),
+    "resume_last_session": ("bool", None, "Pick up the last conversation", "restart"),
+    "resume_within_hours": ("number", [0, 168], "\u2026if it's newer than (hours)", "restart"),
+}
+KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
+TRY_LINE = "Morning. You've got a couple of things coming up today. Want me to run through them?"
+STARTED = time.time()
+
+
+class ApiError(Exception):
+    def __init__(self, code: int, msg: str):
+        super().__init__(msg)
+        self.code = code
+
+
+def valid_voice(v: str) -> bool:
+    parts = [p.strip() for p in str(v).split(",") if p.strip()]
+    return 0 < len(parts) <= 3 and all(len(p) <= 24 and p[:1] in "ab" and p[1:2] in "fm" and p[2:3] == "_"
+                                       and p[3:].isalpha() for p in parts) and len({p[0] for p in parts}) == 1
+
+
+def coerce(key: str, value):
+    if key not in SETTINGS:
+        raise ApiError(400, f"{key} can't be changed here")
+    kind, opts, _, _ = SETTINGS[key]
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise ApiError(400, "expected true or false")
+        return value
+    if kind == "number":
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise ApiError(400, "expected a number")
+        if not opts[0] <= v <= opts[1]:
+            raise ApiError(400, f"between {opts[0]} and {opts[1]}")
+        return round(v, 2)
+    v = str(value).strip()[:200]
+    if kind == "choice" and v not in opts:
+        raise ApiError(400, f"one of {', '.join(opts)}")
+    if key == "voice" and not valid_voice(v):
+        raise ApiError(400, "a Kokoro voice like bm_george, or up to three of one accent joined by commas")
+    return v
+
+
+def vault_path(vault: Path, rel: str) -> Path:
+    """A note inside the vault, never outside it (no .., no absolute paths)."""
+    root = vault.resolve()
+    p = (root / str(rel)).resolve()
+    if p != root and root not in p.parents:
+        raise ApiError(403, "outside the vault")
+    if p.suffix.lower() != ".md":
+        raise ApiError(400, "notes only (.md)")
+    return p
+
+
+class DesktopApi:
+    def __init__(self, app):
+        self.app = app
+
+    @property
+    def vault(self) -> Path:
+        return Path(self.app.cfg.get("vault_dir") or "vault")
+
+    # ---- reads ---------------------------------------------------------------
+    def get(self, path: str, q: dict):
+        if path == "/api/history":
+            return {"turns": history.recent(min(int(q.get("limit", 200)), 1000))}
+        if path == "/api/reminders":
+            return {"reminders": [self._reminder(r) for r in self.app.store.all()]}
+        if path == "/api/memory/tree":
+            return {"notes": self._tree()}
+        if path == "/api/memory/file":
+            p = vault_path(self.vault, q.get("path", ""))
+            if not p.exists():
+                raise ApiError(404, "no such note")
+            return {"path": q.get("path"), "text": p.read_text(encoding="utf-8", errors="replace"),
+                    "mtime": p.stat().st_mtime}
+        if path == "/api/settings":
+            cfg = self.app.cfg
+            return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3],
+                                  "value": cfg.get(k)} for k, s in SETTINGS.items()],
+                    "permissions": cfg.get("permission_mode", "ask")}
+        if path == "/api/voices":
+            return self._voices()
+        if path == "/api/health":
+            return self._health()
+        if path == "/api/activity":
+            n = min(int(q.get("lines", 300)), 2000)
+            try:
+                lines = LOG_FILE.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
+            except OSError:
+                lines = []
+            return {"lines": lines}
+        raise ApiError(404, "not found")
+
+    # ---- changes ---------------------------------------------------------------
+    def post(self, path: str, data: dict):
+        app = self.app
+        if path == "/api/reminders/cancel":
+            r = app.store.cancel(int(data.get("id", 0)))
+            if r is None:
+                raise ApiError(404, "no such reminder")
+            return {"cancelled": r.id}       # the reminder loop republishes within 2 s
+        if path == "/api/memory/file":
+            p = vault_path(self.vault, data.get("path", ""))
+            text = str(data.get("text", ""))
+            if len(text) > 2_000_000:
+                raise ApiError(400, "too large")
+            if p.exists() and data.get("mtime") and abs(p.stat().st_mtime - float(data["mtime"])) > 0.001:
+                raise ApiError(409, "the note changed since you opened it; reload it first")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".md.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, p)
+            return {"saved": data.get("path"), "mtime": p.stat().st_mtime}
+        if path == "/api/settings":
+            key = str(data.get("key", ""))
+            value = coerce(key, data.get("value"))
+            save_key(key, value)
+            app.cfg[key] = value
+            live = self._apply(key, value)
+            return {"key": key, "value": value, "applied": "live" if live else "restart"}
+        if path == "/api/voice/try":
+            voice = coerce("voice", data.get("voice"))
+            if not self._set_voice(voice):
+                raise ApiError(409, "the voice engine isn't ready yet")
+            app.mouth.stop()
+            app.mouth.say(TRY_LINE)
+            return {"trying": voice}
+        raise ApiError(404, "not found")
+
+    # ---- helpers -----------------------------------------------------------------
+    def _apply(self, key, value) -> bool:
+        app = self.app
+        if key == "voice":
+            return self._set_voice(value)
+        if key == "speed":
+            eng = app.mouth.engine
+            if eng is not None and hasattr(eng, "speed"):
+                eng.speed = float(value)
+                return True
+            return False
+        if key == "mic_mode":
+            if app.ears is None or app.loop is None:
+                return False
+            app.loop.call_soon_threadsafe(app.set_mic_mode, value)
+            return True
+        if key == "thinking_tick":
+            return True
+        return False
+
+    def _set_voice(self, voice: str) -> bool:
+        eng = self.app.mouth.engine
+        if eng is None or getattr(eng, "name", "") != "kokoro":
+            return False
+        if getattr(eng.pipe, "lang_code", voice[0]) != voice[0]:
+            return False                 # other accent: needs a restart
+        eng.voice = voice
+        return True
+
+    def _reminder(self, r):
+        d = {k: v for k, v in vars(r).items() if isinstance(v, (str, int, float, bool, type(None)))}
+        try:
+            due = r.due_dt.astimezone(self.app.tz)
+            d["due_local"] = due.strftime("%a %d %b, %H:%M")
+            d["when"] = clock.spoken_when(due, self.app.now())
+        except Exception:
+            pass
+        return d
+
+    def _tree(self):
+        root = self.vault.resolve()
+        notes = []
+        if root.exists():
+            for p in sorted(root.rglob("*.md")):
+                if any(part.startswith(".") for part in p.relative_to(root).parts):
+                    continue
+                st = p.stat()
+                notes.append({"path": p.relative_to(root).as_posix(), "size": st.st_size, "mtime": st.st_mtime})
+        return notes
+
+    def _voices(self):
+        lab = []
+        try:
+            lab = json.loads((STATE_DIR / "voicelab" / "results.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        eng = self.app.mouth.engine
+        current = getattr(eng, "voice", None) or self.app.cfg.get("voice")
+        return {"current": current, "saved": self.app.cfg.get("voice"), "speed": self.app.cfg.get("speed"),
+                "engine": getattr(eng, "name", None), "kokoro": KOKORO_UK,
+                "lab": [r for r in lab if not r.get("error")], "lab_page": (STATE_DIR / "voicelab" / "audition.html").exists()}
+
+    def _health(self):
+        app = self.app
+        eng = app.mouth.engine
+        h = {"uptime_s": round(time.time() - STARTED), "pid": os.getpid(),
+             "desktop": bool(os.environ.get("CHRONOS_DESKTOP")),
+             "voice": {"engine": getattr(eng, "name", None), "voice": getattr(eng, "voice", None),
+                       "device": getattr(eng, "device", None)},
+             "ears": {"mode": app.mic_mode, "model": app.cfg.get("stt_model"),
+                      "device": getattr(app.ears, "device", None) if app.ears else None},
+             "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
+             "permissions": app.cfg.get("permission_mode", "ask"),
+             "reminders": len(app.store.all())}
+        try:
+            import torch
+            if torch.cuda.is_available():
+                free, total = torch.cuda.mem_get_info()
+                h["gpu"] = {"name": torch.cuda.get_device_name(0), "used_mb": round((total - free) / 2**20),
+                            "total_mb": round(total / 2**20),
+                            "chronos_mb": round(torch.cuda.memory_reserved() / 2**20)}
+        except Exception:
+            pass
+        try:
+            lines = LOG_FILE.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+            h["recent_problems"] = [l for l in lines if any(w in l.lower() for w in ("error", "failed", "traceback"))][-8:]
+        except OSError:
+            h["recent_problems"] = []
+        return h

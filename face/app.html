@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronos</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root {
+    --bg0: #040507; --bg1: #090b0f; --bg2: #0e1117; --bg3: #141821;
+    --line: #1c212b; --line2: #262c38;
+    --ink: #e4e8ee; --ink2: #b9c0cc; --muted: #8b94a3; --faint: #4f5663;
+    --accent: #6fc3df; --accent-dim: rgba(111,195,223,.14); --accent-line: rgba(111,195,223,.32);
+    --warn: #f0a73a; --bad: #e0867a; --good: #7fcfa0;
+    --display: "Cinzel", "Trajan Pro", Georgia, serif;
+    --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg0); color: var(--ink); font: 14px/1.5 var(--ui); }
+  body { display: grid; grid-template-columns: 236px 1fr; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; }
+  ::selection { background: var(--accent-dim); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 8px; border: 2px solid var(--bg1); }
+
+  /* sidebar */
+  aside { background: var(--bg1); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .dial { height: 196px; position: relative; border-bottom: 1px solid var(--line); }
+  .dial iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .brand { padding: 14px 18px 8px; font-family: var(--display); letter-spacing: .5em; font-size: 13px; color: var(--ink2); }
+  nav { padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; }
+  nav button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 8px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  nav button:hover { background: var(--bg2); color: var(--ink2); }
+  nav button.on { background: var(--accent-dim); color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); }
+  nav .ico { width: 16px; text-align: center; color: var(--faint); font-family: var(--mono); font-size: 12px; }
+  nav button.on .ico { color: var(--accent); }
+  nav .badge { margin-left: auto; font-size: 11px; color: var(--accent); }
+  .side-foot { margin-top: auto; padding: 12px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--muted); }
+  .side-foot .row { display: flex; justify-content: space-between; gap: 8px; }
+  .side-foot b { color: var(--ink2); font-weight: 500; }
+
+  /* main */
+  main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  header.top { height: 52px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+  header.top h1 { margin: 0; font: 500 15px var(--ui); letter-spacing: .02em; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  header.top .sp { flex: 1; }
+  .view { display: none; flex: 1; min-height: 0; overflow: auto; padding: 22px 24px 28px; }
+  .view.on { display: block; }
+  .view.split { padding: 0; }
+  .view.split.on { display: grid; }
+
+  .btn { cursor: pointer; border: 1px solid var(--line2); background: var(--bg2); color: var(--ink2); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  .btn:hover { border-color: var(--accent-line); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #041016; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger:hover { border-color: rgba(224,134,122,.5); color: var(--bad); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  input[type=text], input[type=number], select, textarea {
+    background: var(--bg2); border: 1px solid var(--line2); color: var(--ink); border-radius: 8px; padding: 7px 10px; font: inherit; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent-line); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  .panel { background: var(--bg1); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .panel h3 { margin: 0 0 10px; font: 600 11px var(--ui); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .empty { color: var(--faint); padding: 30px 0; text-align: center; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: var(--bg3); border: 1px solid var(--line2); border-radius: 10px; padding: 10px 14px; font-size: 13px; opacity: 0; transform: translateY(8px); transition: .25s; pointer-events: none; z-index: 20; }
+  .toast.on { opacity: 1; transform: none; }
+
+  /* permission banner (every view) */
+  #perm { display: none; margin: 14px 24px 0; border: 1px solid rgba(240,167,58,.45); background: rgba(240,167,58,.07); border-radius: 12px; padding: 12px 16px; }
+  #perm.on { display: block; }
+  #perm .q { font: 600 11px var(--ui); letter-spacing: .14em; color: var(--warn); text-transform: uppercase; }
+  #perm .what { font-size: 16px; margin: 4px 0 6px; }
+  #perm pre { margin: 0 0 10px; font: 12px/1.5 var(--mono); color: var(--muted); max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  #perm .row { display: flex; gap: 8px; }
+  #perm .yes { background: var(--warn); border-color: var(--warn); color: #161006; font-weight: 600; }
+
+  /* conversation */
+  #v-chat { grid-template-columns: 1fr 340px; }
+  .chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .log { flex: 1; overflow: auto; padding: 22px 28px 10px; display: flex; flex-direction: column; gap: 16px; }
+  .turn { display: flex; flex-direction: column; gap: 6px; max-width: 760px; }
+  .turn .you { align-self: flex-end; background: var(--bg3); border: 1px solid var(--line2); padding: 8px 12px; border-radius: 12px 12px 4px 12px; color: var(--ink2); max-width: 80%; white-space: pre-wrap; }
+  .turn .me { padding: 2px 2px; color: var(--ink); white-space: pre-wrap; }
+  .turn .meta { font-size: 11.5px; color: var(--faint); display: flex; gap: 8px; flex-wrap: wrap; }
+  .turn .tool { font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .turn .cut { color: var(--warn); }
+  .day { align-self: center; font-size: 11px; letter-spacing: .14em; color: var(--faint); text-transform: uppercase; margin-top: 8px; }
+  .live { color: var(--accent); font-size: 13px; min-height: 20px; padding: 0 28px; }
+  .compose { display: flex; gap: 10px; padding: 12px 28px 18px; }
+  .compose input { flex: 1; padding: 10px 14px; border-radius: 10px; }
+  .side { overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--bg1); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .card h4 { margin: 0; font-size: 13px; color: var(--accent); font-weight: 600; }
+  .card pre { margin: 8px 0 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--ink2); max-height: 50vh; overflow: auto; }
+  .card a { color: var(--accent); }
+  .x { all: unset; cursor: pointer; color: var(--faint); } .x:hover { color: var(--ink); }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:hover td { background: rgba(255,255,255,.015); }
+
+  /* memory */
+  #v-memory { grid-template-columns: 300px 1fr; }
+  .notes { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .notes .filter { padding: 14px; border-bottom: 1px solid var(--line); }
+  .notes .filter input { width: 100%; }
+  .notes ul { list-style: none; margin: 0; padding: 6px 8px 20px; overflow: auto; flex: 1; }
+  .notes li.folder { padding: 12px 8px 4px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .notes li.note { padding: 6px 10px; border-radius: 7px; cursor: pointer; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notes li.note:hover { background: var(--bg2); }
+  .notes li.note.on { background: var(--accent-dim); color: var(--ink); }
+  .editor { display: flex; flex-direction: column; min-height: 0; }
+  .editor .bar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .editor .bar .path { font-family: var(--mono); font-size: 12.5px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor textarea { flex: 1; border: 0; border-radius: 0; background: var(--bg0); padding: 18px 22px; font: 13px/1.65 var(--mono); resize: none; color: var(--ink2); }
+
+  /* settings */
+  .field { display: grid; grid-template-columns: 260px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .field label { color: var(--ink2); }
+  .field .note { font-size: 12px; color: var(--faint); min-width: 120px; text-align: right; }
+  .field .note.ok { color: var(--good); } .field .note.bad { color: var(--bad); } .field .note.later { color: var(--warn); }
+  .switch { position: relative; width: 38px; height: 22px; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: var(--bg3); border: 1px solid var(--line2); border-radius: 999px; transition: .2s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: .2s; }
+  .switch input:checked + span { background: var(--accent-dim); border-color: var(--accent-line); }
+  .switch input:checked + span::after { left: 19px; background: var(--accent); }
+
+  /* voice */
+  .voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .voice { background: var(--bg1); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .voice.cur { border-color: var(--accent-line); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .voice b { font-family: var(--mono); font-weight: 400; color: var(--ink); }
+  .voice .row { display: flex; gap: 6px; }
+  .lab iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: var(--bg0); }
+
+  /* activity */
+  .logview { font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+  .logview .t { color: var(--ink2); } .logview .e { color: var(--bad); } .logview .k { color: var(--accent); }
+
+  /* health */
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--faint); }
+  .meter { height: 6px; border-radius: 6px; background: var(--bg3); overflow: hidden; margin-top: 8px; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--faint); }
+  .dot.ok { background: var(--good); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+</style>
+</head>
+<body>
+<aside>
+  <div class="dial"><iframe src="/?view=mini" title="Chronos state" tabindex="-1"></iframe></div>
+  <div class="brand">CHRONOS</div>
+  <nav id="nav">
+    <button data-v="chat" class="on"><span class="ico">&#x25CB;</span>Conversation</button>
+    <button data-v="reminders"><span class="ico">&#x25F7;</span>Reminders<span class="badge" id="remCount"></span></button>
+    <button data-v="memory"><span class="ico">&#x2261;</span>Memory</button>
+    <button data-v="voice"><span class="ico">&#x223F;</span>Voice</button>
+    <button data-v="settings"><span class="ico">&#x2699;</span>Settings</button>
+    <button data-v="activity"><span class="ico">&#x2192;</span>Activity</button>
+    <button data-v="health"><span class="ico">&#x2665;</span>Health</button>
+  </nav>
+  <div class="side-foot">
+    <div class="row"><span>Microphone</span><b id="fMic">-</b></div>
+    <div class="row"><span>Permissions</span><b id="fPerm">-</b></div>
+    <div class="row"><span>Model</span><b id="fModel">-</b></div>
+    <div class="row" id="deskRow" style="display:none">
+      <button class="btn" id="toCompanion" style="flex:1">Companion</button>
+      <button class="btn" id="toHide" title="Hide to the tray">Hide</button>
+    </div>
+  </div>
+</aside>
+
+<main>
+  <header class="top"><h1 id="title">Conversation</h1><span class="sub" id="subtitle"></span><span class="sp"></span><span class="sub" id="clock"></span></header>
+  <div id="perm" role="alertdialog" aria-live="assertive">
+    <div class="q">Permission needed</div>
+    <div class="what" id="permWhat"></div>
+    <pre id="permDetail"></pre>
+    <div class="row"><button class="btn yes" id="permYes">Allow</button><button class="btn" id="permNo">Deny</button>
+      <span class="muted" style="margin-left:auto;font-size:12.5px">or answer out loud</span></div>
+  </div>
+
+  <section class="view split on" id="v-chat">
+    <div class="chat">
+      <div class="log" id="log"></div>
+      <div class="live" id="live"></div>
+      <div class="compose"><input type="text" id="ask" placeholder="Type to Chronos…" autocomplete="off">
+        <button class="btn" id="stop" title="Stop talking / cancel">Stop</button></div>
+    </div>
+    <div class="side">
+      <div class="panel"><h3>On screen</h3><div id="cards"><div class="faint">Things Chronos shows you appear here.</div></div></div>
+      <div class="panel"><h3>Coming up</h3><div id="soon" class="faint">Nothing scheduled.</div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-reminders">
+    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts.</p>
+    <table><thead><tr><th>Reminder</th><th>When</th><th>Repeats</th><th></th></tr></thead><tbody id="remRows"></tbody></table>
+    <div class="empty" id="remEmpty">No reminders.</div>
+  </section>
+
+  <section class="view split" id="v-memory">
+    <div class="notes"><div class="filter"><input type="text" id="noteFilter" placeholder="Filter notes…"></div><ul id="noteList"></ul></div>
+    <div class="editor">
+      <div class="bar"><span class="path" id="notePath">Pick a note. This is Chronos's memory: plain markdown in the vault, yours to read and edit.</span>
+        <button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
+      <textarea id="noteText" spellcheck="false" disabled></textarea>
+    </div>
+  </section>
+
+  <section class="view" id="v-voice">
+    <div class="panel" style="margin-bottom:16px">
+      <h3>Current voice</h3>
+      <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+        <div><b id="vCur" style="font-family:var(--mono)">-</b> <span class="muted" id="vEng"></span></div>
+        <label class="muted">Rate <input type="range" id="vSpeed" min="0.8" max="1.5" step="0.05" style="vertical-align:middle;accent-color:var(--accent)"> <b id="vSpeedVal"></b></label>
+        <span class="muted" id="vNote"></span>
+      </div>
+    </div>
+    <h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.14em;text-transform:uppercase">British voices</h3>
+    <p class="muted" style="margin-top:4px">Try plays a sample in that voice right now; Use keeps it.</p>
+    <div class="voices" id="voiceList"></div>
+    <div class="lab" id="labWrap" style="margin-top:24px;display:none">
+      <h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.14em;text-transform:uppercase">Voice lab: every engine compared</h3>
+      <iframe id="labFrame" title="Voice lab"></iframe>
+    </div>
+  </section>
+
+  <section class="view" id="v-settings">
+    <div id="settingsList"></div>
+    <div class="panel" id="deskSettings" style="margin-top:20px;display:none">
+      <h3>Desktop app</h3>
+      <div class="field"><label>Companion always on top</label><span><label class="switch"><input type="checkbox" id="sTop"><span></span></label></span><span class="note"></span></div>
+      <div class="field"><label>Launch at login</label><span><label class="switch"><input type="checkbox" id="sLogin"><span></span></label></span><span class="note">Task Manager &gt; Startup apps</span></div>
+      <div class="field"><label>Engine</label><span><button class="btn" id="sRestart">Restart engine</button></span><span class="note">applies settings marked "after restart"</span></div>
+    </div>
+    <div class="panel" style="margin-top:20px">
+      <h3>Permissions</h3>
+      <p style="margin:0" id="permMode"></p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Anything that changes your computer or the outside world is asked first. Say "stop asking for permission" or "start asking again" to switch; reading and memory notes never ask.</p>
+    </div>
+  </section>
+
+  <section class="view" id="v-activity">
+    <div style="display:flex;gap:10px;margin-bottom:12px"><input type="text" id="actFilter" placeholder="Filter (e.g. tool, error, turn)…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
+    <div class="logview" id="actLog"></div>
+  </section>
+
+  <section class="view" id="v-health">
+    <div class="grid" id="healthGrid"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = "__CHRONOS_TOKEN__";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const desk = () => (window.pywebview && window.pywebview.api) || null;
+
+async function api(path, body) {
+  const opt = { headers: { "X-Chronos-Token": TOKEN, "Content-Type": "application/json" }, cache: "no-store" };
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2600); }
+function linkify(s) { return esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
+const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+
+/* ---------- navigation ---------- */
+const TITLES = { chat: "Conversation", reminders: "Reminders", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
+let view = "chat";
+function show(v) {
+  view = v;
+  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
+  $("title").textContent = TITLES[v]; $("subtitle").textContent = "";
+  ({ chat: loadHistory, reminders: loadReminders, memory: loadNotes, voice: loadVoices, settings: loadSettings, activity: loadActivity, health: loadHealth }[v] || (() => {}))();
+}
+document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b.dataset.v));
+
+/* ---------- live state (same feed as the face) ---------- */
+let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "";
+async function poll() {
+  try {
+    S = await (await fetch("/state", { cache: "no-store" })).json();
+    renderLive();
+  } catch (e) { $("live").textContent = "Chronos is restarting…"; }
+  setTimeout(poll, 250);
+}
+function renderLive() {
+  const i = S.info || {};
+  $("fMic").textContent = { ptt: "talk key", wake: "wake word", open: "always on", off: "off" }[i.mic] || i.mic || "-";
+  $("fPerm").textContent = i.permissions === "auto" ? "auto" : "ask first";
+  $("fModel").textContent = (i.model || "-").replace("claude-", "") + (i.effort ? " · " + i.effort : "");
+  const caps = S.captions || [];
+  const cur = caps.length ? caps[caps.length - 1] : null;
+  $("live").textContent = S.state === "thinking" ? (S.activity ? S.activity + "…" : "Thinking…")
+    : S.state === "speaking" && cur ? cur.text : S.state === "listening" ? "Listening…" : "";
+  if (lastState && lastState !== "idle" && S.state === "idle" && view === "chat") setTimeout(loadHistory, 400);
+  lastState = S.state;
+  // permission
+  const p = S.pending;
+  $("perm").classList.toggle("on", !!p);
+  if (p && p.id !== lastPerm) { $("permWhat").textContent = p.what || p.tool || "Chronos wants to act"; $("permDetail").textContent = p.detail || ""; }
+  lastPerm = p ? p.id : null;
+  // cards
+  const key = JSON.stringify((S.cards || []).map((c) => c.seq));
+  if (key !== lastCards) {
+    lastCards = key;
+    $("cards").innerHTML = (S.cards || []).length ? S.cards.slice().reverse().map((c) =>
+      `<div class="card"><header><h4>${esc(c.title)}</h4><button class="x" data-seq="${c.seq}" title="Close">&times;</button></header><pre>${linkify(c.text)}</pre></div>`).join("")
+      : `<div class="faint">Things Chronos shows you appear here.</div>`;
+    $("cards").querySelectorAll(".x").forEach((b) => b.onclick = () => api("/dismiss", { seq: +b.dataset.seq }).catch(() => {}));
+  }
+  // reminders
+  const rk = JSON.stringify(S.reminders || []);
+  if (rk !== lastRem) {
+    lastRem = rk;
+    const rs = S.reminders || [];
+    $("remCount").textContent = rs.length || "";
+    $("soon").innerHTML = rs.length ? rs.map((r) => `<div style="padding:4px 0;border-top:1px solid var(--line)"><div>${esc(r.text)}</div><div class="faint" style="font-size:12px">${esc(r.when)}</div></div>`).join("") : "Nothing scheduled.";
+    if (view === "reminders") loadReminders();
+  }
+}
+$("permYes").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: true }).catch(() => {});
+$("permNo").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: false }).catch(() => {});
+
+/* ---------- conversation ---------- */
+let lastHist = "";
+async function loadHistory() {
+  try {
+    const { turns } = await api("/api/history?limit=300");
+    const key = turns.length + ":" + (turns.length ? turns[turns.length - 1].t : 0);
+    if (key === lastHist) return;
+    lastHist = key;
+    const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    let html = "", lastDay = "";
+    for (const t of turns) {
+      const d = day(t.t);
+      if (d !== lastDay) { html += `<div class="day">${esc(d)}</div>`; lastDay = d; }
+      const tools = (t.tools || []).map((x) => `<span class="tool">${esc(String(x).split("(")[0].replace("mcp__chronos__", ""))}</span>`).join("");
+      html += `<div class="turn"><div class="you">${esc(t.you)}</div>
+        <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
+        <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}</div></div>`;
+    }
+    log.innerHTML = html || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
+    if (atBottom || !log.dataset.seen) log.scrollTop = log.scrollHeight;
+    log.dataset.seen = "1";
+  } catch (e) { $("log").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+$("ask").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && $("ask").value.trim()) { api("/ask", { text: $("ask").value.trim() }).catch(() => {}); $("ask").value = ""; }
+});
+$("stop").onclick = () => api("/interrupt", {}).catch(() => {});
+
+/* ---------- reminders ---------- */
+async function loadReminders() {
+  try {
+    const { reminders } = await api("/api/reminders");
+    $("remEmpty").style.display = reminders.length ? "none" : "block";
+    $("remRows").innerHTML = reminders.map((r) => `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
+      <td class="muted">${esc(r.repeat || "")}</td><td style="text-align:right"><button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
+    $("remRows").querySelectorAll("button").forEach((b) => b.onclick = async () => {
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Cancel"; }, 3000); return; }
+      try { await api("/api/reminders/cancel", { id: +b.dataset.id }); toast("Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }
+    });
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- memory ---------- */
+let notes = [], openNote = null;
+async function loadNotes() {
+  try { notes = (await api("/api/memory/tree")).notes; renderNotes(); $("subtitle").textContent = `${notes.length} notes in the vault`; }
+  catch (e) { toast(e.message); }
+}
+function renderNotes() {
+  const f = $("noteFilter").value.toLowerCase();
+  let html = "", folder = null;
+  for (const n of notes.filter((n) => n.path.toLowerCase().includes(f))) {
+    const parts = n.path.split("/"), dir = parts.slice(0, -1).join(" / ") || "Vault";
+    if (dir !== folder) { html += `<li class="folder">${esc(dir)}</li>`; folder = dir; }
+    html += `<li class="note${openNote && openNote.path === n.path ? " on" : ""}" data-p="${esc(n.path)}" title="${esc(n.path)}">${esc(parts[parts.length - 1].replace(/\.md$/, ""))}</li>`;
+  }
+  $("noteList").innerHTML = html || `<li class="faint" style="padding:12px">No notes match.</li>`;
+  $("noteList").querySelectorAll(".note").forEach((li) => li.onclick = () => openNoteAt(li.dataset.p));
+}
+async function openNoteAt(path) {
+  if (openNote && $("noteText").value !== openNote.text && !confirm("Discard your unsaved changes to this note?")) return;
+  try {
+    openNote = await api("/api/memory/file?path=" + encodeURIComponent(path));
+    $("notePath").textContent = openNote.path; $("noteText").value = openNote.text;
+    $("noteText").disabled = false; $("noteSave").disabled = false; $("noteReload").disabled = false; renderNotes();
+  } catch (e) { toast(e.message); }
+}
+$("noteFilter").oninput = renderNotes;
+$("noteReload").onclick = () => { if (openNote) { const p = openNote.path; openNote.text = $("noteText").value; openNote = null; openNoteAt(p); } };
+$("noteSave").onclick = async () => {
+  if (!openNote) return;
+  try {
+    const r = await api("/api/memory/file", { path: openNote.path, text: $("noteText").value, mtime: openNote.mtime });
+    openNote.mtime = r.mtime; openNote.text = $("noteText").value; toast("Saved to the vault");
+  } catch (e) { toast(e.message); }
+};
+addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "s" && view === "memory") { e.preventDefault(); $("noteSave").click(); } });
+
+/* ---------- voice ---------- */
+async function loadVoices() {
+  try {
+    const v = await api("/api/voices");
+    $("vCur").textContent = v.current || "-";
+    $("vEng").textContent = v.engine ? `(${v.engine}${v.saved && v.saved !== v.current ? `, saved: ${v.saved}` : ""})` : "(voice engine loading)";
+    $("vSpeed").value = v.speed || 1; $("vSpeedVal").textContent = (+v.speed || 1).toFixed(2);
+    const lab = {}; for (const r of v.lab || []) if (r.engine === "kokoro") lab[r.voice] = r;
+    const blends = (v.lab || []).filter((r) => r.engine === "kokoro" && r.voice.includes(",")).map((r) => r.voice);
+    $("voiceList").innerHTML = [...v.kokoro, ...blends].map((name) => {
+      const r = lab[name];
+      const m = r ? `${r.first_audio_s}s to first word${r.accuracy != null ? ` · ${r.accuracy}% heard right` : ""}` : "";
+      return `<div class="voice${name === v.current ? " cur" : ""}"><b>${esc(name)}</b><span class="faint" style="font-size:12px">${esc(describe(name))}${m ? "<br>" + esc(m) : ""}</span>
+        <div class="row"><button class="btn" data-try="${esc(name)}">Try</button><button class="btn${name === v.saved ? "" : " primary"}" data-use="${esc(name)}" ${name === v.saved ? "disabled" : ""}>${name === v.saved ? "In use" : "Use"}</button></div></div>`;
+    }).join("");
+    $("voiceList").querySelectorAll("[data-try]").forEach((b) => b.onclick = () => api("/api/voice/try", { voice: b.dataset.try }).then(() => { toast("Playing a sample…"); setTimeout(loadVoices, 300); }).catch((e) => toast(e.message)));
+    $("voiceList").querySelectorAll("[data-use]").forEach((b) => b.onclick = () => api("/api/settings", { key: "voice", value: b.dataset.use }).then((r) => { toast(r.applied === "live" ? "Voice changed" : "Voice saved; restart the engine to hear it"); loadVoices(); }).catch((e) => toast(e.message)));
+    if (v.lab_page) { $("labWrap").style.display = "block"; if (!$("labFrame").src) $("labFrame").src = "/voicelab/audition.html"; }
+  } catch (e) { toast(e.message); }
+}
+function describe(n) {
+  if (n.includes(",")) return "blend of " + n.split(",").join(" + ");
+  return (n[1] === "m" ? "British male" : "British female");
+}
+$("vSpeed").oninput = () => $("vSpeedVal").textContent = (+$("vSpeed").value).toFixed(2);
+$("vSpeed").onchange = () => api("/api/settings", { key: "speed", value: +$("vSpeed").value }).then(() => toast("Rate saved")).catch((e) => toast(e.message));
+
+/* ---------- settings ---------- */
+async function loadSettings() {
+  try {
+    const { settings, permissions } = await api("/api/settings");
+    $("permMode").innerHTML = permissions === "auto" ? `<span class="dot warn"></span>Acting without asking (auto)` : `<span class="dot ok"></span>Asking before anything that changes the world`;
+    $("settingsList").innerHTML = `<div class="panel"><h3>Chronos</h3>${settings.map((s) => {
+      let input;
+      if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
+      else if (s.kind === "choice") input = `<select data-k="${s.key}">${s.options.map((o) => `<option ${o === s.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+      else if (s.kind === "number") input = `<input type="number" data-k="${s.key}" value="${esc(s.value)}" min="${s.options[0]}" max="${s.options[1]}" step="any" style="width:120px">`;
+      else input = `<input type="text" data-k="${s.key}" value="${esc(s.value)}" style="width:min(420px,100%)">`;
+      return `<div class="field"><label>${esc(s.label)}</label><span>${input}</span><span class="note" id="n-${s.key}">${s.applies === "restart" ? "after restart" : ""}</span></div>`;
+    }).join("")}</div>`;
+    $("settingsList").querySelectorAll("[data-k]").forEach((el) => el.onchange = async () => {
+      const k = el.dataset.k, note = $("n-" + k);
+      const value = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value;
+      try {
+        const r = await api("/api/settings", { key: k, value });
+        note.textContent = r.applied === "live" ? "saved, applied" : "saved; restart to apply"; note.className = "note " + (r.applied === "live" ? "ok" : "later");
+      } catch (e) { note.textContent = e.message; note.className = "note bad"; }
+    });
+    const d = desk();
+    if (d) {
+      $("deskSettings").style.display = "block";
+      const info = await d.info();
+      $("sTop").checked = info.on_top; $("sLogin").checked = info.autostart;
+    }
+  } catch (e) { toast(e.message); }
+}
+$("sTop").onchange = async () => { const d = desk(); if (d) $("sTop").checked = await d.set_on_top($("sTop").checked); };
+$("sLogin").onchange = async () => { const d = desk(); if (d) { $("sLogin").checked = await d.set_autostart($("sLogin").checked); toast($("sLogin").checked ? "Chronos will start when you sign in" : "Chronos won't start at sign-in"); } };
+$("sRestart").onclick = () => { const d = desk(); if (d) { d.restart_engine(); toast("Restarting the engine (about 20 seconds)…"); } };
+
+/* ---------- activity ---------- */
+let actLines = [];
+async function loadActivity() {
+  try { actLines = (await api("/api/activity?lines=600")).lines; renderActivity(); } catch (e) { toast(e.message); }
+}
+function renderActivity() {
+  const f = $("actFilter").value.toLowerCase();
+  const rows = actLines.filter((l) => !f || l.toLowerCase().includes(f)).slice(-400).reverse();
+  $("actLog").innerHTML = rows.map((l) => {
+    const m = l.match(/^(\S+ \S+) (\[[^\]]+\])?(.*)$/) || [null, "", "", l];
+    const bad = /error|failed|traceback/i.test(l);
+    return `<div${bad ? ' class="e"' : ""}><span class="t">${esc(m[1])}</span> <span class="k">${esc(m[2] || "")}</span>${esc(m[3])}</div>`;
+  }).join("") || `<div class="empty">Nothing logged yet.</div>`;
+  $("subtitle").textContent = `newest first · ${rows.length} lines`;
+}
+$("actFilter").oninput = renderActivity; $("actRefresh").onclick = loadActivity;
+
+/* ---------- health ---------- */
+async function loadHealth() {
+  try {
+    const h = await api("/api/health");
+    const up = h.uptime_s > 3600 ? `${(h.uptime_s / 3600).toFixed(1)} h` : `${Math.round(h.uptime_s / 60)} min`;
+    const kv = (o) => `<div class="kv">${Object.entries(o).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v ?? "-")}</span>`).join("")}</div>`;
+    const panels = [
+      ["Engine", `<span class="dot ok"></span>running` + kv({ uptime: up, process: h.pid, "desktop app": h.desktop ? "yes" : "no" })],
+      ["Brain", `<span class="dot ${h.brain.ok ? "ok" : "warn"}"></span>${h.brain.ok ? "connected" : "not connected yet"}` + kv({ model: h.brain.model, effort: h.brain.effort, permissions: h.permissions })],
+      ["Voice", `<span class="dot ${h.voice.engine ? "ok" : "warn"}"></span>${esc(h.voice.engine || "loading")}` + kv({ voice: h.voice.voice, device: h.voice.device })],
+      ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device })],
+    ];
+    if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
+      kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
+    panels.push(["Reminders", kv({ scheduled: h.reminders })]);
+    panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
+    $("healthGrid").innerHTML = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- desktop app glue ---------- */
+function deskReady() {
+  if (!desk()) return;
+  $("deskRow").style.display = "flex";
+  $("toCompanion").onclick = () => desk().compact();
+  $("toHide").onclick = () => desk().hide();
+}
+addEventListener("pywebviewready", deskReady); deskReady();
+
+function tick() { $("clock").textContent = new Date().toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
+setInterval(tick, 10000); tick();
+setInterval(() => { if (view === "chat") loadHistory(); else if (view === "health") loadHealth(); }, 5000);
+poll(); show("chat");
+</script>
+</body>
+</html>

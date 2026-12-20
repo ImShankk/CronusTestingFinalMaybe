@@ -276,7 +276,7 @@
   <section class="view" id="v-activity">
     <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center">
       <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="log">Engine log</button></div>
-      <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option></select>
+      <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option><option value="computer">Computer and screen</option></select>
       <input type="text" id="actFilter" placeholder="Filter…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
     <table class="acts" id="actTable"><tbody id="actRows"></tbody></table>
     <div class="logview" id="actLog" style="display:none"></div>
@@ -383,7 +383,7 @@ async function loadHistory() {
     for (const t of turns) {
       const d = day(t.t);
       if (d !== lastDay) { html += `<div class="day">${esc(d)}</div>`; lastDay = d; }
-      const tools = (t.tools || []).map((x) => `<span class="tool">${esc(String(x).split("(")[0].replace("mcp__chronos__", ""))}</span>`).join("");
+      const tools = (t.tools || []).map((x) => `<span class="tool">${esc(toolChip(x))}</span>`).join("");
       html += `<div class="turn"><div class="you">${esc(t.you)}</div>
         <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
         <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}</div></div>`;
@@ -585,11 +585,17 @@ async function loadActivity() {
   } catch (e) { toast(e.message); }
 }
 const shortTool = (t) => String(t || "").replace(/^mcp__chronos__/, "").replace(/^mcp__[^_]+__/, "");
+const COMPUTER_TOOL = /^mcp__chronos__(list_windows|window|open_app|open|media|look_at_screen|type_text|press_keys|click)$/;
+function toolChip(x) {
+  const t = String(x || "").split("(")[0];
+  if (t.startsWith("mcp__claude-in-chrome__")) return "browser · " + t.slice(23).replace(/_mcp$/, "").replace(/_/g, " ");
+  return shortTool(t);
+}
 function describeEvent(e) {
   // [tier html, main text, detail, outcome html, problem?]
   if (e.kind === "permission") {
     const cls = { approved: "ok", allowed: "ok", denied: "no", refused: "no", "timed out": "no", interrupted: "no" }[e.decision] || "";
-    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", you: "" }[e.by] || e.by || "";
+    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", you: "" }[e.by] || e.by || "";
     const outcome = `<span class="${cls}">${esc(e.decision)}</span>${by ? ` <span class="faint">· ${esc(by)}</span>` : ""}`;
     return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, e.detail, outcome, cls === "no"];
   }
@@ -626,6 +632,7 @@ function renderActivity() {
     if (kind === "tool" && e.kind !== "tool") continue;
     if (kind === "problems" && !problem) continue;
     if (kind === "memory" && !["checkpoint", "memory_edit"].includes(e.kind) && !(e.kind === "tool" && /memory|vault/i.test(e.summary || e.tool || ""))) continue;
+    if (kind === "computer" && !COMPUTER_TOOL.test(e.tool || "")) continue;
     if (f && !(main + " " + (detail || "") + " " + (e.tool || "")).toLowerCase().includes(f)) continue;
     rows.push(`<tr><td class="when" title="${esc(new Date(e.t * 1000).toLocaleString())}">${esc(when(e.t))}</td><td style="width:1%">${tier}</td>
       <td>${esc(main)}${detail ? `<div class="det">${esc(String(detail).slice(0, 400))}</div>` : ""}</td><td style="white-space:nowrap;text-align:right">${outcome}</td></tr>`);

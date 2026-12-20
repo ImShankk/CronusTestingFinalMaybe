@@ -65,12 +65,29 @@ TOOL_LABELS = {
     "mcp__chronos__show_on_screen": "putting it on screen",
     "mcp__chronos__current_time": "checking the time",
     "mcp__chronos__memory_search": "searching memory",
+    "mcp__chronos__list_windows": "checking your windows",
+    "mcp__chronos__window": "arranging windows",
+    "mcp__chronos__open_app": "opening an app",
+    "mcp__chronos__open": "opening it",
+    "mcp__chronos__media": "pressing a media key",
+    "mcp__chronos__look_at_screen": "looking at your screen",
+    "mcp__chronos__type_text": "typing",
+    "mcp__chronos__press_keys": "pressing keys",
+    "mcp__chronos__click": "clicking",
 }
+
+# Chronos tools each Settings switch turns off (the tool refuses too; this
+# just saves asking for something that would be refused).
+SWITCHED = {"mcp__chronos__look_at_screen": "screen_access"}
+SWITCHED.update({f"mcp__chronos__{n}": "computer_control" for n in
+                 ("list_windows", "window", "open_app", "open", "media", "type_text", "press_keys", "click")})
 
 
 def tool_label(name: str) -> str:
     if name in TOOL_LABELS:
         return TOOL_LABELS[name]
+    if name.startswith("mcp__claude-in-chrome__"):
+        return "working in your browser"
     if name.startswith("mcp__"):
         return "using " + name.split("__")[-1].replace("_", " ")
     return "working"
@@ -111,6 +128,8 @@ class Chronos:
                              "permissions": "auto" if self.auto else "ask"})
         self.mouth = Mouth(cfg, self.bus, mute=mute)
         self.mouth.on_drained = self._after_speech
+        from chronos import computer
+        computer.ON_LOOK = self.bus.looked          # every screen picture lights the face's sign
         self.ears = None
         if not text_only:
             from chronos.ears import Ears
@@ -189,6 +208,13 @@ class Chronos:
         what, detail = gate.describe(tool, tool_input)
         detail = activity.redact(detail)
         entry = dict(tool=tool, tier=r.tier, reason=r.reason, what=what, detail=detail)
+        switch = SWITCHED.get(tool)
+        if switch and not self.cfg.get(switch, True):
+            log(f"[perm] refused, {switch} is off: {what}")
+            activity.record("permission", decision="refused", by="settings", **entry)
+            return PermissionResultDeny(
+                message=f"The person has switched this off in Chronos's Settings ({switch}). "
+                        f"Don't try another way; tell them it's off.", interrupt=False)
         if verdict == "allow":
             by = "rule" if r.tier == risk.LOW else "mode"
             log(f"[perm] {r.tier} risk, allowed by {by}: {what} | {detail[:300]}")

@@ -1,15 +1,21 @@
 """How risky a tool call is. Decided here, in code, never by the model.
 
-  low     Looking, searching, Chronos's own tools, and writing to the memory
-          vault. Never asked.
+  low     Looking, searching, Chronos's own tools, writing to the memory
+          vault, arranging windows, media keys. Never asked.
   medium  Local and recoverable: editing a file in your folders, running an
           ordinary command, starting a helper agent, reading one of your
-          connected accounts. Asked first, unless you've told Chronos to
+          connected accounts, opening an app or a page, closing a window,
+          looking at the screen. Asked first, unless you've told Chronos to
           stop asking ("stop asking for permission").
   high    Destructive, external, or security-relevant: deleting, installing,
           downloading, sending, publishing, touching system settings,
-          credentials, or Chronos's own permission rules. Always asked, in
-          every mode. Nothing can switch that off from inside Chronos.
+          credentials, or Chronos's own permission rules; typing, pressing
+          keys or clicking in another app; running a program file. Always
+          asked, in every mode. Nothing can switch that off from inside
+          Chronos.
+
+Anything that acts on the desktop is refused in background work, whatever
+its tier.
 
 When unsure, a call goes UP a tier, never down: a false alarm costs one
 spoken "yes"; a miss can cost files. Shell commands are judged on the whole
@@ -27,8 +33,10 @@ from chronos.config import ROOT
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 
 # Tools that only look. Pre-approved, so they never even reach the gate.
+# (ToolSearch loads a tool's definition and Skill loads a skill's
+# instructions: text for the model, nothing on the machine changes.)
 READ_ONLY = ["Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch",
-             "TodoWrite", "TaskList", "TaskGet"]
+             "TodoWrite", "TaskList", "TaskGet", "ToolSearch", "Skill"]
 
 _WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 _SHELL_TOOLS = {"Bash", "PowerShell"}
@@ -38,6 +46,9 @@ _SHELL_TOOLS = {"Bash", "PowerShell"}
 class Risk:
     tier: str
     reason: str          # a verb phrase, spoken as "this one {reason}"
+    # Acts on the desktop (windows, keys, the screen): never from background
+    # work, even when the tier alone would allow it.
+    foreground_only: bool = False
 
 
 # ---- paths -------------------------------------------------------------------
@@ -171,12 +182,107 @@ _MCP_READ = re.compile(
     r"export|preview|whoami)(_|$)", re.I)
 
 
-def classify_mcp(tool: str) -> Risk:
+# ---- Chronos's own tools, including its hands on the computer ---------------------
+
+_CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_reminder", "show_on_screen",
+                "memory_search", "list_windows"}
+_PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
+                           r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
+
+
+def classify_open(ti: dict) -> Risk:
+    """Opening a link or a file, judged by what it is."""
+    from chronos import computer
+    target = str(ti.get("target") or "").strip()
+    if not target:
+        return Risk(HIGH, "opens something I can't identify", True)
+    if computer.is_url(target):
+        scheme = target.split(":", 1)[0].lower()
+        if scheme in ("http", "https"):
+            return Risk(MEDIUM, "opens a web page", True)
+        if scheme == "mailto":
+            return Risk(MEDIUM, "starts an email (nothing is sent by itself)", True)
+        if scheme == "ms-settings":
+            return Risk(MEDIUM, "opens a Settings page", True)
+        return Risk(HIGH, "opens a kind of link I don't have a rule for", True)
+    path = computer.resolve_path(target)
+    if ti.get("reveal"):
+        return Risk(LOW, "shows a file in File Explorer", True)
+    if _PROGRAM_FILE.search(path.name):
+        return Risk(HIGH, "runs a program file", True)
+    if path.is_dir():
+        return Risk(LOW, "opens a folder", True)
+    return Risk(MEDIUM, "opens a file", True)
+
+
+def classify_chronos(name: str, ti: dict) -> Risk:
+    if name in _CHRONOS_LOW:
+        return Risk(LOW, "uses one of Chronos's own tools")
+    if name == "window":
+        if str(ti.get("action") or "focus").lower() == "close":
+            return Risk(MEDIUM, "closes a window (the app can still ask to save)", True)
+        return Risk(LOW, "arranges your windows", True)
+    if name == "media":
+        return Risk(LOW, "presses a media or volume key", True)
+    if name == "open_app":
+        return Risk(MEDIUM, "opens an app", True)
+    if name == "open":
+        return classify_open(ti)
+    if name == "look_at_screen":
+        return Risk(MEDIUM, "looks at your screen, and the picture goes to Claude", True)
+    if name == "type_text":
+        return Risk(HIGH, "types into another app", True)
+    if name == "press_keys":
+        return Risk(HIGH, "presses keys in another app", True)
+    if name == "click":
+        return Risk(HIGH, "clicks in another app", True)
+    return Risk(HIGH, f"uses a Chronos tool ({name}) I don't have a rule for")
+
+
+# ---- your real Chrome, through the Claude in Chrome extension ------------------------
+# It is signed in as you, so reading a page is like reading a connected
+# account (medium) and acting on one is like acting on it (high).
+
+# Its tab tools only ever touch the extension's own tab group, never yours.
+_CHROME_LOW = {"list_connected_browsers", "tabs_context_mcp", "shortcuts_list", "tabs_create_mcp",
+               "tabs_close_mcp"}
+_CHROME_MEDIUM = {"navigate": "opens a page in your browser",
+                  "read_page": "reads a page in your browser, signed in as you",
+                  "get_page_text": "reads a page in your browser, signed in as you",
+                  "find": "reads a page in your browser, signed in as you",
+                  "read_console_messages": "reads a page's activity in your browser",
+                  "read_network_requests": "reads a page's activity in your browser",
+                  "resize_window": "resizes your browser window",
+                  "select_browser": "picks which of your browsers to use",
+                  "switch_browser": "picks which of your browsers to use",
+                  "gif_creator": "records the browser tab it's working in"}
+_CHROME_LOOK = {"screenshot", "scroll", "scroll_to", "zoom", "wait", "hover"}
+
+
+def classify_chrome(name: str, ti: dict) -> Risk:
+    if name in _CHROME_LOW:
+        return Risk(LOW, "manages its own tabs in your browser", True)
+    if name in _CHROME_MEDIUM:
+        return Risk(MEDIUM, _CHROME_MEDIUM[name], True)
+    if name == "computer" and str(ti.get("action") or "") in _CHROME_LOOK:
+        return Risk(MEDIUM, "looks at a page in your browser, signed in as you", True)
+    if name in ("computer", "form_input"):
+        return Risk(HIGH, "clicks or types on a website, signed in as you", True)
+    if name == "javascript_tool":
+        return Risk(HIGH, "runs code on a website, signed in as you", True)
+    if name in ("file_upload", "upload_image"):
+        return Risk(HIGH, "uploads something from your PC to a website", True)
+    return Risk(HIGH, "acts in your browser in a way I don't have a rule for", True)
+
+
+def classify_mcp(tool: str, ti: dict | None = None) -> Risk:
     parts = tool.split("__")
     server = parts[1] if len(parts) >= 3 else ""
     name = parts[-1] if parts else tool
     if server == "chronos":
-        return Risk(LOW, "uses one of Chronos's own tools")
+        return classify_chronos(name, ti or {})
+    if server == "claude-in-chrome":
+        return classify_chrome(name, ti or {})
     if _MCP_CHANGE.search(name):
         return Risk(HIGH, "acts on one of your connected accounts")
     if _MCP_READ.search(name):
@@ -195,11 +301,13 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str) -> Risk:
     if tool in _SHELL_TOOLS:
         return classify_command(str(ti.get("command", "")))
     if tool.startswith("mcp__"):
-        return classify_mcp(tool)
+        return classify_mcp(tool, ti)
     if tool in ("Task", "Agent"):
         return Risk(MEDIUM, "starts a helper agent")
-    if tool in ("BashOutput", "TaskOutput"):
+    if tool in ("BashOutput", "TaskOutput", "ListMcpResourcesTool"):
         return Risk(LOW, "only looks")
+    if tool == "ReadMcpResourceTool":
+        return Risk(MEDIUM, "reads one of your connected accounts")
     if tool in ("KillShell", "KillBash", "TaskStop"):
         return Risk(MEDIUM, "stops a command it started")
     return Risk(HIGH, f"uses the {tool} tool, which I don't have a rule for")
@@ -207,11 +315,12 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str) -> Risk:
 
 def decide(risk: Risk, *, auto: bool, background: bool = False) -> str:
     """'allow', 'ask' or 'deny'. Background work (memory checkpoints) has
-    nobody to ask, so anything past low is refused, not queued."""
+    nobody to ask, so anything past low is refused, not queued, and so is
+    anything that acts on the desktop."""
+    if background and (risk.tier != LOW or risk.foreground_only):
+        return "deny"
     if risk.tier == LOW:
         return "allow"
-    if background:
-        return "deny"
     if risk.tier == MEDIUM and auto:
         return "allow"
     return "ask"

@@ -1,8 +1,10 @@
 """Chronos's own tools, served over MCP.
 
-Claude Code already brings the hands (files, shell, web). These are the few
+Claude Code already brings the hands (files, shell, web). These are the
 things only Chronos can do: keep time, hold reminders, put something on the
-face for you to read instead of hear, and search its own memory.
+face for you to read instead of hear, search its own memory, and work the
+Windows desktop (windows, apps, media keys, typing, clicking, and a look at
+the screen when asked; see computer.py).
 
 One implementation, two doors: `python -m chronos mcp` serves them over stdio
 (registered in .mcp.json, so typed `claude` sessions get them too), and the
@@ -153,8 +155,173 @@ async def memory_search(args):
                  + memory.format_hits(hits))
 
 
-ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search]
-TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
+# ---- hands on the computer ------------------------------------------------------------
+# Every one of these except list_windows goes through the permission gate
+# (tiers in risk.py); the two Settings switches below turn them off entirely.
+
+def _switched_off(setting: str) -> dict | None:
+    if load().get(setting, True):
+        return None
+    what = "look at the screen" if setting == "screen_access" else "control windows, apps and the keyboard"
+    return _text(f"Permission to {what} is switched off in Chronos's Settings, so I didn't. Tell the "
+                 f"person; they can switch it back on there.", error=True)
+
+
+async def _hands(fn, *args, setting: str = "computer_control") -> dict:
+    import asyncio
+
+    from chronos import computer
+    off = _switched_off(setting)
+    if off:
+        return off
+    try:
+        return _text(await asyncio.to_thread(fn, *args))
+    except computer.ComputerError as e:
+        return _text(str(e), error=True)
+    except Exception as e:                       # a Win32 surprise must never break the turn
+        return _text(f"That didn't work ({type(e).__name__}: {e}).", error=True)
+
+
+def _schema(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required}
+
+
+_WINDOW = {"type": "string", "description": "The window: its app name (e.g. 'spotify', 'chrome') or words "
+                                            "from its title. The front-most match is used."}
+
+
+@tool("list_windows",
+      "The windows open on this PC right now, front to back: each one's app, title, and whether it's "
+      "in front or minimized. Use it to answer what's open, or before acting on a window.",
+      {}, annotations=ToolAnnotations(readOnlyHint=True))
+async def list_windows(args):
+    from chronos import computer
+    return await _hands(lambda: computer.describe_windows(computer.list_windows()))
+
+
+@tool("window",
+      "Arrange a window: bring it to the front (focus), minimize, maximize, restore, snap it to the "
+      "left or right half of its screen, or close it. Closing is the same as clicking its X, so an "
+      "app with unsaved work will ask; if it does, tell the person instead of answering for them.",
+      _schema({"window": _WINDOW,
+               "action": {"type": "string", "enum": ["focus", "minimize", "maximize", "restore", "close",
+                                                     "left", "right"]}}, ["window", "action"]))
+async def window(args):
+    from chronos import computer
+    return await _hands(computer.window_action, str(args.get("window", "")), str(args.get("action", "focus")))
+
+
+@tool("open_app",
+      "Open an app by name ('spotify', 'notepad', 'vs code'), from the Start menu or anything Windows "
+      "has registered. If it's already open it's brought to the front instead, unless new_window is true.",
+      _schema({"name": {"type": "string", "description": "The app's name, as the person said it"},
+               "new_window": {"type": "boolean", "description": "Start another copy even if one is open"}},
+              ["name"]))
+async def open_app(args):
+    from chronos import computer
+    return await _hands(computer.open_app, str(args.get("name", "")), bool(args.get("new_window")))
+
+
+@tool("open",
+      "Open a web page in the default browser, a file in its usual app, a folder in File Explorer, a "
+      "Settings page (ms-settings:...), or start an email (mailto:...). reveal=true shows a file in "
+      "File Explorer instead of opening it.",
+      _schema({"target": {"type": "string", "description": "A URL or a full file or folder path"},
+               "reveal": {"type": "boolean", "description": "Show it in File Explorer instead of opening it"}},
+              ["target"]))
+async def open_target(args):
+    from chronos import computer
+    return await _hands(computer.open_target, str(args.get("target", "")), bool(args.get("reveal")))
+
+
+@tool("media",
+      "Media and volume keys, like the ones on a keyboard: play_pause, next, previous, stop, mute, "
+      "volume_up / volume_down (steps of 2 points each), or set_volume to a level from 0 to 100.",
+      _schema({"action": {"type": "string", "enum": ["play_pause", "next", "previous", "stop", "mute",
+                                                     "volume_up", "volume_down", "set_volume"]},
+               "steps": {"type": "integer", "minimum": 1, "maximum": 50,
+                         "description": "For volume_up/down: how many 2-point steps (default 1)"},
+               "level": {"type": "integer", "minimum": 0, "maximum": 100, "description": "For set_volume"}},
+              ["action"]))
+async def media(args):
+    from chronos import computer
+    level = args.get("level")
+    return await _hands(computer.media, str(args.get("action", "")), int(args.get("steps") or 1),
+                        int(level) if level is not None else None)
+
+
+@tool("look_at_screen",
+      "Take one picture of the screen, or of one window, and look at it. Only when the person asks you "
+      "to look, or when something they asked for can't be done without seeing the screen; never to "
+      "check on them. The face shows a 'looking at your screen' sign every time. Describe only what "
+      "the task needs; don't read out private details you happen to see.",
+      _schema({"window": {"type": "string", "description": "Optional: just this window (app name or "
+                                                          "title words). Leave out for the whole screen."}},
+              []))
+async def look_at_screen(args):
+    import asyncio
+    import base64
+
+    from chronos import computer
+    off = _switched_off("screen_access")
+    if off:
+        return off
+    try:
+        text, data, mime = await asyncio.to_thread(computer.look, str(args.get("window") or "") or None)
+    except computer.ComputerError as e:
+        return _text(str(e), error=True)
+    except Exception as e:
+        return _text(f"Couldn't take the picture ({type(e).__name__}: {e}).", error=True)
+    return {"content": [{"type": "text", "text": text},
+                        {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": mime}]}
+
+
+@tool("type_text",
+      "Type text into an app's window as if on the keyboard. The window is brought to the front first, "
+      "and typing stops if another window comes forward. Never type passwords, card numbers or other "
+      "secrets: tell the person to type those themselves.",
+      _schema({"window": _WINDOW, "text": {"type": "string", "description": "Exactly what to type; \\n is Enter"}},
+              ["window", "text"]))
+async def type_text(args):
+    from chronos import computer
+    return await _hands(computer.type_text, str(args.get("window", "")), str(args.get("text", "")))
+
+
+@tool("press_keys",
+      "Press keys or shortcuts in an app's window, brought to the front first. Space-separated presses, "
+      "'+' for together: 'ctrl+s', 'ctrl+l', 'alt+tab', 'enter', 'ctrl+shift+t', 'f5', 'pagedown'.",
+      _schema({"window": _WINDOW, "keys": {"type": "string", "description": "The presses, e.g. 'ctrl+a ctrl+c'"}},
+              ["window", "keys"]))
+async def press_keys(args):
+    from chronos import computer
+    return await _hands(computer.press_keys, str(args.get("window", "")), str(args.get("keys", "")))
+
+
+@tool("click",
+      "Click a point in the LAST picture from look_at_screen (x and y in that picture's pixels). If it "
+      "was a window, that window is brought to the front first. Look again before clicking if anything "
+      "may have changed. Never click to send, buy, delete or confirm unless the person asked for exactly that.",
+      _schema({"x": {"type": "number"}, "y": {"type": "number"},
+               "target": {"type": "string", "description": "What you're clicking, in a few words (e.g. "
+                                                          "'the Play button in Spotify'); it's what the "
+                                                          "person is asked to approve"},
+               "button": {"type": "string", "enum": ["left", "right", "middle"]},
+               "double": {"type": "boolean"}},
+              ["x", "y", "target"]))
+async def click(args):
+    from chronos import computer
+    return await _hands(computer.click, float(args.get("x", -1)), float(args.get("y", -1)),
+                        str(args.get("button") or "left"), bool(args.get("double")))
+
+
+ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
+             list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click]
+# Pre-approved: they only look, or only touch Chronos's own state, so they
+# never reach the gate. Everything else in ALL_TOOLS is judged by risk.py.
+SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
+              list_windows]
+TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
+ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 
 def server_config():

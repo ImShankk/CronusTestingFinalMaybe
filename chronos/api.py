@@ -45,16 +45,22 @@ SETTINGS = {
     "resume_last_session": ("bool", None, "Pick up the last conversation", "restart"),
     "resume_within_hours": ("number", [0, 168], "\u2026if it's newer than (hours)", "restart"),
     "checkpoint_idle_minutes": ("number", [0, 240], "Memory checkpoint after this many quiet minutes (0 = off)", "live"),
+    "computer_control": ("bool", None, "Let Chronos work windows, apps, the keyboard and mouse", "live"),
+    "screen_access": ("bool", None, "Let Chronos look at the screen when asked", "live"),
+    "chrome_browser": ("bool", None, "Let Chronos use your Chrome (Claude in Chrome extension)", "restart"),
 }
 TIERS = [
     {"tier": "low", "asks": "never",
-     "what": "Reading, searching, the web, Chronos's own tools, and writing memory notes."},
+     "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
+             "media and volume keys."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
-             "reading your connected accounts."},
+             "reading your connected accounts, opening apps, pages and files, closing a window, "
+             "looking at the screen, opening or reading pages in your Chrome."},
     {"tier": "high", "asks": "always, in every mode",
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
-             "credentials, and Chronos's own code and permission rules."},
+             "credentials, Chronos's own code and permission rules, running a program file, typing, "
+             "pressing keys or clicking in another app, and clicking, typing or running code on a website."},
 ]
 KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 TRY_LINE = "Morning. You've got a couple of things coming up today. Want me to run through them?"

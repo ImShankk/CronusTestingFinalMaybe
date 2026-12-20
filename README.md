@@ -12,6 +12,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - **Works.** Reads, writes and searches files, runs commands, browses the web, and uses whatever accounts your Claude Code has connected (Gmail, Calendar, Docs and so on).
 - **Asks first, by risk.** Fixed rules in code sort every action into three tiers. Reading and memory notes never ask. Ordinary changes are asked out loud ("Quick check: I want to... Okay?") unless you've told it to stop asking. Deleting, installing, sending, system settings and the like are always asked, and the question says why ("this one deletes files"). Only a plain yes or a click approves, and every decision is logged.
 - **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It searches the vault and every past conversation before answering questions about the past, says so when something isn't there instead of guessing, and after a quiet spell writes a short checkpoint of the conversation into the vault on its own.
+- **Works your PC.** Opens apps, files, folders, pages and Settings pages; brings windows forward, snaps, minimizes and closes them; plays, pauses and skips music and sets the volume; types, presses shortcuts and clicks in other apps. It looks at your screen (or one window) only when you ask, and a red "looking at your screen" sign lights each time. With the Chrome switch on, it can also work in your real Chrome through the Claude in Chrome extension.
 - **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"), and instant answers to "what time is it".
 - **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons. Long answers get a short spoken headline with the detail on screen.
 - **Lives on the desktop.** A tray icon, a small floating companion (the astrolabe, the last line, a text box), and a full window with your conversation history, reminders, memory browser and editor, voice picker, settings, activity log and health.
@@ -112,7 +113,7 @@ Chatterbox and Pocket TTS can copy a voice from a short clip; the lab only uses 
 
 ### Things to say
 
-Anything goes to Chronos: "what's on my calendar tomorrow", "remind me at 5:30 to call Mom", "remind me every weekday at 9 to check applications", "find the cheapest flight to Vancouver next Friday", "put that link on screen".
+Anything goes to Chronos: "what's on my calendar tomorrow", "remind me at 5:30 to call Mom", "remind me every weekday at 9 to check applications", "find the cheapest flight to Vancouver next Friday", "put that link on screen", "open Spotify and play", "put Chrome on the left and VS Code on the right", "volume to 30", "what's this error on my screen?", "type my address into that form".
 
 These exact phrases control the session itself and never reach the model:
 
@@ -146,6 +147,9 @@ These exact phrases control the session itself and never reach the model:
 | `stt_device` / `tts_device` | `auto` | GPU when available, else CPU |
 | `permission_mode` | `ask` | `auto`: medium-risk changes go ahead without asking; high-risk ones are always asked |
 | `checkpoint_idle_minutes` | `10` | quiet minutes before a memory checkpoint; `0` turns them off |
+| `computer_control` | `true` | windows, apps, media keys, typing and clicking (each action still goes through the tiers) |
+| `screen_access` | `true` | looking at the screen when asked; `false` refuses every look |
+| `chrome_browser` | `false` | your real Chrome through the Claude in Chrome extension (needs the extension; applies at the next start) |
 | `resume_last_session` / `resume_within_hours` | `true` / `12` | pick a recent conversation back up |
 | `thinking_tick` | `true` | soft clock tick while it thinks |
 | `face_port` | `8790` | the face's local port |
@@ -170,11 +174,14 @@ Changes apply at the next start; spoken controls apply immediately.
 
   | Tier | What | Asks |
   |---|---|---|
-  | low | reading, searching, the web, Chronos's own tools, writing memory notes | never |
-  | medium | editing files in your folders, ordinary commands, helper agents, reading connected accounts | first, unless you said "stop asking for permission" |
-  | high | deleting, installing, downloading, sending or publishing, git history, registry, system and security settings, credentials, Chronos's own code and permission rules, unrecognised tools | always, in every mode |
+  | low | reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, media and volume keys | never |
+  | medium | editing files in your folders, ordinary commands, helper agents, reading connected accounts, opening apps, pages and files, closing a window, looking at the screen, opening or reading pages in your Chrome | first, unless you said "stop asking for permission" |
+  | high | deleting, installing, downloading, sending or publishing, git history, registry, system and security settings, credentials, Chronos's own code and permission rules, running a program file, typing, pressing keys or clicking in another app, clicking, typing or running code on a website, unrecognised tools | always, in every mode |
 
-  A shell command is judged by its riskiest part (`dir; del x` is high), and when in doubt a call goes up a tier, never down. The permission mode can only be changed by voice, never from the app. Every decision and every tool that actually ran goes to an action log in `state/activity/` (the full window's **Activity** page), with keys, tokens and passwords masked.
+  A shell command is judged by its riskiest part (`dir; del x` is high), and when in doubt a call goes up a tier, never down. Nothing that acts on the desktop runs in background work, whatever its tier. Claude Code approves a few tools on its own; a pre-tool hook sends every call that isn't on Chronos's pre-approved list to the gate anyway, so the gate is the only judge. The permission mode can only be changed by voice, never from the app. Every decision and every tool that actually ran goes to an action log in `state/activity/` (the full window's **Activity** page, with a "Computer and screen" filter), with keys, tokens and passwords masked.
+- **Hands on Windows** (`chronos/computer.py`): plain Win32 through ctypes and Pillow, nothing extra installed. Windows are found by app name or title words (front-most wins a tie); apps come from the Start menu, or from Windows' registered app paths for programs missing there; an app that's already open is brought forward instead of started twice. Typing and key presses first bring the named window to the front and stop if another window takes over. Closing a window is the same as clicking its X, so unsaved work still gets its save prompt.
+- **Looking at the screen**: one picture per request, of the whole screen or a single window (captured directly, even if something covers it), scaled to at most about 1.15 megapixels for Claude and never written to disk. The face and companion show a red "looking at your screen" sign each time. A click then uses coordinates in that picture, and is refused if the picture is more than 10 minutes old or the window has moved since.
+- **Your Chrome** (opt-in, `chrome_browser`): starts the Claude Code session with Claude in Chrome connected, so Chronos can work in your real, signed-in browser in its own tab group. Opening or reading a page is medium risk; clicking, typing, filling forms, running code or uploading is high. With the switch off, the session is started with Chrome explicitly disconnected.
 - **Memory search** (`chronos/memory.py`) is an SQLite full-text index over the vault and the conversation history, with stemming and ranking (a note's title and headings count for more than its body). It is keyword search, not meaning-based search. The index is a disposable cache in `state/memory.db`: the vault stays the source of truth, edits show up on the next search, and a damaged index rebuilds itself. Chronos's `memory_search` tool, the Memory page's search box and `chronos.bat memory` all use it. **Duplicates** lists notes that look written twice, for you to review; nothing is merged automatically.
 - **Memory checkpoints** (`chronos/checkpoint.py`): after `checkpoint_idle_minutes` of quiet, with at least three new turns (or one that's been waiting six hours), Chronos runs one silent background turn. It is given those turns and the permission outcomes from the action log, and records decisions, facts and open items in today's daily note and the notes they belong to. In that turn the gate allows memory reads and writes only. Talking to Chronos cancels it, and the same turns are tried again later.
 - **The face** is one HTML page polling a local server. Anything that can make Chronos act, and anything that reads your history, memory or settings, requires a per-launch secret token, so other web pages can't reach it.
@@ -182,7 +189,7 @@ Changes apply at the next start; spoken controls apply immediately.
 
 | Path | What lives there |
 |---|---|
-| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk` and `gate` (permissions), `activity` (the action log), `memory` (search), `checkpoint`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk` and `gate` (permissions), `activity` (the action log), `memory` (search), `checkpoint`, `computer` (windows, apps, keyboard, mouse, screen), `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
 | `face/` | the face and companion (`index.html`), the full window (`app.html`), and the icon |
 | `voicelab/` | the voice lab: engine runners, installer, audition page builder |
 | `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |
@@ -207,7 +214,7 @@ The rest of the wait is Claude writing its first words: measured at 1.35 to 1.65
 
 ## Privacy
 
-Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history, the action log and the memory index are kept only on this PC, in `state/`. Memory checkpoints are written by Claude in a normal turn, so the turns they summarize go to Claude the same way the conversation did.
+Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history, the action log and the memory index are kept only on this PC, in `state/`. Memory checkpoints are written by Claude in a normal turn, so the turns they summarize go to Claude the same way the conversation did. A picture of the screen goes to Claude only when Chronos looks, which it does only on request, with the sign lit; window titles go to Claude when it lists windows. Neither is stored. Switch either off in Settings (`screen_access`, `computer_control`).
 
 ## Tests
 

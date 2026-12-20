@@ -102,6 +102,18 @@ The index re-reads a note whenever its size or modified time changes, so edits s
 
 After `checkpoint_idle_minutes` (default 10) of quiet and at least three new turns, Chronos writes a summary into today's daily note. The Activity page shows each checkpoint and its result (failed ones retry 30 minutes later). Checkpoints only ever edit the vault, so a wrong line is fixed like any note: edit it on the Memory page or in Obsidian. Set `checkpoint_idle_minutes` to 0 to turn them off.
 
+## Chronos can't bring a window forward, or typing and clicks go nowhere
+
+Windows blocks a normal program from typing into, clicking or focusing a window that runs as administrator (Task Manager, installers, an admin terminal). Chronos never runs as administrator and doesn't get around that protection, so do those steps yourself. Games in exclusive full screen also ignore it. If a window is on another virtual desktop, Chronos can't see it; switch to that desktop first. The Activity page's **Computer and screen** filter shows every attempt and its result.
+
+## A screen picture comes out black or shows the wrong thing
+
+Some apps block screen capture (protected video, some games and graphics apps). For one window, Chronos captures the window itself, so things covering it don't matter. If that capture is blank it falls back to the screen area, and then anything on top shows too (it says so). A minimized window has nothing to capture; restore it first. To stop Chronos looking at the screen entirely, switch off **Let Chronos look at the screen** in Settings.
+
+## The Chrome switch is on but Chronos can't use the browser
+
+The switch applies at the next start. Chrome needs the Claude in Chrome extension installed, signed in to the same Claude account, and Chrome running. Check from a terminal with `claude --chrome`, then `/chrome`. Chronos works in the extension's own tab group, never your tabs, and asks before opening or reading a page (medium risk) and always before clicking, typing or filling in forms (high).
+
 ## Moved the folder
 
 Run `setup.bat` again (fast when everything is installed); it re-registers the tools (Claude Code's `.mcp.json` and Codex's `.codex/config.toml`) and re-points the Desktop shortcut at the new path. The Python environment lives in `%USERPROFILE%\.chronos\venv` and doesn't move. A conversation from before the move starts fresh (Claude Code files sessions by folder); the vault carries everything that matters.

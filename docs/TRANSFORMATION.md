@@ -73,8 +73,9 @@ Decisions:
 - [x] 5. Intelligence: memory index + search tool, conversation summaries,
       risk-tiered permissions, activity log. (Semantic, meaning-based search
       not built: keyword search with stemming covers the vault's size today.)
-- [ ] 6. Computer: Windows app/window/file tools, on-request screen
-      understanding, browser workflows.
+- [x] 6. Computer: Windows app/window/file tools, on-request screen
+      understanding, browser workflows. (No UI Automation element tree:
+      clicks go by coordinates in a screen picture.)
 - [ ] 7. Automation and proactive help: workflows (time and file triggers),
       morning briefing, follow-ups.
 
@@ -134,5 +135,36 @@ Decisions:
     the second was accurate.
   - Not verified: a checkpoint cut short by speech on the real mic (covered
     by a simulated test); search quality on a much larger vault.
-- Next: Phase 6 (Windows and computer tools, on-request screen
-  understanding), unless the voice pick comes first.
+- 2026-12-20: Phase 6 (computer).
+  - `chronos/computer.py` (Win32 via ctypes + Pillow, no new packages):
+    list, focus, snap, minimize, maximize, restore and close windows; open
+    apps (Start menu, then registered app paths; an open app is brought
+    forward); open links, files, folders, Settings pages; media and volume
+    keys; type text and press keys into a named window (stops if another
+    window takes over); look at the screen or one window (PrintWindow, so
+    covered windows still capture); click by coordinates in the last picture.
+  - Tools in `chronos/tools.py`; tiers in `risk.py` (arranging windows and
+    media keys low; opening, closing and looking medium; typing, keys,
+    clicks and program files high); nothing on the desktop in background
+    work. Spoken asks name the action ("type 'hello' into Notepad").
+  - Transparency and control: a red "looking at your screen" sign on the face
+    and companion for every picture; pictures never saved; Settings switches
+    `computer_control` and `screen_access` (refused at the gate, not asked);
+    Activity filter "Computer and screen".
+  - Browser: opt-in `chrome_browser` starts the session with Claude in Chrome
+    (`--chrome`; `--no-chrome` when off). Browser tools tiered: page open and
+    read medium, click/type/form/code/upload high.
+  - Gate hardening: a PreToolUse hook sends every tool call not on the
+    pre-approved list to the gate. Found live: Claude Code approved the
+    extension's tab-close on its own, skipping the gate.
+  - Tests: 206 pass (71 new). Live on the real desktop against a throwaway
+    test window: focus, typing (exact, including Unicode), Ctrl+S, window
+    picture, click on the button, snap, minimize, restore, close. Live with
+    the real model: typed by request (high ask), looked and clicked (medium
+    then high ask; the face showed the sign), denied key press not sent,
+    snap without asking then close with one, opened and closed Calculator, and
+    a Chrome task (open example.com, read it, close the tab).
+  - Not verified: media and volume keys live (they'd have changed Shank's
+    music), elevated windows, multiple monitors, a scaled (125%+) display.
+- Next: Phase 7 (automations and proactive help), unless the voice pick
+  comes first.

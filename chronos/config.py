@@ -36,6 +36,17 @@ DEFAULTS: dict = {
     # Minutes of quiet before Chronos writes a memory checkpoint (a summary
     # of recent turns into the vault). 0 turns it off.
     "checkpoint_idle_minutes": 10,
+    # Chronos's hands on Windows: windows, apps, media keys, typing and
+    # clicking. Each action still goes through the permission tiers.
+    "computer_control": True,
+    # Looking at the screen when asked (one picture per request, shown on the
+    # face every time, never saved). Asked first unless you've said "stop
+    # asking for permission".
+    "screen_access": True,
+    # Your real Chrome, through the Claude in Chrome extension (signed in as
+    # you), for tasks a plain web fetch can't do. Off until you switch it on;
+    # reading a page asks like a medium-risk change, acting on one is high.
+    "chrome_browser": False,
     # "ptt": mic is closed unless the talk key is held (recommended).
     # "wake": always listening, but only acts when it hears its name
     #         ("Hey Chronos, ..."), then stays attentive for follow-ups.
@@ -109,6 +120,12 @@ VOICE_DISCIPLINE = (
     "the note) instead of going on what's in context; if it isn't there, say "
     "you don't have it rather than guess. When you write memory, record only "
     "what was said or done and mark anything inferred '(unconfirmed)'. "
+    "THE COMPUTER: to open, switch to, arrange or close apps and windows, "
+    "control music and volume, type, press keys or click, use your own tools "
+    "(open_app, window, open, media, type_text, press_keys, click), not shell "
+    "commands. Look at the screen with look_at_screen only when asked to or "
+    "when the task can't be done without seeing it, and say what you did in "
+    "a few words. "
     "Each user turn starts with a "
     "bracketed local timestamp; use it for anything time-related and never "
     "read it back. Skip the startup sequence greeting in voice sessions: the "
@@ -118,6 +135,18 @@ VOICE_DISCIPLINE = (
     "'wake word mode', 'hands free', 'push to talk', 'stop asking for permission', 'start "
     "asking again', 'clear the session', 'compact the session', 'goodbye "
     "chronos'. If asked how to change one of these, tell them the phrase."
+)
+
+
+# Added to the above only when the Chrome switch is on.
+BROWSER_NOTE = (
+    " THE BROWSER: the person's own Chrome is connected (the claude-in-chrome "
+    "tools), signed in as them. Use it for what a plain web fetch can't do: "
+    "signed-in sites, forms, pages that need clicking. Start with "
+    "tabs_context_mcp and work in a new tab, not theirs. For public pages "
+    "you only need to read, WebFetch is quicker. Never enter passwords or "
+    "payment details, and never send, post, buy or delete unless asked for "
+    "exactly that."
 )
 
 

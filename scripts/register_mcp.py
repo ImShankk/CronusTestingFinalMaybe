@@ -57,7 +57,10 @@ def main() -> int:
         allow = data.setdefault("permissions", {}).setdefault("allow", [])
         for name in ("mcp__chronos__current_time", "mcp__chronos__list_reminders",
                      "mcp__chronos__set_reminder", "mcp__chronos__cancel_reminder",
-                     "mcp__chronos__show_on_screen", "mcp__chronos__memory_search"):
+                     "mcp__chronos__show_on_screen", "mcp__chronos__memory_search",
+                     "mcp__chronos__list_windows"):
+            # only tools that look or touch Chronos's own state; the hands on
+            # the computer (window, open_app, type_text, click...) stay asked
             if name not in allow:
                 allow.append(name)
 

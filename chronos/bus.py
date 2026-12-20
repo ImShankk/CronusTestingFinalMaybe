@@ -56,6 +56,7 @@ class Bus:
         self.pending: dict | None = None
         self.reminders: list[dict] = []
         self.alert = ""
+        self.screen_at = 0.0          # when Chronos last took a picture of the screen
         self.info: dict = dict(info or {})
 
     # ---- state -------------------------------------------------------------
@@ -149,6 +150,11 @@ class Bus:
         with self._lock:
             self.reminders = items[:5]
 
+    def looked(self) -> None:
+        """A picture of the screen is being taken: the face shows it."""
+        with self._lock:
+            self.screen_at = time.time()
+
     def set_alert(self, text: str) -> None:
         with self._lock:
             self.alert = text
@@ -174,6 +180,7 @@ class Bus:
                 "pending": dict(self.pending) if self.pending else None,
                 "reminders": list(self.reminders),
                 "alert": self.alert,
+                "screen_at": self.screen_at,
                 "info": dict(self.info),
                 "ts": now,
             }

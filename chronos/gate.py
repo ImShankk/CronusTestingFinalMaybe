@@ -88,8 +88,92 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
     if tool in ("Task", "Agent"):
         d = str(ti.get("description") or "a task")
         return f"send a helper agent to {d}", str(ti.get("prompt", ""))[:1500]
+    if tool.startswith("mcp__chronos__"):
+        said = _computer_phrase(tool.split("__")[-1], ti)
+        if said:
+            return said
+    if tool.startswith("mcp__claude-in-chrome__"):
+        return _browser_phrase(tool.split("__")[-1], ti), repr(ti)[:1500]
     if tool.startswith("mcp__"):
         parts = tool.split("__")
         server, name = (parts[1], parts[-1]) if len(parts) >= 3 else ("", tool)
         return f"use {name.replace('_', ' ')} from {server}", repr(ti)[:1500]
     return f"use the {tool} tool", repr(ti)[:1500]
+
+
+_BASE_VERB = {v + ("es" if v.endswith(("ch", "sh", "ss", "x", "o")) else "s"): v for v in (
+    "open", "click", "type", "send", "fill", "select", "press", "scroll", "enter", "submit", "close", "set",
+    "check", "uncheck", "search", "go", "add", "remove", "upload", "download", "delete", "sign", "log", "post",
+    "save", "move", "drag", "choose", "pick", "turn", "expand", "collapse", "paste", "write", "create", "start",
+    "stop", "play", "pause", "accept", "decline", "confirm", "cancel", "navigate", "hover", "switch", "toggle",
+    "focus", "clear", "dismiss", "zoom", "follow", "mark", "archive", "join", "book", "buy", "order", "pay")}
+_BASE_VERB.update({"focuses": "focus", "copies": "copy", "replies": "reply", "applies": "apply"})
+
+
+def _browser_phrase(name: str, ti: dict) -> str:
+    """Claude in Chrome tools. Its click/type/form tools carry a few words
+    saying what the action does; that's the clearest thing to ask about."""
+    summary = _short(str(ti.get("action_summary") or "").rstrip("."), 70)
+    if summary:
+        first, _, rest = summary.partition(" ")
+        base = _BASE_VERB.get(first.lower())
+        if base:                                    # "Clicks the Send button" -> "click the Send button"
+            return f"{base} {rest} in your browser".replace("  ", " ")
+        return "do this in your browser: " + summary[0].lower() + summary[1:]
+    if name == "navigate":
+        url = str(ti.get("url") or "")
+        host = urlparse(url if "://" in url else "https://" + url).hostname
+        return f"open {host} in your browser" if host and "." in host else "go back or forward in your browser"
+    phrases = {"tabs_create_mcp": "open a new tab in your browser", "tabs_close_mcp": "close a tab in your browser",
+               "get_page_text": "read the page in your browser", "read_page": "read the page in your browser",
+               "find": "look for something on the page in your browser",
+               "javascript_tool": "run code on the page in your browser",
+               "form_input": "fill in a form field in your browser",
+               "file_upload": "upload a file to a website", "upload_image": "upload a picture to a website",
+               "computer": "use the mouse or keyboard in your browser"}
+    return phrases.get(name, "use your browser (" + name.replace("_", " ") + ")")
+
+
+def _short(text: str, n: int = 50) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "\u2026"
+
+
+def _computer_phrase(name: str, ti: dict) -> tuple[str, str] | None:
+    """What Chronos says when it asks to use its hands on the computer."""
+    win = _short(ti.get("window") or "", 40)
+    if name == "window":
+        action = str(ti.get("action") or "focus")
+        verb = {"focus": "bring {w} to the front", "minimize": "minimize {w}", "maximize": "maximize {w}",
+                "restore": "restore {w}", "close": "close {w}", "left": "put {w} on the left half",
+                "right": "put {w} on the right half"}.get(action, action + " {w}")
+        return verb.format(w=win or "a window"), f"{action}: {ti.get('window', '')}"
+    if name == "open_app":
+        return f"open {_short(ti.get('name'), 40) or 'an app'}", str(ti.get("name", ""))
+    if name == "open":
+        target = str(ti.get("target") or "")
+        host = urlparse(target).hostname if "://" in target else None
+        if ti.get("reveal"):
+            return f"show {_name(target)} in File Explorer", target
+        if target.lower().startswith("mailto:"):
+            return "start an email to " + _short(target[7:].split("?")[0], 40), target
+        if target.lower().startswith("ms-settings:"):
+            return "open a Settings page", target
+        return (f"open {host}" if host else f"open {_name(target)}"), target
+    if name == "look_at_screen":
+        return (f"look at {win}" if win else "look at your screen"), (ti.get("window") or "the whole screen")
+    if name == "type_text":
+        text = str(ti.get("text") or "")
+        words = len(text.split())
+        said = f"type \u201c{_short(text, 60)}\u201d" if len(text) <= 60 else f"type {words} words"
+        return f"{said} into {win or 'a window'}", text[:1500]
+    if name == "press_keys":
+        keys = str(ti.get("keys") or "").replace("+", " ")
+        return f"press {_short(keys, 40)} in {win or 'a window'}", f"{ti.get('keys', '')} in {ti.get('window', '')}"
+    if name == "click":
+        tgt = _short(ti.get("target") or "something on screen", 60)
+        how = "double-click" if ti.get("double") else ("right-click" if ti.get("button") == "right" else "click")
+        return f"{how} {tgt}", f"{how} at ({ti.get('x')}, {ti.get('y')}) in the last picture: {ti.get('target', '')}"
+    if name == "media":
+        return f"use the media keys ({ti.get('action', '')})", repr(ti)
+    return None

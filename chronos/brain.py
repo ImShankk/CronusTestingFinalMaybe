@@ -26,7 +26,7 @@ except ImportError:
     pass
 
 from chronos import activity, tools
-from chronos.config import ROOT, STATE_DIR, VOICE_DISCIPLINE
+from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
 from chronos.speech import SentenceStream
@@ -52,22 +52,28 @@ class Brain:
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
         dirs = [d for d in [self.cfg["vault_dir"], *self.cfg.get("extra_dirs", [])]
                 if d and not _within(d, ROOT)]
+        # Your real Chrome (Claude in Chrome) only when switched on in Settings;
+        # said explicitly either way, so a Claude Code default can't turn it on.
+        chrome = bool(self.cfg.get("chrome_browser"))
+        prompt = VOICE_DISCIPLINE + (BROWSER_NOTE if chrome else "")
         return ClaudeAgentOptions(
             cwd=str(ROOT),
             model=self.model,
             effort=self.effort,
             system_prompt={"type": "preset", "preset": "claude_code",
-                           "append": VOICE_DISCIPLINE},
+                           "append": prompt},
+            extra_args={"chrome": None} if chrome else {"no-chrome": None},
             include_partial_messages=True,
             # "default" routes every gated call to our spoken gate; auto-approve
             # lives in the gate itself so it can flip live without reconnecting.
             permission_mode="default",
             can_use_tool=self._can_use_tool,
-            allowed_tools=READ_ONLY + tools.TOOL_NAMES,
+            allowed_tools=sorted(pre_allowed()),
             mcp_servers={"chronos": tools.server_config()},
             # The action log sees every tool that actually ran, including the
             # pre-approved read-only ones that never reach the gate.
-            hooks={"PostToolUse": [HookMatcher(hooks=[_ran])],
+            hooks={"PreToolUse": [HookMatcher(hooks=[_route])],
+                   "PostToolUse": [HookMatcher(hooks=[_ran])],
                    "PostToolUseFailure": [HookMatcher(hooks=[_ran])]},
             add_dirs=dirs,
             resume=resume,
@@ -253,6 +259,22 @@ class Brain:
                     yield "error", str(getattr(msg, "result", "") or getattr(msg, "subtype", "error"))
                 yield "done", msg
                 return
+
+
+def pre_allowed() -> set[str]:
+    return set(READ_ONLY) | set(tools.TOOL_NAMES)
+
+
+async def _route(data, tool_use_id, context) -> dict:
+    """Hook: Chronos's gate is the only judge. Claude Code approves a few
+    tools on its own (the browser extension's tab housekeeping, for one);
+    this sends every call that isn't on Chronos's pre-approved list to the
+    gate instead, where risk.py decides and the action log records it."""
+    tool = str(data.get("tool_name", ""))
+    if tool in pre_allowed():
+        return {}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                   "permissionDecisionReason": "Chronos's permission gate decides"}}
 
 
 async def _ran(data, tool_use_id, context) -> dict:

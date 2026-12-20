@@ -13,7 +13,9 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - **Asks first.** Anything that changes something outside its memory is asked out loud ("Quick check: I want to... Okay?"); only a plain yes or a click approves.
 - **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It keeps the vault current on its own.
 - **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"), and instant answers to "what time is it".
-- **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons.
+- **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons. Long answers get a short spoken headline with the detail on screen.
+- **Lives on the desktop.** A tray icon, a small floating companion (the astrolabe, the last line, a text box), and a full window with your conversation history, reminders, memory browser and editor, voice picker, settings, activity log and health.
+- **Says things properly.** Times, dates, money, units and abbreviations are turned into spoken form before the voice sees them ("17:45" is "five forty-five p.m.").
 
 ## Requirements
 
@@ -21,6 +23,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - Python 3.11 (`winget install Python.Python.3.11`); the voice engine doesn't support 3.13+ yet
 - [Claude Code](https://claude.com/claude-code) with a Claude subscription, signed in
 - A microphone and speakers; an NVIDIA graphics card is recommended (it runs everything on the CPU too, just slower)
+- The Microsoft Edge WebView2 runtime for the desktop app (built into Windows 11; on Windows 10, install it from Microsoft if the app doesn't open)
 - About 4 GB of disk for the Python environment and models (1.5 GB without a GPU)
 
 ## Install
@@ -59,16 +62,23 @@ Or open a typed session (`chronos.bat chat`) and ask Chronos to personalize itse
 
 ## Use it
 
-Double-click **Chronos** on the Desktop (or run `chronos.bat`). The face opens in its own window and Chronos greets you after about 15 seconds of loading; the greeting means it's ready.
+Double-click **Chronos** on the Desktop or in the Start menu (or run `chronos.bat`). The companion appears in the bottom-right corner, a tray icon appears by the clock, and Chronos greets you after about 15 seconds of loading; the greeting means it's ready.
 
 - **Talk:** hold **Right Ctrl**, speak, let go. Press it while Chronos is talking to cut in.
-- **Type:** the box at the bottom of the face.
-- **Stop it:** say "stop", press Esc, or press the talk key.
-- **Close it:** QUIT at the bottom right of the face, or say "goodbye Chronos". Launching it again while it runs just brings the window back.
+- **Type:** the box in the companion, or the Conversation page of the full window.
+- **The full window:** the ⤢ button on the companion, or click the tray icon.
+- **Move the companion:** drag it by the dial. Always-on-top is a tray menu tick.
+- **Hide:** the – button or closing a window hides it; Chronos keeps running in the tray.
+- **Stop it talking:** say "stop", press Esc, press the talk key, or Stop in the full window.
+- **Quit:** **Quit Chronos** in the tray menu, or say "goodbye Chronos". Launching it again while it runs just brings the windows back.
+- **Start with Windows:** tick **Launch at login** in the tray menu or in Settings (off by default; it then appears in Task Manager's Startup apps). It starts in the tray, without a window.
+
+If the engine (the part that listens, thinks and speaks) crashes, the app restarts it within seconds, up to three times in two minutes, and tells you in a notification. Closing or crashing the app always takes the engine with it.
 
 | Command | What it does |
 |---|---|
-| `chronos.bat` | Start Chronos, no console window |
+| `chronos.bat` | Start the desktop app, no console window |
+| `chronos.bat browser` | The older mode: the face in an Edge app window, no tray |
 | `chronos.bat console` | Start with a console showing the conversation and accepting typed input |
 | `chronos.bat chat` | A typed Claude Code session as Chronos (same memory and tools, no voice) |
 | `chronos.bat text` | Spoken replies and the face, typing instead of the mic |
@@ -76,6 +86,28 @@ Double-click **Chronos** on the Desktop (or run `chronos.bat`). The face opens i
 | `chronos.bat voices` | Hear each voice to pick one |
 | `chronos.bat face` | The face alone, acting out a demo |
 | `chronos.bat bench` | Measure the voice pipeline (`bench <label> --brain` adds Claude timing) |
+| `chronos.bat voicelab` | Render every candidate voice engine and open the audition page (see below) |
+
+### Choosing a voice
+
+`chronos.bat voicelab` has every candidate engine say the same six conversational lines, measures each, and opens an audition page so you can listen side by side. The full window's **Voice** page shows the same page plus the Kokoro voices, with **Try** (hear it now) and **Use** (keep it).
+
+The engines other than Kokoro run in their own Python environments under `%USERPROFILE%\.chronos\voicelab`, so trying them can't break Chronos. Install them with:
+
+```bash
+powershell -ExecutionPolicy Bypass -File voicelab\install_engines.ps1
+```
+
+Measured on an RTX 3060 Ti, each line fed sentence by sentence the way Chronos speaks (December 2026). "Heard right" is the share of words Whisper transcribed exactly as intended. It measures clarity, not how natural a voice sounds; for that, listen.
+
+| Engine | Licence | First sentence ready | Speed vs real time | Graphics memory | Heard right |
+|---|---|---|---|---|---|
+| Kokoro-82M (current), 8 British voices + blends | Apache 2.0 | 0.07–0.09 s | ~26× | ~0.7 GB | 93–96% |
+| Piper, 5 en_GB voices | GPL-3.0 runtime | 0.04 s (0.22 s for "high") | 5–27× (CPU) | none | 89–96% |
+| Kyutai Pocket TTS, 14 built-in voices | code MIT; weights: see model card | 0.08–0.11 s | 2.3–3.1× (CPU) | none | 90–97% |
+| Chatterbox Turbo, 4 synthetic British references | MIT | ~0.7 s | 1.8× | ~3.3 GB | 88–94% |
+
+Chatterbox and Pocket TTS can copy a voice from a short clip; the lab only uses voices Kokoro generated, never a real person's.
 
 ### Things to say
 
@@ -133,16 +165,18 @@ Changes apply at the next start; spoken controls apply immediately.
 - **One warm session** for the whole voice line, so turns don't pay a startup cost. Replies stream; speech starts at the first clause.
 - **The voice pipeline** renders each sentence while the previous one plays, trims the silence the voice model pads around every piece, and plays through Windows' low-latency WASAPI audio path.
 - **The permission gate** lives in code (`chronos/gate.py`), not in the prompt: read-only tools run freely, memory writes are silent, everything else is asked.
-- **The face** is one HTML page polling a local server. Anything that can make Chronos act requires a per-launch secret token, so other web pages can't reach it.
+- **The face** is one HTML page polling a local server. Anything that can make Chronos act, and anything that reads your history, memory or settings, requires a per-launch secret token, so other web pages can't reach it.
+- **The desktop app** (`chronos/desktop.py`) is a light shell: Edge WebView2 windows (pywebview) showing the engine's own pages, and a tray icon (pystray). It runs the engine as a child process in a Windows job object, so the engine can never outlive it, and restarts the engine if it crashes. The GPU work stays in the engine, so the windows never stutter.
 
 | Path | What lives there |
 |---|---|
-| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `keys`, `gate`, `console`, `tools`, `reminders`, `server`, `bus`, `window` |
-| `face/` | the face (`index.html`) and the icon |
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `gate`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
+| `face/` | the face and companion (`index.html`), the full window (`app.html`), and the icon |
+| `voicelab/` | the voice lab: engine runners, installer, audition page builder |
 | `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |
-| `scripts/` | tool registration, Desktop shortcut, voice benchmark, icon |
+| `scripts/` | tool registration, shortcuts, voice benchmark, icon |
 | `tests/` | `pytest`: logic tests plus a full simulated voice session |
-| `state/` | runtime files: log, reminders, session id (private, not committed) |
+| `state/` | runtime files: log, reminders, session id, conversation history, window positions, voice lab output (private, not committed) |
 
 ## Performance
 
@@ -161,7 +195,7 @@ The rest of the wait is Claude writing its first words: measured at 1.35 to 1.65
 
 ## Privacy
 
-Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/`, generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms.
+Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history is kept only on this PC, in `state/conversations/`.
 
 ## Tests
 

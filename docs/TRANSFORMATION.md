@@ -63,11 +63,13 @@ Decisions:
 
 ## Phases
 
-- [ ] 3. Voice: lab + benchmarks + audition page; text normalizer; spoken
+- [~] 3. Voice: lab + benchmarks + audition page; text normalizer; spoken
       summary with on-screen detail; integrate the chosen engine.
-- [ ] 4. Desktop app: companion window, full app (chat history, reminders,
+      (All done but the last step, which waits on the user's pick.)
+- [~] 4. Desktop app: companion window, full app (chat history, reminders,
       memory browser, settings, voice picker, health, activity), tray,
       autostart, engine supervision, installer.
+      (Done but: uninstall script, update command, tray icon showing state.)
 - [ ] 5. Intelligence: memory index + search tool, conversation summaries,
       risk-tiered permissions, activity log.
 - [ ] 6. Computer: Windows app/window/file tools, on-request screen
@@ -78,19 +80,32 @@ Decisions:
 ## Status log
 
 - 2026-12-20: Phase 1 done; plan written; tag `pre-transformation`.
-- 2026-12-20: Phase 3 in progress.
-  - Done: `chronos/speakable.py` (times/dates/money/units/abbreviations to
-    spoken form, 22 tests); conversational answer shapes in
-    `config.VOICE_DISCIPLINE`; voice lab (`voicelab/`, `chronos.bat
-    voicelab`) with Kokoro measured: 10 British voices/blends, 0.12-0.14 s
-    to first audio, 33-40x real time, 707 MB GPU.
-  - Running: `voicelab/install_engines.ps1` (Piper, Pocket TTS, Chatterbox
-    Turbo into `%USERPROFILE%\.chronos\voicelab\<engine>`); then
-    `python voicelab/run.py piper pocket chatterbox` to render and measure
-    them and rebuild `state/voicelab/audition.html`.
-  - Next: the user listens and picks; then a pluggable engine interface in
-    `chronos/mouth.py` (`KokoroEngine` is one engine) runs the chosen engine
-    (out-of-process for engines with a different torch, e.g. Chatterbox).
-  - Then Phase 4 (desktop app: pywebview + pystray shell).
-- Note: a one-shot resume is scheduled in the Claude session for 03:43 local
-  on 2026-12-20 (after the 5-hour usage limit resets).
+- 2026-12-20: Phase 3 (voice), all but the engine switch.
+  - `chronos/speakable.py`: times, dates, money, units, abbreviations to
+    spoken form before any engine sees them (22 tests).
+  - `config.VOICE_DISCIPLINE`: answers shaped by kind (headline aloud,
+    detail on screen; varied openers; no needless narration).
+  - Voice lab (`voicelab/`, `chronos.bat voicelab`): Kokoro, Piper, Kyutai
+    Pocket TTS, Chatterbox Turbo, each in its own venv under
+    `%USERPROFILE%\.chronos\voicelab`; measured sentence by sentence and
+    scored for intelligibility with Whisper. Results in README ("Choosing a
+    voice"). Pocket's voice-copying weights are gated (Hugging Face sign-in
+    and terms), so only its built-in voices were tested.
+  - Waiting on: the user's pick by ear. Kokoro voices switch live from the
+    app. Another engine needs a worker process (its own venv) behind the
+    `synth(text) -> audio chunks` interface in `chronos/mouth.py`.
+- 2026-12-20: Phase 4 (desktop app), commits e68f761 and a9883d2.
+  - `chronos/desktop.py` (`chronos desktop`, `Chronos.pyw`, the default for
+    `chronos.bat` and both shortcuts); `face/app.html`; `chronos/api.py`;
+    `chronos/history.py`; companion view in `face/index.html`; charcoal and
+    cyan restyle.
+  - Tested by hand: launch (engine serving in 9.5 s), crash restart (5.9 s,
+    same token), kill-on-close (force-killing the app leaves nothing),
+    clean quit, a typed turn end to end through the app, every API route,
+    token required for reads.
+  - Not verified: the real pywebview window's drag, always-on-top and tray
+    menu clicks (no one clicked them yet); launch at login (the registry
+    write from this session goes to the Claude app's private copy, so only
+    the app itself, started by the user, can test it).
+- Next: Phase 5 (memory index + `memory_search`, conversation summaries,
+  risk tiers + activity log), unless the voice pick comes first.

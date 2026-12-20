@@ -24,7 +24,21 @@ While that variable is set, Claude Code uses it instead of your normal sign-in: 
 
 ## Chronos doesn't appear when I start it
 
-It's starting: the window opens in a couple of seconds and the greeting comes after about 15 seconds of loading. If nothing appears, a dialog explains why; the details are in `state/chronos.log`. `chronos.bat console` starts it with a console so you can watch. If it's already running, starting it again just brings the window back; if the window was closed, the same.
+It's starting: the companion appears in the bottom-right corner within a few seconds and the greeting comes after about 15 seconds of loading. If it started at login, it's in the tray only: click the Chronos icon by the clock (it may be under the ^ overflow arrow). If it's already running, starting it again brings its windows back.
+
+If nothing appears at all, a dialog explains why; the details are in `state/chronos.log` (lines starting `[desktop]` are the app, the rest the engine) and `state/chronos.out`. `chronos.bat console` starts the engine with a console so you can watch, and `chronos.bat browser` starts it without the desktop app, which tells you whether the problem is the app or the engine.
+
+## The desktop app opens a blank or white window
+
+The window is Microsoft Edge WebView2. It's part of Windows 11; on Windows 10 install the "Evergreen" WebView2 runtime from Microsoft. A white window that stays white means the engine isn't serving yet or crashed: wait 15 seconds, then check `state/chronos.log`.
+
+## "The engine keeps stopping"
+
+The app restarts a crashed engine up to three times in two minutes, then stops trying and says so. The cause is in `state/chronos.log` just before each `[desktop] engine exited with code ...` line. Run `chronos.bat doctor`, fix what it reports, then **Restart engine** in the tray menu.
+
+## Launch at login doesn't work
+
+The tick in the tray menu writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Chronos`, pointing at `Chronos.pyw` in this folder. If you moved the folder, untick and tick it again. Task Manager > Startup apps must show Chronos as Enabled.
 
 ## Usage limit
 
@@ -62,7 +76,7 @@ The face lost the voice line: Chronos isn't running or crashed. Start it again. 
 
 ## "Chronos already seems to be running"
 
-Another copy holds the face port. Close the other Chronos window. If none is visible, a hidden one is still running: `Get-Process python` and stop the one from `.chronos\venv`, or reboot.
+Another copy holds the face port, usually one started with `chronos.bat browser` or `console` while the desktop app runs (or the other way round). Quit one of them. If none is visible, a hidden one is still running: `Get-Process pythonw` and stop the one from `.chronos\venv`, or reboot. (The desktop app can't leave one behind: its engine is closed with it.)
 
 ## Reminders didn't fire
 

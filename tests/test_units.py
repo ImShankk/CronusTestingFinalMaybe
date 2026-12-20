@@ -229,6 +229,30 @@ def test_stale_sessions_are_not_resumed(tmp_path, monkeypatch):
     assert brain.saved_session(0) == "abc-123"          # 0 = no age limit
 
 
+def test_a_dead_session_is_forgotten_after_one_failed_resume(tmp_path, monkeypatch):
+    import asyncio
+    from chronos import brain
+    f = tmp_path / "session.txt"
+    f.write_text("dead-session")
+    monkeypatch.setattr(brain, "SESSION_FILE", f)
+
+    class FakeClient:
+        def __init__(self, options):
+            self.options = options
+
+        async def connect(self):
+            if self.options.resume:
+                raise RuntimeError("No conversation found with session ID: dead-session")
+
+        async def disconnect(self):
+            pass
+
+    monkeypatch.setattr(brain, "ClaudeSDKClient", FakeClient)
+    b = brain.Brain({"model": "m", "vault_dir": str(tmp_path)})
+    assert asyncio.run(b.start("dead-session")) is False      # fell back to a fresh session
+    assert not f.exists()                                     # and won't retry it next launch
+
+
 def test_quit_phrases():
     q = ("goodbye chronos", "hang up")
     assert console.is_quit("Goodbye, Chronos!", q)

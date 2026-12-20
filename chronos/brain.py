@@ -83,6 +83,11 @@ class Brain:
                 # a stale saved session must never brick the launch
                 log(f"[brain] resume failed ({str(e)[:120]}); starting fresh")
                 await self._safe_disconnect()
+                try:                     # forget it, or every launch retries the dead session
+                    if SESSION_FILE.read_text(encoding="utf-8").strip() == resume:
+                        SESSION_FILE.unlink()
+                except OSError:
+                    pass
         self._client = ClaudeSDKClient(options=self._options(None))
         await self._client.connect()
         log("[brain] connected (fresh session)")

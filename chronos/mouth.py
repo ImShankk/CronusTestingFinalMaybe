@@ -33,6 +33,7 @@ import time
 import numpy as np
 
 from chronos.log import log
+from chronos.speakable import speakable
 from chronos.speech import for_speech
 
 RATE = 24000
@@ -221,7 +222,7 @@ class Mouth:
     def say(self, text: str, on_start=None) -> None:
         """Queue text. on_start() runs the moment its audio starts playing
         (captions use it to follow the voice instead of racing ahead)."""
-        text = for_speech(text)
+        text = speakable(for_speech(text))       # captions keep the written form
         if not text:
             return
         with self._plock:

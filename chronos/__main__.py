@@ -6,6 +6,7 @@
   face --demo       the face alone, acting out a scripted conversation
   mcp               serve Chronos's tools over stdio (for typed claude sessions)
   voices            audition Kokoro voices out loud
+  memory search …   search the memory index (also: stats, reindex, dupes)
   doctor            check that every part works
 """
 from __future__ import annotations
@@ -124,6 +125,28 @@ def cmd_face(args) -> int:
 def cmd_mcp(args) -> int:
     from chronos.tools import serve_stdio
     serve_stdio()
+    return 0
+
+
+def cmd_memory(args) -> int:
+    """Search, inspect or rebuild the memory index from a terminal."""
+    from chronos import memory
+    from chronos.config import load
+    index = memory.index_for(load()["vault_dir"])
+    if args.action == "search":
+        hits = index.search(" ".join(args.words), limit=args.limit)
+        print(memory.format_hits(hits) or "Nothing matches.")
+    elif args.action == "reindex":
+        r = index.rebuild()
+        print(f"Rebuilt: {r['changed']} files indexed.")
+    elif args.action == "dupes":
+        pairs = index.duplicates()
+        for p in pairs:
+            print(f"{p['score']:.2f}  {p['a']}  <->  {p['b']}  ({p['why']})")
+        print(f"{len(pairs)} possible duplicate pair{'s' if len(pairs) != 1 else ''} (nothing was changed).")
+    s = index.stats()
+    print(f"index: {s['notes']} notes, {s['conversation_days']} conversation days, "
+          f"{s['sections']} sections, {s['size_kb']} KB")
     return 0
 
 
@@ -275,6 +298,10 @@ def main() -> int:
     dk.add_argument("--background", action="store_true", help="start in the tray, no window")
     v = sub.add_parser("voices")
     v.add_argument("voices", nargs="*")
+    mem = sub.add_parser("memory", help="search or rebuild the memory index")
+    mem.add_argument("action", choices=["search", "stats", "reindex", "dupes"])
+    mem.add_argument("words", nargs="*")
+    mem.add_argument("--limit", type=int, default=8)
     d = sub.add_parser("doctor")
     d.add_argument("--offline", action="store_true", help="skip the live Claude check")
     args = p.parse_args()
@@ -308,7 +335,7 @@ def main() -> int:
     if args.cmd == "desktop":
         from chronos import desktop
         return desktop.run(background=args.background)
-    return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices,
+    return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices, "memory": cmd_memory,
             "doctor": cmd_doctor}.get(args.cmd, cmd_talk)(args)
 
 

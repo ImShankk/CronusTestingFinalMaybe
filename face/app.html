@@ -114,10 +114,22 @@
   .notes li.note { padding: 6px 10px; border-radius: 7px; cursor: pointer; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .notes li.note:hover { background: var(--bg2); }
   .notes li.note.on { background: var(--accent-dim); color: var(--ink); }
-  .editor { display: flex; flex-direction: column; min-height: 0; }
+  .editor { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .notes { min-width: 0; }
   .editor .bar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
-  .editor .bar .path { font-family: var(--mono); font-size: 12.5px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor .bar .path { font-family: var(--mono); font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .editor textarea { flex: 1; border: 0; border-radius: 0; background: var(--bg0); padding: 18px 22px; font: 13px/1.65 var(--mono); resize: none; color: var(--ink2); }
+  .notes li.sec { padding: 12px 8px 4px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .notes li.hit { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; margin-bottom: 2px; }
+  .notes li.hit:hover { background: var(--bg2); border-color: var(--line); }
+  .notes .ht { color: var(--ink); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notes .ht span { color: var(--faint); }
+  .notes .hs { color: var(--muted); font-size: 12px; line-height: 1.45; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .notes .hm { color: var(--faint); font-size: 11px; margin-top: 3px; }
+  mark { background: var(--accent-dim); color: var(--ink); border-radius: 3px; padding: 0 2px; }
+  .idxbar { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--faint); }
+  .idxbar span { flex: 1; }
+  .idxbar .btn { padding: 3px 8px; font-size: 12px; }
 
   /* settings */
   .field { display: grid; grid-template-columns: 260px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -142,6 +154,18 @@
   /* activity */
   .logview { font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--muted); }
   .logview .t { color: var(--ink2); } .logview .e { color: var(--bad); } .logview .k { color: var(--accent); }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; }
+  .tabs button.on { background: var(--accent-dim); color: var(--ink); }
+  .tier { display: inline-block; min-width: 52px; text-align: center; font: 600 10.5px var(--ui); letter-spacing: .1em; text-transform: uppercase; border-radius: 6px; padding: 2px 6px; border: 1px solid var(--line2); color: var(--muted); }
+  .tier.low { color: var(--good); border-color: rgba(127,207,160,.3); }
+  .tier.medium { color: var(--accent); border-color: var(--accent-line); }
+  .tier.high { color: var(--warn); border-color: rgba(240,167,58,.4); }
+  .acts td { font-size: 13px; padding: 8px 10px; }
+  .acts td.when { color: var(--faint); white-space: nowrap; font-size: 12px; width: 1%; }
+  .acts .det { font: 11.5px/1.5 var(--mono); color: var(--faint); margin-top: 2px; word-break: break-all; }
+  .acts .ok { color: var(--good); } .acts .no { color: var(--bad); } .acts .asked { color: var(--warn); }
+  .tiers { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 14px; align-items: baseline; font-size: 13px; margin-top: 6px; }
 
   /* health */
   .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; }
@@ -179,7 +203,7 @@
 <main>
   <header class="top"><h1 id="title">Conversation</h1><span class="sub" id="subtitle"></span><span class="sp"></span><span class="sub" id="clock"></span></header>
   <div id="perm" role="alertdialog" aria-live="assertive">
-    <div class="q">Permission needed</div>
+    <div class="q" id="permQ">Permission needed</div>
     <div class="what" id="permWhat"></div>
     <pre id="permDetail"></pre>
     <div class="row"><button class="btn yes" id="permYes">Allow</button><button class="btn" id="permNo">Deny</button>
@@ -206,7 +230,8 @@
   </section>
 
   <section class="view split" id="v-memory">
-    <div class="notes"><div class="filter"><input type="text" id="noteFilter" placeholder="Filter notes…"></div><ul id="noteList"></ul></div>
+    <div class="notes"><div class="filter"><input type="text" id="noteFilter" placeholder="Search memory…" title="Searches every note and past conversation"></div><ul id="noteList"></ul>
+      <div class="idxbar"><span id="idxStats"></span><button class="btn" id="idxDupes" title="Notes that look written twice (nothing is changed)">Duplicates</button><button class="btn" id="idxRebuild" title="Rebuild the search index from the vault">Rebuild</button></div></div>
     <div class="editor">
       <div class="bar"><span class="path" id="notePath">Pick a note. This is Chronos's memory: plain markdown in the vault, yours to read and edit.</span>
         <button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
@@ -243,13 +268,18 @@
     <div class="panel" style="margin-top:20px">
       <h3>Permissions</h3>
       <p style="margin:0" id="permMode"></p>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">Anything that changes your computer or the outside world is asked first. Say "stop asking for permission" or "start asking again" to switch; reading and memory notes never ask.</p>
+      <div class="tiers" id="permTiers"></div>
+      <p class="muted" style="margin:10px 0 0;font-size:13px">Every action is sorted into a tier by fixed rules, not by the model. Say "stop asking for permission" (then "confirm") or "start asking again" to switch the middle tier; high-risk actions are always asked, and this can't be changed from the app. Every decision is in Activity.</p>
     </div>
   </section>
 
   <section class="view" id="v-activity">
-    <div style="display:flex;gap:10px;margin-bottom:12px"><input type="text" id="actFilter" placeholder="Filter (e.g. tool, error, turn)…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
-    <div class="logview" id="actLog"></div>
+    <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center">
+      <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="log">Engine log</button></div>
+      <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option></select>
+      <input type="text" id="actFilter" placeholder="Filter…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
+    <table class="acts" id="actTable"><tbody id="actRows"></tbody></table>
+    <div class="logview" id="actLog" style="display:none"></div>
   </section>
 
   <section class="view" id="v-health">
@@ -313,7 +343,10 @@ function renderLive() {
   // permission
   const p = S.pending;
   $("perm").classList.toggle("on", !!p);
-  if (p && p.id !== lastPerm) { $("permWhat").textContent = p.what || p.tool || "Chronos wants to act"; $("permDetail").textContent = p.detail || ""; }
+  if (p && p.id !== lastPerm) {
+    $("permWhat").textContent = p.what || p.tool || "Chronos wants to act"; $("permDetail").textContent = p.detail || "";
+    $("permQ").textContent = p.tier === "high" ? `Permission needed · high risk: ${p.reason}` : p.tier ? `Permission needed · ${p.tier} risk` : "Permission needed";
+  }
   lastPerm = p ? p.id : null;
   // cards
   const key = JSON.stringify((S.cards || []).map((c) => c.seq));
@@ -380,31 +413,94 @@ async function loadReminders() {
 }
 
 /* ---------- memory ---------- */
-let notes = [], openNote = null;
+let notes = [], openNote = null, hits = null, dupes = null, searchSeq = 0;
 async function loadNotes() {
-  try { notes = (await api("/api/memory/tree")).notes; renderNotes(); $("subtitle").textContent = `${notes.length} notes in the vault`; }
+  try { notes = (await api("/api/memory/tree")).notes; renderNotes(); $("subtitle").textContent = `${notes.length} notes in the vault`; loadIndexStats(); }
   catch (e) { toast(e.message); }
 }
-function renderNotes() {
-  const f = $("noteFilter").value.toLowerCase();
-  let html = "", folder = null;
-  for (const n of notes.filter((n) => n.path.toLowerCase().includes(f))) {
-    const parts = n.path.split("/"), dir = parts.slice(0, -1).join(" / ") || "Vault";
-    if (dir !== folder) { html += `<li class="folder">${esc(dir)}</li>`; folder = dir; }
-    html += `<li class="note${openNote && openNote.path === n.path ? " on" : ""}" data-p="${esc(n.path)}" title="${esc(n.path)}">${esc(parts[parts.length - 1].replace(/\.md$/, ""))}</li>`;
-  }
-  $("noteList").innerHTML = html || `<li class="faint" style="padding:12px">No notes match.</li>`;
-  $("noteList").querySelectorAll(".note").forEach((li) => li.onclick = () => openNoteAt(li.dataset.p));
+async function loadIndexStats() {
+  try {
+    const s = await api("/api/memory/stats");
+    $("idxStats").textContent = `${s.notes} notes · ${s.conversation_days} days of conversation indexed`;
+  } catch (e) { $("idxStats").textContent = "index unavailable"; }
 }
-async function openNoteAt(path) {
+const snip = (s) => esc(s).replace(/\x02/g, "<mark>").replace(/\x03/g, "</mark>");
+function noteItem(n) {
+  const parts = n.path.split("/");
+  return `<li class="note${openNote && openNote.path === n.path ? " on" : ""}" data-p="${esc(n.path)}" title="${esc(n.path)}">${esc(parts[parts.length - 1].replace(/\.md$/, ""))}</li>`;
+}
+function renderNotes() {
+  const f = $("noteFilter").value.trim().toLowerCase();
+  let html = "";
+  if (dupes) {
+    html += `<li class="sec">Possible duplicates</li>`;
+    html += dupes.length ? dupes.map((d) => `<li class="hit" data-p="${esc(d.a)}"><div class="ht">${esc(d.a.split("/").pop())}</div>
+      <div class="hs">and ${esc(d.b)}</div><div class="hm">${esc(d.why)}. Review by hand; nothing is merged.</div></li>`).join("")
+      : `<li class="faint" style="padding:8px 10px">None found.</li>`;
+  }
+  if (f && hits) {
+    html += `<li class="sec">In notes and conversations</li>`;
+    html += hits.length ? hits.map((h) => `<li class="hit" data-p="${esc(h.path)}" data-src="${esc(h.source)}" data-h="${esc(h.heading)}">
+        <div class="ht">${esc(h.source === "conversation" ? "Conversation" : h.title)}${h.heading ? ` <span>› ${esc(h.heading)}</span>` : ""}</div>
+        <div class="hs">${snip(h.snippet) || '<span class="faint">(matched the heading)</span>'}</div>
+        <div class="hm">${esc(h.date || "")}${h.status ? " · " + esc(h.status) : ""}${h.project ? " · " + esc(h.project) : ""}</div></li>`).join("")
+      : `<li class="faint" style="padding:8px 10px">Nothing in memory matches.</li>`;
+  }
+  const named = notes.filter((n) => n.path.toLowerCase().includes(f));
+  if (f) html += `<li class="sec">Note names</li>` + (named.map(noteItem).join("") || `<li class="faint" style="padding:8px 10px">No names match.</li>`);
+  else {
+    let folder = null;
+    for (const n of named) {
+      const dir = n.path.split("/").slice(0, -1).join(" / ") || "Vault";
+      if (dir !== folder) { html += `<li class="folder">${esc(dir)}</li>`; folder = dir; }
+      html += noteItem(n);
+    }
+  }
+  $("noteList").innerHTML = html;
+  $("noteList").querySelectorAll(".note").forEach((li) => li.onclick = () => openNoteAt(li.dataset.p));
+  $("noteList").querySelectorAll(".hit").forEach((li) => li.onclick = () =>
+    li.dataset.src === "conversation" ? show("chat") : openNoteAt(li.dataset.p, li.dataset.h));
+}
+let searchTimer = null;
+$("noteFilter").oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $("noteFilter").value.trim();
+  if (q.length < 2) { hits = null; renderNotes(); return; }
+  renderNotes();
+  searchTimer = setTimeout(async () => {
+    const seq = ++searchSeq;
+    try {
+      const r = await api("/api/memory/search?q=" + encodeURIComponent(q));
+      if (seq === searchSeq) { hits = r.hits; renderNotes(); }
+    } catch (e) { toast(e.message); }
+  }, 220);
+};
+$("idxRebuild").onclick = async () => {
+  try { const r = await api("/api/memory/reindex", {}); toast(`Index rebuilt: ${r.notes} notes, ${r.sections} sections`); loadIndexStats(); }
+  catch (e) { toast(e.message); }
+};
+$("idxDupes").onclick = async () => {
+  if (dupes) { dupes = null; renderNotes(); return; }
+  try { dupes = (await api("/api/memory/duplicates")).pairs; renderNotes(); } catch (e) { toast(e.message); }
+};
+async function openNoteAt(path, heading) {
   if (openNote && $("noteText").value !== openNote.text && !confirm("Discard your unsaved changes to this note?")) return;
   try {
     openNote = await api("/api/memory/file?path=" + encodeURIComponent(path));
     $("notePath").textContent = openNote.path; $("noteText").value = openNote.text;
     $("noteText").disabled = false; $("noteSave").disabled = false; $("noteReload").disabled = false; renderNotes();
+    const last = heading ? heading.split(" › ").pop() : "";
+    const at = last ? openNote.text.indexOf(last) : -1;
+    const ta = $("noteText");
+    if (at >= 0) {           // jump to the matching section: measure the text above it, wrapping included
+      ta.value = openNote.text.slice(0, at);
+      const above = ta.scrollHeight;
+      ta.value = openNote.text;
+      ta.focus(); ta.setSelectionRange(at, at + last.length);
+      ta.scrollTop = Math.max(0, above - 90);
+    } else ta.scrollTop = 0;
   } catch (e) { toast(e.message); }
 }
-$("noteFilter").oninput = renderNotes;
 $("noteReload").onclick = () => { if (openNote) { const p = openNote.path; openNote.text = $("noteText").value; openNote = null; openNoteAt(p); } };
 $("noteSave").onclick = async () => {
   if (!openNote) return;
@@ -445,8 +541,12 @@ $("vSpeed").onchange = () => api("/api/settings", { key: "speed", value: +$("vSp
 /* ---------- settings ---------- */
 async function loadSettings() {
   try {
-    const { settings, permissions } = await api("/api/settings");
-    $("permMode").innerHTML = permissions === "auto" ? `<span class="dot warn"></span>Acting without asking (auto)` : `<span class="dot ok"></span>Asking before anything that changes the world`;
+    const { settings, permissions, tiers } = await api("/api/settings");
+    const auto = permissions === "auto";
+    $("permMode").innerHTML = auto ? `<span class="dot warn"></span>Ordinary changes go ahead without asking; risky ones are still asked`
+      : `<span class="dot ok"></span>Asking before anything that changes your computer or the outside world`;
+    $("permTiers").innerHTML = (tiers || []).map((t) => `<span class="tier ${esc(t.tier)}">${esc(t.tier)}</span><span>${esc(t.what)}</span>
+      <span class="faint" style="font-size:12px;text-align:right">asks ${esc(t.tier === "medium" ? (auto ? "never (you said stop asking)" : "first") : t.asks)}</span>`).join("");
     $("settingsList").innerHTML = `<div class="panel"><h3>Chronos</h3>${settings.map((s) => {
       let input;
       if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
@@ -476,21 +576,70 @@ $("sLogin").onchange = async () => { const d = desk(); if (d) { $("sLogin").chec
 $("sRestart").onclick = () => { const d = desk(); if (d) { d.restart_engine(); toast("Restarting the engine (about 20 seconds)…"); } };
 
 /* ---------- activity ---------- */
-let actLines = [];
+let actLines = [], actEvents = [], actTab = "actions";
 async function loadActivity() {
-  try { actLines = (await api("/api/activity?lines=600")).lines; renderActivity(); } catch (e) { toast(e.message); }
+  try {
+    if (actTab === "log") actLines = (await api("/api/activity?lines=600")).lines;
+    else actEvents = (await api("/api/actions?limit=800")).events;
+    renderActivity();
+  } catch (e) { toast(e.message); }
+}
+const shortTool = (t) => String(t || "").replace(/^mcp__chronos__/, "").replace(/^mcp__[^_]+__/, "");
+function describeEvent(e) {
+  // [tier html, main text, detail, outcome html, problem?]
+  if (e.kind === "permission") {
+    const cls = { approved: "ok", allowed: "ok", denied: "no", refused: "no", "timed out": "no", interrupted: "no" }[e.decision] || "";
+    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", you: "" }[e.by] || e.by || "";
+    const outcome = `<span class="${cls}">${esc(e.decision)}</span>${by ? ` <span class="faint">· ${esc(by)}</span>` : ""}`;
+    return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, e.detail, outcome, cls === "no"];
+  }
+  if (e.kind === "tool")
+    return [`<span class="faint" style="font-size:11px">ran</span>`, shortTool(e.tool), e.summary,
+      e.ok ? `<span class="ok">done</span>${e.ms != null ? ` <span class="faint">· ${(e.ms / 1000).toFixed(1)}s</span>` : ""}` : `<span class="no">failed</span> <span class="faint">${esc(e.error || "")}</span>`, !e.ok];
+  if (e.kind === "checkpoint")
+    return [`<span class="tier low">memory</span>`, `Memory checkpoint of ${e.turns} turn${e.turns === 1 ? "" : "s"}`, e.result, e.ok ? `<span class="ok">written</span>` : `<span class="no">failed</span>`, !e.ok];
+  if (e.kind === "permission_mode")
+    return [`<span class="tier medium">mode</span>`, e.mode === "auto" ? "Stopped asking for ordinary changes" : "Started asking again", "", `<span class="faint">${esc(e.by || "")}</span>`, false];
+  if (e.kind === "memory_edit")
+    return [`<span class="tier low">memory</span>`, `You edited ${String(e.path || "").split("/").pop()}`, e.path, `<span class="faint">in the app</span>`, false];
+  return [`<span class="faint">${esc(e.kind)}</span>`, JSON.stringify(e), "", "", false];
 }
 function renderActivity() {
-  const f = $("actFilter").value.toLowerCase();
-  const rows = actLines.filter((l) => !f || l.toLowerCase().includes(f)).slice(-400).reverse();
-  $("actLog").innerHTML = rows.map((l) => {
-    const m = l.match(/^(\S+ \S+) (\[[^\]]+\])?(.*)$/) || [null, "", "", l];
-    const bad = /error|failed|traceback/i.test(l);
-    return `<div${bad ? ' class="e"' : ""}><span class="t">${esc(m[1])}</span> <span class="k">${esc(m[2] || "")}</span>${esc(m[3])}</div>`;
-  }).join("") || `<div class="empty">Nothing logged yet.</div>`;
-  $("subtitle").textContent = `newest first · ${rows.length} lines`;
+  const f = $("actFilter").value.toLowerCase(), kind = $("actKind").value;
+  $("actTable").style.display = actTab === "actions" ? "" : "none";
+  $("actLog").style.display = actTab === "log" ? "" : "none";
+  $("actKind").style.display = actTab === "actions" ? "" : "none";
+  if (actTab === "log") {
+    const rows = actLines.filter((l) => !f || l.toLowerCase().includes(f)).slice(-400).reverse();
+    $("actLog").innerHTML = rows.map((l) => {
+      const m = l.match(/^(\S+ \S+) (\[[^\]]+\])?(.*)$/) || [null, "", "", l];
+      const bad = /error|failed|traceback/i.test(l);
+      return `<div${bad ? ' class="e"' : ""}><span class="t">${esc(m[1])}</span> <span class="k">${esc(m[2] || "")}</span>${esc(m[3])}</div>`;
+    }).join("") || `<div class="empty">Nothing logged yet.</div>`;
+    $("subtitle").textContent = `newest first · ${rows.length} lines`;
+    return;
+  }
+  const rows = [];
+  for (const e of actEvents.slice().reverse()) {
+    const [tier, main, detail, outcome, problem] = describeEvent(e);
+    if (kind === "permission" && e.kind !== "permission") continue;
+    if (kind === "tool" && e.kind !== "tool") continue;
+    if (kind === "problems" && !problem) continue;
+    if (kind === "memory" && !["checkpoint", "memory_edit"].includes(e.kind) && !(e.kind === "tool" && /memory|vault/i.test(e.summary || e.tool || ""))) continue;
+    if (f && !(main + " " + (detail || "") + " " + (e.tool || "")).toLowerCase().includes(f)) continue;
+    rows.push(`<tr><td class="when" title="${esc(new Date(e.t * 1000).toLocaleString())}">${esc(when(e.t))}</td><td style="width:1%">${tier}</td>
+      <td>${esc(main)}${detail ? `<div class="det">${esc(String(detail).slice(0, 400))}</div>` : ""}</td><td style="white-space:nowrap;text-align:right">${outcome}</td></tr>`);
+    if (rows.length >= 500) break;
+  }
+  $("actRows").innerHTML = rows.join("") || `<tr><td class="empty" colspan="4">Nothing yet. Every permission decision and every tool Chronos runs is recorded here.</td></tr>`;
+  $("subtitle").textContent = `newest first · ${rows.length} event${rows.length === 1 ? "" : "s"}`;
 }
-$("actFilter").oninput = renderActivity; $("actRefresh").onclick = loadActivity;
+document.querySelectorAll("#actTabs button").forEach((b) => b.onclick = () => {
+  actTab = b.dataset.t;
+  document.querySelectorAll("#actTabs button").forEach((x) => x.classList.toggle("on", x === b));
+  loadActivity();
+});
+$("actFilter").oninput = renderActivity; $("actKind").onchange = renderActivity; $("actRefresh").onclick = loadActivity;
 
 /* ---------- health ---------- */
 async function loadHealth() {
@@ -507,6 +656,8 @@ async function loadHealth() {
     if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
       kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
     panels.push(["Reminders", kv({ scheduled: h.reminders })]);
+    if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
+      : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
     panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
     $("healthGrid").innerHTML = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
   } catch (e) { toast(e.message); }

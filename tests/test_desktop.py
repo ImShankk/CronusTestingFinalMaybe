@@ -71,6 +71,39 @@ def test_memory_read_and_save(tmp_path):
     assert e.value.code == 409
 
 
+def test_memory_search_and_action_log_endpoints(tmp_path):
+    from chronos import activity
+    vault = tmp_path / "vault"
+    (vault / "03 - People").mkdir(parents=True)
+    (vault / "03 - People" / "Sam.md").write_text("# Sam\nClimbing partner.\n", encoding="utf-8")
+    api = DesktopApi(SimpleNamespace(cfg={"vault_dir": str(vault)}))
+    hits = api.get("/api/memory/search", {"q": "climbing"})["hits"]
+    assert [h["path"] for h in hits] == ["03 - People/Sam.md"]
+    assert api.get("/api/memory/search", {"q": ""}) == {"hits": []}
+    assert api.get("/api/memory/stats", {})["notes"] == 1
+    assert api.post("/api/memory/reindex", {})["notes"] == 1
+    assert api.get("/api/memory/duplicates", {}) == {"pairs": []}
+    # an edit made in the app is logged, and shows up in search straight away
+    got = api.get("/api/memory/file", {"path": "03 - People/Sam.md"})
+    api.post("/api/memory/file", {"path": "03 - People/Sam.md", "text": "# Sam\nNow bouldering.\n", "mtime": got["mtime"]})
+    api.index._fresh_at = 0
+    assert api.get("/api/memory/search", {"q": "bouldering"})["hits"]
+    events = api.get("/api/actions", {})["events"]
+    assert events[-1]["kind"] == "memory_edit" and events[-1]["path"] == "03 - People/Sam.md"
+    activity.record("permission", tool="Bash", tier="high", decision="denied")
+    assert api.get("/api/actions", {"limit": "1"})["events"][0]["decision"] == "denied"
+
+
+def test_settings_show_the_tiers_and_checkpoints_are_adjustable(tmp_path):
+    api = DesktopApi(SimpleNamespace(cfg={"vault_dir": str(tmp_path), "permission_mode": "ask"}))
+    s = api.get("/api/settings", {})
+    assert [t["tier"] for t in s["tiers"]] == ["low", "medium", "high"]
+    assert "always" in s["tiers"][2]["asks"]
+    assert coerce("checkpoint_idle_minutes", 0) == 0 and coerce("checkpoint_idle_minutes", "15") == 15
+    with pytest.raises(ApiError):
+        coerce("checkpoint_idle_minutes", 9999)
+
+
 def test_api_requires_the_token_even_to_read(tmp_path):
     from chronos.bus import Bus
     from chronos.server import FaceServer

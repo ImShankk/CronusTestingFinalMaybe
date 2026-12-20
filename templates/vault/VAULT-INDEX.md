@@ -49,7 +49,7 @@ Active Priorities.md   everything open right now
 
 ## How Memory Works (for Chronos)
 
-This vault is your memory, and it has no size limit because you never hold all of it. Hold the current task; know where the rest is. Start here, follow the folder indexes and `[[links]]`, or search with Grep. Knowing a note exists is as good as holding it.
+This vault is your memory, and it has no size limit because you never hold all of it. Hold the current task; know where the rest is. Start here, follow the folder indexes and `[[links]]`, or search: `memory_search` covers every note and past conversation (keyword search; try other words if the first miss), and Grep finds exact text. Knowing a note exists is as good as holding it. If it isn't written down, you don't know it: say so rather than guess.
 
 ## Vault Rules
 

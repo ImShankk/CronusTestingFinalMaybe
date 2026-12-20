@@ -28,9 +28,14 @@ DEFAULTS: dict = {
     # Reasoning effort for the voice session: low keeps replies snappy.
     # "think harder" / "quick mode" flip it live.
     "effort": "low",
-    # "ask": anything that changes the world is asked out loud first.
-    # "auto": act without asking (memory writes never ask either way).
+    # Risk tiers (chronos/risk.py): low (reading, memory) never asks; high
+    # (deleting, installing, sending, system settings) always asks.
+    # "ask": medium-risk changes (ordinary file edits, commands) ask too.
+    # "auto": medium-risk changes go ahead without asking.
     "permission_mode": "ask",
+    # Minutes of quiet before Chronos writes a memory checkpoint (a summary
+    # of recent turns into the vault). 0 turns it off.
+    "checkpoint_idle_minutes": 10,
     # "ptt": mic is closed unless the talk key is held (recommended).
     # "wake": always listening, but only acts when it hears its name
     #         ("Hey Chronos, ..."), then stays attentive for follow-ups.
@@ -99,6 +104,11 @@ VOICE_DISCIPLINE = (
     "in words first; when asked to do something, just make the tool call. "
     "Before a tool call that will take more than a moment, say a few words "
     "first (varied, never the same stock phrase) so the line isn't silent. "
+    "MEMORY: for anything about earlier decisions, people, projects, "
+    "preferences or past conversations, check with memory_search (then Read "
+    "the note) instead of going on what's in context; if it isn't there, say "
+    "you don't have it rather than guess. When you write memory, record only "
+    "what was said or done and mark anything inferred '(unconfirmed)'. "
     "Each user turn starts with a "
     "bracketed local timestamp; use it for anything time-related and never "
     "read it back. Skip the startup sequence greeting in voice sessions: the "

@@ -1,22 +1,23 @@
-"""The spoken permission gate: what Chronos may do without asking, how it
-describes what it wants out loud, and what counts as a yes.
+"""The spoken permission gate: how Chronos describes what it wants out loud,
+and what counts as a yes. How risky each call is lives in risk.py.
 
-The model is not the security boundary; this file is. Read-only tools never
-reach the gate (they're pre-allowed). Writes into the memory vault pass
-silently, because remembering is Chronos's job. Everything else is asked,
-and only an exact yes approves.
+The model is not the security boundary; this file and risk.py are.
+Read-only tools never reach the gate (they're pre-allowed). Writes into the
+memory vault pass silently, because remembering is Chronos's job.
+Everything else is asked, and only an exact yes approves; high-risk calls
+are asked even after "stop asking for permission".
 """
 from __future__ import annotations
 
 import os
 from urllib.parse import urlparse
 
+from chronos import risk as risk_mod
 from chronos.speech import normalize
 
 # Pre-approved: looking, searching, reading the web, planning, and Chronos's
 # own tools. Nothing here changes anything on the machine.
-READ_ONLY = ["Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch",
-             "TodoWrite", "TaskList", "TaskGet"]
+READ_ONLY = risk_mod.READ_ONLY
 
 # Exact matches only. Prefixes turn "yesterday" and "yes or no" into consent.
 YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go ahead", "do it",
@@ -55,6 +56,13 @@ def silent_allow(tool: str, tool_input: dict, vault_dir: str) -> bool:
         path = (tool_input or {}).get("file_path") or (tool_input or {}).get("notebook_path") or ""
         return _inside(path, vault_dir)
     return False
+
+
+def ask_line(what: str, r: "risk_mod.Risk") -> str:
+    """The spoken question. High-risk asks say why they're high-risk."""
+    if r.tier == risk_mod.HIGH:
+        return f"Quick check, this one {r.reason}: I want to {what}. Okay?"
+    return f"Quick check: I want to {what}. Okay?"
 
 
 def _name(path: str) -> str:

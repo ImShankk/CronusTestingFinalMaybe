@@ -10,8 +10,8 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 
 - **Talks.** Push-to-talk (Right Ctrl), wake word ("Hey Chronos, ..."), or hands-free. Replies stream sentence by sentence and can be interrupted at any moment.
 - **Works.** Reads, writes and searches files, runs commands, browses the web, and uses whatever accounts your Claude Code has connected (Gmail, Calendar, Docs and so on).
-- **Asks first.** Anything that changes something outside its memory is asked out loud ("Quick check: I want to... Okay?"); only a plain yes or a click approves.
-- **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It keeps the vault current on its own.
+- **Asks first, by risk.** Fixed rules in code sort every action into three tiers. Reading and memory notes never ask. Ordinary changes are asked out loud ("Quick check: I want to... Okay?") unless you've told it to stop asking. Deleting, installing, sending, system settings and the like are always asked, and the question says why ("this one deletes files"). Only a plain yes or a click approves, and every decision is logged.
+- **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It searches the vault and every past conversation before answering questions about the past, says so when something isn't there instead of guessing, and after a quiet spell writes a short checkpoint of the conversation into the vault on its own.
 - **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"), and instant answers to "what time is it".
 - **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons. Long answers get a short spoken headline with the detail on screen.
 - **Lives on the desktop.** A tray icon, a small floating companion (the astrolabe, the last line, a text box), and a full window with your conversation history, reminders, memory browser and editor, voice picker, settings, activity log and health.
@@ -87,6 +87,7 @@ If the engine (the part that listens, thinks and speaks) crashes, the app restar
 | `chronos.bat face` | The face alone, acting out a demo |
 | `chronos.bat bench` | Measure the voice pipeline (`bench <label> --brain` adds Claude timing) |
 | `chronos.bat voicelab` | Render every candidate voice engine and open the audition page (see below) |
+| `chronos.bat memory search <words>` | Search memory from a terminal (also `memory stats`, `memory reindex`, `memory dupes`) |
 
 ### Choosing a voice
 
@@ -122,8 +123,8 @@ These exact phrases control the session itself and never reach the model:
 | "think harder" / "quick mode" | effort high / low |
 | "wake word mode" | listen for "Hey Chronos"; follow-ups within 20 s need no name (saved) |
 | "push to talk" / "hands free" | hold the key / act on everything heard (saved; hands-free wants headphones) |
-| "stop asking for permission", then "confirm" | act without asking (saved) |
-| "start asking again" | ask before acting (saved) |
+| "stop asking for permission", then "confirm" | ordinary changes go ahead without asking; high-risk ones are still asked (saved) |
+| "start asking again" | ask before every change (saved) |
 | "clear the session" / "compact the session" | fresh conversation / summarize to save context |
 | "goodbye Chronos" | shut down |
 
@@ -143,7 +144,8 @@ These exact phrases control the session itself and never reach the model:
 | `speed` | `1.15` | speaking rate inside the voice model (1.0 ≈ 165 words/min, 1.15 ≈ 185) |
 | `stt_model` | `small.en` | `base.en` faster, `medium.en` more accurate |
 | `stt_device` / `tts_device` | `auto` | GPU when available, else CPU |
-| `permission_mode` | `ask` | `auto` never asks |
+| `permission_mode` | `ask` | `auto`: medium-risk changes go ahead without asking; high-risk ones are always asked |
+| `checkpoint_idle_minutes` | `10` | quiet minutes before a memory checkpoint; `0` turns them off |
 | `resume_last_session` / `resume_within_hours` | `true` / `12` | pick a recent conversation back up |
 | `thinking_tick` | `true` | soft clock tick while it thinks |
 | `face_port` | `8790` | the face's local port |
@@ -159,24 +161,34 @@ Changes apply at the next start; spoken controls apply immediately.
                                                         v
                                  Claude Code session (Claude Agent SDK), cwd = this folder
                                  CLAUDE.md = who Chronos is; vault/ = memory
-                                 tools: files, shell, web, your connectors + chronos (reminders, clock, screen)
+                                 tools: files, shell, web, your connectors + chronos (reminders, clock, screen, memory search)
 ```
 
 - **One warm session** for the whole voice line, so turns don't pay a startup cost. Replies stream; speech starts at the first clause.
 - **The voice pipeline** renders each sentence while the previous one plays, trims the silence the voice model pads around every piece, and plays through Windows' low-latency WASAPI audio path.
-- **The permission gate** lives in code (`chronos/gate.py`), not in the prompt: read-only tools run freely, memory writes are silent, everything else is asked.
+- **The permission gate** lives in code (`chronos/risk.py` and `gate.py`), not in the prompt. Every tool call gets a tier from fixed rules:
+
+  | Tier | What | Asks |
+  |---|---|---|
+  | low | reading, searching, the web, Chronos's own tools, writing memory notes | never |
+  | medium | editing files in your folders, ordinary commands, helper agents, reading connected accounts | first, unless you said "stop asking for permission" |
+  | high | deleting, installing, downloading, sending or publishing, git history, registry, system and security settings, credentials, Chronos's own code and permission rules, unrecognised tools | always, in every mode |
+
+  A shell command is judged by its riskiest part (`dir; del x` is high), and when in doubt a call goes up a tier, never down. The permission mode can only be changed by voice, never from the app. Every decision and every tool that actually ran goes to an action log in `state/activity/` (the full window's **Activity** page), with keys, tokens and passwords masked.
+- **Memory search** (`chronos/memory.py`) is an SQLite full-text index over the vault and the conversation history, with stemming and ranking (a note's title and headings count for more than its body). It is keyword search, not meaning-based search. The index is a disposable cache in `state/memory.db`: the vault stays the source of truth, edits show up on the next search, and a damaged index rebuilds itself. Chronos's `memory_search` tool, the Memory page's search box and `chronos.bat memory` all use it. **Duplicates** lists notes that look written twice, for you to review; nothing is merged automatically.
+- **Memory checkpoints** (`chronos/checkpoint.py`): after `checkpoint_idle_minutes` of quiet, with at least three new turns (or one that's been waiting six hours), Chronos runs one silent background turn. It is given those turns and the permission outcomes from the action log, and records decisions, facts and open items in today's daily note and the notes they belong to. In that turn the gate allows memory reads and writes only. Talking to Chronos cancels it, and the same turns are tried again later.
 - **The face** is one HTML page polling a local server. Anything that can make Chronos act, and anything that reads your history, memory or settings, requires a per-launch secret token, so other web pages can't reach it.
 - **The desktop app** (`chronos/desktop.py`) is a light shell: Edge WebView2 windows (pywebview) showing the engine's own pages, and a tray icon (pystray). It runs the engine as a child process in a Windows job object, so the engine can never outlive it, and restarts the engine if it crashes. The GPU work stays in the engine, so the windows never stutter.
 
 | Path | What lives there |
 |---|---|
-| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `gate`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk` and `gate` (permissions), `activity` (the action log), `memory` (search), `checkpoint`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
 | `face/` | the face and companion (`index.html`), the full window (`app.html`), and the icon |
 | `voicelab/` | the voice lab: engine runners, installer, audition page builder |
 | `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |
 | `scripts/` | tool registration, shortcuts, voice benchmark, icon |
 | `tests/` | `pytest`: logic tests plus a full simulated voice session |
-| `state/` | runtime files: log, reminders, session id, conversation history, window positions, voice lab output (private, not committed) |
+| `state/` | runtime files: log, reminders, session id, conversation history, action log, memory index, checkpoint marker, window positions, voice lab output (private, not committed) |
 
 ## Performance
 
@@ -195,7 +207,7 @@ The rest of the wait is Claude writing its first words: measured at 1.35 to 1.65
 
 ## Privacy
 
-Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history is kept only on this PC, in `state/conversations/`.
+Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history, the action log and the memory index are kept only on this PC, in `state/`. Memory checkpoints are written by Claude in a normal turn, so the turns they summarize go to Claude the same way the conversation did.
 
 ## Tests
 

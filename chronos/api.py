@@ -7,8 +7,12 @@ reads included). Everything stays on this machine.
                                                   POST /api/memory/file {path, text}
   GET  /api/settings     editable settings        POST /api/settings {key, value}
   GET  /api/voices       voices + lab results     POST /api/voice/try {voice}
+  GET  /api/memory/search?q=&scope=   full-text search over notes and conversations
+  GET  /api/memory/stats              the search index      POST /api/memory/reindex
+  GET  /api/memory/duplicates         notes that look written twice (review only)
   GET  /api/health       what's loaded and how it's doing
   GET  /api/activity     the engine log's tail
+  GET  /api/actions      the action log: permission decisions and tools that ran
 """
 from __future__ import annotations
 
@@ -17,7 +21,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import clock, history
+from chronos import activity, clock, history, memory
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -40,7 +44,18 @@ SETTINGS = {
     "tts_device": ("choice", ["auto", "cuda", "cpu"], "Voice device", "restart"),
     "resume_last_session": ("bool", None, "Pick up the last conversation", "restart"),
     "resume_within_hours": ("number", [0, 168], "\u2026if it's newer than (hours)", "restart"),
+    "checkpoint_idle_minutes": ("number", [0, 240], "Memory checkpoint after this many quiet minutes (0 = off)", "live"),
 }
+TIERS = [
+    {"tier": "low", "asks": "never",
+     "what": "Reading, searching, the web, Chronos's own tools, and writing memory notes."},
+    {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
+     "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
+             "reading your connected accounts."},
+    {"tier": "high", "asks": "always, in every mode",
+     "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
+             "credentials, and Chronos's own code and permission rules."},
+]
 KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 TRY_LINE = "Morning. You've got a couple of things coming up today. Want me to run through them?"
 STARTED = time.time()
@@ -101,6 +116,10 @@ class DesktopApi:
     def vault(self) -> Path:
         return Path(self.app.cfg.get("vault_dir") or "vault")
 
+    @property
+    def index(self) -> memory.MemoryIndex:
+        return memory.index_for(self.vault)
+
     # ---- reads ---------------------------------------------------------------
     def get(self, path: str, q: dict):
         if path == "/api/history":
@@ -119,7 +138,19 @@ class DesktopApi:
             cfg = self.app.cfg
             return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3],
                                   "value": cfg.get(k)} for k, s in SETTINGS.items()],
-                    "permissions": cfg.get("permission_mode", "ask")}
+                    "permissions": cfg.get("permission_mode", "ask"), "tiers": TIERS}
+        if path == "/api/memory/search":
+            q_text = str(q.get("q", "")).strip()[:300]
+            if not q_text:
+                return {"hits": []}
+            hits = self.index.search(q_text, limit=min(int(q.get("limit", 20)), 30), scope=q.get("scope", "all"))
+            return {"hits": [dict(h, snippet=str(h["snippet"] or "")) for h in hits]}
+        if path == "/api/memory/stats":
+            return self.index.stats()
+        if path == "/api/memory/duplicates":
+            return {"pairs": self.index.duplicates()}
+        if path == "/api/actions":
+            return {"events": activity.recent(min(int(q.get("limit", 400)), 3000))}
         if path == "/api/voices":
             return self._voices()
         if path == "/api/health":
@@ -152,7 +183,11 @@ class DesktopApi:
             tmp = p.with_suffix(".md.tmp")
             tmp.write_text(text, encoding="utf-8")
             os.replace(tmp, p)
+            activity.record("memory_edit", path=str(data.get("path")), by="app")
             return {"saved": data.get("path"), "mtime": p.stat().st_mtime}
+        if path == "/api/memory/reindex":
+            r = self.index.rebuild()
+            return dict(r, **self.index.stats())
         if path == "/api/settings":
             key = str(data.get("key", ""))
             value = coerce(key, data.get("value"))
@@ -185,8 +220,8 @@ class DesktopApi:
                 return False
             app.loop.call_soon_threadsafe(app.set_mic_mode, value)
             return True
-        if key == "thinking_tick":
-            return True
+        if key in ("thinking_tick", "checkpoint_idle_minutes"):
+            return True                  # read fresh from cfg each time
         return False
 
     def _set_voice(self, voice: str) -> bool:
@@ -243,6 +278,10 @@ class DesktopApi:
              "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
              "permissions": app.cfg.get("permission_mode", "ask"),
              "reminders": len(app.store.all())}
+        try:
+            h["memory"] = self.index.stats()
+        except Exception as e:
+            h["memory"] = {"error": str(e)[:200]}
         try:
             import torch
             if torch.cuda.is_available():

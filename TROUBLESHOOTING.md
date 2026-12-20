@@ -90,6 +90,18 @@ Reminders are spoken only while the voice line is running; missed ones are annou
 
 The brain re-aligns its message stream after every interruption, and rebuilds the session if it can't. If it still seems off, say "clear the session".
 
+## Chronos still asks after "stop asking for permission"
+
+By design. That phrase only covers ordinary changes (medium risk). Deleting, installing, downloading, sending, publishing, registry, system or security settings, credentials, and Chronos's own code and permission rules are high risk and are always asked; the question says why ("this one deletes files"). The tiers are fixed rules in `chronos/risk.py`. The full window's **Activity** page shows every decision, its tier, and who made it.
+
+## Memory search misses something, or seems out of date
+
+The index re-reads a note whenever its size or modified time changes, so edits show up on the next search. It's keyword search with stemming: try other words or a name, since it won't find "vehicle" from "car". To rebuild it from scratch, use **Rebuild** on the Memory page or run `chronos.bat memory reindex`. Deleting `state/memory.db` is also safe: the vault is the real memory, and the index rebuilds itself (a damaged one does too). `chronos.bat memory search WORDS` searches from a terminal.
+
+## Memory checkpoints: none written, or one wrote something wrong
+
+After `checkpoint_idle_minutes` (default 10) of quiet and at least three new turns, Chronos writes a summary into today's daily note. The Activity page shows each checkpoint and its result (failed ones retry 30 minutes later). Checkpoints only ever edit the vault, so a wrong line is fixed like any note: edit it on the Memory page or in Obsidian. Set `checkpoint_idle_minutes` to 0 to turn them off.
+
 ## Moved the folder
 
 Run `setup.bat` again (fast when everything is installed); it re-registers the tools (Claude Code's `.mcp.json` and Codex's `.codex/config.toml`) and re-points the Desktop shortcut at the new path. The Python environment lives in `%USERPROFILE%\.chronos\venv` and doesn't move. A conversation from before the move starts fresh (Claude Code files sessions by folder); the vault carries everything that matters.

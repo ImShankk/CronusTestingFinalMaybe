@@ -1,8 +1,8 @@
 """Chronos's own tools, served over MCP.
 
 Claude Code already brings the hands (files, shell, web). These are the few
-things only Chronos can do: keep time, hold reminders, and put something on
-the face for you to read instead of hear.
+things only Chronos can do: keep time, hold reminders, put something on the
+face for you to read instead of hear, and search its own memory.
 
 One implementation, two doors: `python -m chronos mcp` serves them over stdio
 (registered in .mcp.json, so typed `claude` sessions get them too), and the
@@ -117,7 +117,43 @@ async def show_on_screen(args):
                  "Give the content in your reply instead.", error=True)
 
 
-ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen]
+@tool("memory_search",
+      "Search long-term memory: every note in the vault and every past voice conversation. "
+      "Use it before answering anything about earlier decisions, people, projects, preferences "
+      "or what was said before, and before creating a note, so you update the existing one "
+      "instead of writing a duplicate. It is keyword search with stemming, not meaning-based: "
+      "if the first try finds nothing, try other words or a name. Each result says which note or "
+      "conversation it came from; Read that file for the full context. If nothing matches, say "
+      "it isn't in memory. Never fill the gap with a guess.",
+      {"type": "object",
+       "properties": {
+           "query": {"type": "string", "description": "Words to look for, e.g. 'voice engine decision' or a "
+                                                      "person's name. Put an exact phrase in double quotes."},
+           "scope": {"type": "string", "enum": ["all", "notes", "conversations"],
+                     "description": "Where to look (default all)"},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Results to return (default 8)"}},
+       "required": ["query"]},
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def memory_search(args):
+    import asyncio
+
+    from chronos import memory
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return _text("Give me some words to search for.", error=True)
+    index = memory.index_for(CFG["vault_dir"])
+    try:
+        hits = await asyncio.to_thread(index.search, query, int(args.get("limit") or 8),
+                                       str(args.get("scope") or "all"))
+    except Exception as e:                     # a broken cache must never break the turn
+        return _text(f"Memory search failed ({e}); search the vault with Grep instead.", error=True)
+    if not hits:
+        return _text(f"Nothing in memory matches {query!r}. Try other words before concluding it isn't there.")
+    return _text(f"{len(hits)} match{'es' if len(hits) != 1 else ''} for {query!r}, best first:\n"
+                 + memory.format_hits(hits))
+
+
+ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 

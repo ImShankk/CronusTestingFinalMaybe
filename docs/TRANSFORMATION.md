@@ -70,8 +70,9 @@ Decisions:
       memory browser, settings, voice picker, health, activity), tray,
       autostart, engine supervision, installer.
       (Done but: uninstall script, update command, tray icon showing state.)
-- [ ] 5. Intelligence: memory index + search tool, conversation summaries,
-      risk-tiered permissions, activity log.
+- [x] 5. Intelligence: memory index + search tool, conversation summaries,
+      risk-tiered permissions, activity log. (Semantic, meaning-based search
+      not built: keyword search with stemming covers the vault's size today.)
 - [ ] 6. Computer: Windows app/window/file tools, on-request screen
       understanding, browser workflows.
 - [ ] 7. Automation and proactive help: workflows (time and file triggers),
@@ -107,5 +108,31 @@ Decisions:
     menu clicks (no one clicked them yet); launch at login (the registry
     write from this session goes to the Claude app's private copy, so only
     the app itself, started by the user, can test it).
-- Next: Phase 5 (memory index + `memory_search`, conversation summaries,
-  risk tiers + activity log), unless the voice pick comes first.
+- 2026-12-20: Phase 5 (intelligence).
+  - `chronos/risk.py`: every tool call gets a tier (low, medium, high) from
+    fixed rules. High always asks, including after "stop asking for
+    permission", which now only covers medium. This replaces the old
+    all-or-nothing auto mode. Background work can't go past low.
+    `gate.ask_line` says why a high-risk ask is high-risk.
+  - `chronos/activity.py`: the action log (`state/activity/`): every gate
+    decision, plus every tool that ran (SDK PostToolUse hooks), with secrets
+    masked. Shown on the app's Activity page.
+  - `chronos/memory.py`: SQLite FTS5 index over the vault and conversation
+    history (`state/memory.db`, disposable, self-repairing).
+    `memory_search` tool; Memory page search; `chronos.bat memory`;
+    duplicate report (review only).
+  - `chronos/checkpoint.py`: silent background turn after
+    `checkpoint_idle_minutes` of quiet; writes a summary into the vault,
+    including permission outcomes from the action log. Memory honesty rule
+    (search first; mark inferences "(unconfirmed)") added to the voice
+    session's prompt.
+  - Tests: 135 pass (58 new). Live with the real model: memory question
+    answered via `memory_search` (search 64 ms); medium asked and denied;
+    medium allowed in stop-asking mode; high asked in both modes, denied
+    then approved; two automatic checkpoints. The first misreported an
+    automatic allow as "approved"; the fix feeds it permission outcomes, and
+    the second was accurate.
+  - Not verified: a checkpoint cut short by speech on the real mic (covered
+    by a simulated test); search quality on a much larger vault.
+- Next: Phase 6 (Windows and computer tools, on-request screen
+  understanding), unless the voice pick comes first.

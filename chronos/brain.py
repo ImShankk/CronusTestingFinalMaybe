@@ -16,7 +16,7 @@ import warnings
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, HookMatcher
 
 try:
     from claude_agent_sdk import CanUseToolShadowedWarning
@@ -25,7 +25,7 @@ try:
 except ImportError:
     pass
 
-from chronos import tools
+from chronos import activity, tools
 from chronos.config import ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
@@ -65,6 +65,10 @@ class Brain:
             can_use_tool=self._can_use_tool,
             allowed_tools=READ_ONLY + tools.TOOL_NAMES,
             mcp_servers={"chronos": tools.server_config()},
+            # The action log sees every tool that actually ran, including the
+            # pre-approved read-only ones that never reach the gate.
+            hooks={"PostToolUse": [HookMatcher(hooks=[_ran])],
+                   "PostToolUseFailure": [HookMatcher(hooks=[_ran])]},
             add_dirs=dirs,
             resume=resume,
             stderr=lambda line: log(f"[cli] {line.rstrip()}"),
@@ -249,6 +253,20 @@ class Brain:
                     yield "error", str(getattr(msg, "result", "") or getattr(msg, "subtype", "error"))
                 yield "done", msg
                 return
+
+
+async def _ran(data, tool_use_id, context) -> dict:
+    """Hook: one action-log line per tool that ran. Never blocks or changes
+    anything; a logging failure must not cost a turn."""
+    try:
+        failed = data.get("hook_event_name") == "PostToolUseFailure"
+        tool = str(data.get("tool_name", ""))
+        activity.record("tool", tool=tool, summary=activity.summarize(tool, data.get("tool_input")),
+                        ok=not failed, error=str(data.get("error") or "")[:300] if failed else None,
+                        ms=data.get("duration_ms"), helper=bool(data.get("agent_id")))
+    except Exception as e:
+        log(f"[activity] hook failed: {e!r}")
+    return {}
 
 
 def _within(path: str, root: Path) -> bool:

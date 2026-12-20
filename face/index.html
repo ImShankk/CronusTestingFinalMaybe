@@ -160,7 +160,7 @@
 <div class="hud" id="cards"></div>
 
 <div class="hud" id="perm" role="alertdialog" aria-live="assertive">
-  <div class="q">PERMISSION</div>
+  <div class="q" id="permQ">PERMISSION</div>
   <div class="what" id="permWhat"></div>
   <pre id="permDetail"></pre>
   <div class="row">
@@ -285,7 +285,11 @@ function render() {
   if ((p && p.id) !== lastPermId) {
     lastPermId = p && p.id;
     $("perm").classList.toggle("on", !!p);
-    if (p) { $("permWhat").textContent = "Chronos wants to " + p.what + "."; $("permDetail").textContent = p.detail || ""; }
+    if (p) {
+      $("permWhat").textContent = "Chronos wants to " + p.what + ".";
+      $("permDetail").textContent = p.detail || "";
+      $("permQ").textContent = p.tier === "high" ? "PERMISSION \u00b7 HIGH RISK: " + String(p.reason || "").toUpperCase() : "PERMISSION";
+    }
   }
   // reminders
   const rk = JSON.stringify(S.reminders || []);

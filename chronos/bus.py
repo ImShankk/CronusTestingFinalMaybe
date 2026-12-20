@@ -137,9 +137,9 @@ class Bus:
             self.cards = deque((c for c in self.cards if c["seq"] != seq),
                                maxlen=self.cards.maxlen)
 
-    def set_pending(self, pid: str, what: str, detail: str) -> None:
+    def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "") -> None:
         with self._lock:
-            self.pending = {"id": pid, "what": what, "detail": detail[:1500]}
+            self.pending = {"id": pid, "what": what, "detail": detail[:1500], "tier": tier, "reason": reason}
 
     def clear_pending(self) -> None:
         with self._lock:

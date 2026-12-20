@@ -21,7 +21,7 @@ import webbrowser
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import clock, console, gate, history, window
+from chronos import activity, checkpoint, clock, console, gate, history, risk, window
 from chronos.brain import Brain, saved_session
 from chronos.bus import Bus
 from chronos.config import STATE_DIR, save_key
@@ -64,6 +64,7 @@ TOOL_LABELS = {
     "mcp__chronos__cancel_reminder": "cancelling a reminder",
     "mcp__chronos__show_on_screen": "putting it on screen",
     "mcp__chronos__current_time": "checking the time",
+    "mcp__chronos__memory_search": "searching memory",
 }
 
 
@@ -130,6 +131,9 @@ class Chronos:
         self.key = None
         self.app_window = app_window
         self.attentive_until = 0.0      # wake mode: follow-ups need no name until then
+        self.background = False         # a silent memory checkpoint is running
+        self.last_activity = time.monotonic()
+        self._ckpt_retry_at = 0.0
 
     # ---- plumbing --------------------------------------------------------------
     def _from_thread(self, *item) -> None:
@@ -140,11 +144,15 @@ class Chronos:
     def _turn_running(self) -> bool:
         return self.turn is not None and not self.turn.done()
 
+    def _foreground(self) -> bool:
+        """A turn the person is waiting on (not a silent checkpoint)."""
+        return self._turn_running() and not self.background
+
     def _after_speech(self) -> None:
         """Called by the mouth (play thread) when it falls silent."""
         if self.pending:
             self.bus.set_state("listening")
-        elif self._turn_running():
+        elif self._foreground():
             # A breath between sentences isn't thinking. Only if the silence
             # lasts (a tool is running, the model is mulling) does the face
             # turn amber and the clock start ticking.
@@ -158,7 +166,7 @@ class Chronos:
     def _still_silent(self) -> None:
         if self.mouth.speaking or self.pending:
             return
-        if self._turn_running():
+        if self._foreground():
             self.bus.set_state("thinking")
             self.mouth.set_ticking(True)
         else:
@@ -175,20 +183,30 @@ class Chronos:
 
     # ---- the spoken permission gate ------------------------------------------------
     async def _gate(self, tool, tool_input, ctx):
-        if gate.silent_allow(tool, tool_input, self.cfg["vault_dir"]):
-            log(f"[perm] memory write allowed: {tool} {tool_input.get('file_path', '')}")
-            return PermissionResultAllow()
-        if self.auto:
-            log(f"[perm] auto-approved: {tool}")
-            return PermissionResultAllow()
+        tool_input = tool_input or {}
+        r = risk.classify(tool, tool_input, vault_dir=self.cfg["vault_dir"])
+        verdict = risk.decide(r, auto=self.auto, background=self.background)
         what, detail = gate.describe(tool, tool_input)
-        log(f"[perm] asking: {what} | {detail[:400]}")
+        detail = activity.redact(detail)
+        entry = dict(tool=tool, tier=r.tier, reason=r.reason, what=what, detail=detail)
+        if verdict == "allow":
+            by = "rule" if r.tier == risk.LOW else "mode"
+            log(f"[perm] {r.tier} risk, allowed by {by}: {what} | {detail[:300]}")
+            activity.record("permission", decision="allowed", by=by, **entry)
+            return PermissionResultAllow()
+        if verdict == "deny":
+            log(f"[perm] {r.tier} risk, refused in background work: {what}")
+            activity.record("permission", decision="refused", by="background", **entry)
+            return PermissionResultDeny(
+                message="This is a background memory checkpoint with nobody here to ask, so only "
+                        "memory writes and reads are allowed. Skip this step.", interrupt=False)
+        log(f"[perm] {r.tier} risk ({r.reason}), asking: {what} | {detail[:400]}")
         pid = secrets.token_hex(4)
         self.pending = {"id": pid, "fut": self.loop.create_future(),
                         "asked_at": time.monotonic(), "what": what}
-        self.bus.set_pending(pid, what, detail)
+        self.bus.set_pending(pid, what, detail, tier=r.tier, reason=r.reason)
         self.mouth.set_ticking(False)
-        self.speak(f"Quick check: I want to {what}. Okay?")
+        self.speak(gate.ask_line(what, r))
         answer, approved = None, False
         try:
             deadline = self.loop.time() + PERMISSION_TIMEOUT_S
@@ -196,6 +214,7 @@ class Chronos:
                 remaining = deadline - self.loop.time()
                 if remaining <= 0:
                     self.speak("No answer, so I didn't do it.")
+                    activity.record("permission", decision="timed out", by="nobody", **entry)
                     return PermissionResultDeny(message="No answer within the timeout; not approved.")
                 try:
                     answer = await asyncio.wait_for(asyncio.shield(self.pending["fut"]), remaining)
@@ -205,6 +224,7 @@ class Chronos:
                     approved = answer
                     break
                 if answer == "\x00interrupt":
+                    activity.record("permission", decision="interrupted", by="you", **entry)
                     return PermissionResultDeny(message="Interrupted by the user.", interrupt=False)
                 if gate.wants_details(answer):
                     self.bus.card(f"Chronos wants to {what}", detail)
@@ -220,6 +240,9 @@ class Chronos:
             self.bus.clear_pending()
         self.bus.set_state("thinking")
         self.mouth.set_ticking(True)
+        by = "click" if isinstance(answer, bool) else "voice"
+        activity.record("permission", decision="approved" if approved else "denied", by=by,
+                        answer=answer if isinstance(answer, str) else None, **entry)
         if approved:
             log("[perm] approved")
             return PermissionResultAllow()
@@ -282,10 +305,66 @@ class Chronos:
             finished = True
         finally:
             history.record(text, " ".join(spoken), tools, interrupted=not finished)
+            self.last_activity = time.monotonic()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
             if not self.mouth.speaking and not self.pending:
                 self.bus.set_state("idle")
+
+    # ---- memory checkpoints (silent background turns) ------------------------------
+    async def run_background(self, prompt: str, upto: float, n: int) -> bool:
+        """One silent turn: nothing spoken, nothing captioned, nothing added
+        to the conversation history. The gate refuses anything but memory."""
+        self.background = True
+        self.bus.set_activity("writing a memory checkpoint")
+        said, ok, err = [], False, ""
+        t0 = time.time()
+        log(f"[checkpoint] recording {n} turn{'s' if n != 1 else ''}")
+        try:
+            async for kind, val in self.brain.ask(f"{clock.stamp(self.now())} {prompt}"):
+                if kind == "say":
+                    said.append(val)
+                elif kind == "tool":
+                    log(f"[checkpoint] tool {val}")
+                elif kind == "error":
+                    err = str(val)[:300]
+                elif kind == "done":
+                    ok = not err and not getattr(val, "is_error", False)
+        finally:
+            self.background = False
+            self.bus.set_activity("")
+        summary = " ".join(said)
+        if len(summary) > 500:                       # keep the end (its own one-line report), whole words only
+            summary = "\u2026" + summary[-500:].split(" ", 1)[-1]
+        if ok:
+            checkpoint.mark_done(upto, turns=n)
+            self._ckpt_retry_at = 0.0
+            log(f"[checkpoint] done in {time.time() - t0:.0f}s: {summary}")
+        else:
+            self._ckpt_retry_at = time.monotonic() + 30 * 60
+            log(f"[checkpoint] failed, retrying in 30 min: {err or summary}")
+        activity.record("checkpoint", turns=n, ok=ok, result=err or summary)
+        return ok
+
+    def _checkpoint_ready(self) -> bool:
+        idle_min = float(self.cfg.get("checkpoint_idle_minutes", 10) or 0)
+        return (idle_min > 0 and self.brain_ok and not self._turn_running() and not self.pending
+                and not self.mouth.speaking and time.monotonic() >= self._ckpt_retry_at
+                and time.monotonic() - self.last_activity >= idle_min * 60)
+
+    async def checkpoint_loop(self) -> None:
+        while not self.stopping.is_set():
+            await asyncio.sleep(20)
+            if not self._checkpoint_ready():
+                continue
+            since = checkpoint.last_done()
+            turns = await asyncio.to_thread(checkpoint.pending, since)
+            if not checkpoint.due(turns) or not self._checkpoint_ready():
+                continue
+            events = [e for e in await asyncio.to_thread(activity.recent, 3000)
+                      if float(e.get("t") or 0) > since]
+            prompt, n = checkpoint.build_prompt(turns, events)
+            self.turn = asyncio.create_task(self.run_background(prompt, float(turns[-1]["t"]), n))
 
     def report_error(self, msg: str) -> None:
         log(f"[brain] error: {msg[:300]}")
@@ -305,6 +384,7 @@ class Chronos:
         text = (text or "").strip()
         if not text:
             return True
+        self.last_activity = time.monotonic()
         self.bus.caption("you", text)
         say(f"[you] {text}")
         quit_ = console.is_quit(text, self.cfg["quit_phrases"])
@@ -369,16 +449,20 @@ class Chronos:
                             "ptt": f"Push to talk. Hold {self.cfg.get('ptt_key', 'the key').replace('_', ' ')} to talk."}[verb])
         elif verb == "noask":
             self.confirm = ("noask", time.monotonic())
-            self.speak("That lets me act without asking you first. Say confirm to switch it on.")
+            self.speak("That lets me make ordinary changes without asking. I'll still ask before "
+                       "anything that deletes, installs, sends or touches system settings. "
+                       "Say confirm to switch it on.")
         elif verb == "noask:confirmed":
             self.auto = True
             save_key("permission_mode", "auto")
             self.bus.set_info(permissions="auto")
-            self.speak("Done. I won't ask before acting.")
+            activity.record("permission_mode", mode="auto", by="voice")
+            self.speak("Done. Ordinary changes won't need a yes; risky ones still will.")
         elif verb == "ask":
             self.auto = False
             save_key("permission_mode", "ask")
             self.bus.set_info(permissions="ask")
+            activity.record("permission_mode", mode="ask", by="voice")
             self.speak("Got it. I'll ask before changing anything.")
         elif verb == "clear":
             await self.cancel_turn()
@@ -544,7 +628,7 @@ class Chronos:
         if not self.mouth.speaking:
             self.bus.set_state("idle")
 
-        tasks = [asyncio.create_task(self.reminder_loop())]
+        tasks = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop())]
         if self.ears is not None:
             from chronos.keys import TalkKey
             try:
@@ -582,7 +666,7 @@ class Chronos:
                             # a real attempt to talk came back empty: say so,
                             # never leave the person wondering if they were heard
                             self.speak("Sorry, I didn't catch that.")
-                        elif not self._turn_running():
+                        elif not self._foreground():
                             self.bus.set_state("idle")
                         continue
                     if not await self.handle_text(text, started):
@@ -592,7 +676,7 @@ class Chronos:
                     self.bus.set_activity("")
                     asleep = (self.mic_mode == "wake" and not self.pending
                               and time.monotonic() > self.attentive_until
-                              and not self._turn_running())
+                              and not self._foreground())
                     if asleep:
                         called, rest = console.wake_split(text)
                         if not called:

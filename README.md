@@ -1,494 +1,172 @@
-# Cronus
+# Chronos
 
-A personal AI assistant that runs on your own machine. Cronus understands what
-you want, decides which tools to use, chains them together across several
-steps, remembers what matters, asks before doing anything consequential, and
-talks if you want it to.
+A personal AI for Windows that remembers, talks, and keeps time. Hold a key (or just say "Hey Chronos"), speak, and it answers out loud a moment later while a face on your screen shows it listening, thinking and speaking. Underneath it is Claude Code, so it does real work on your PC, and its memory is a folder of markdown notes it reads and writes itself.
 
-```
-you  What's the weather tomorrow?
-     Checking the weather...
-cronus  Tomorrow in Edmonton: light showers, high of 22, low of 15.
+Speech recognition and the voice run locally on your graphics card; only the thinking goes to Claude.
 
-you  What about Saturday?
-cronus  Cooler and damp -- 16 and some light drizzle.
+> Chronos succeeds **Cronus**, an earlier assistant in this repository's history (tag `cronus-final`). Its architecture is modeled on Jared Rhodenizer's [fullstack-agent](https://github.com/jaredrhod/fullstack-agent) (memory vault + voice + face); the code here is written from scratch.
 
-you  Email john@example.com that I'll be 15 minutes late.
+## What it does
 
-     ┌ Confirm ─────────────────────────────────────────┐
-     │ Send this email?                                 │
-     │ To: john@example.com                             │
-     │ Subject: Running late                            │
-     │                                                  │
-     │ Hi John, I'm running about 15 minutes late.      │
-     │ See you shortly.                                 │
-     └──────────────────────────────────────────────────┘
-     Go ahead? [y/n] yes, go ahead
-```
+- **Talks.** Push-to-talk (Right Ctrl), wake word ("Hey Chronos, ..."), or hands-free. Replies stream sentence by sentence and can be interrupted at any moment.
+- **Works.** Reads, writes and searches files, runs commands, browses the web, and uses whatever accounts your Claude Code has connected (Gmail, Calendar, Docs and so on).
+- **Asks first.** Anything that changes something outside its memory is asked out loud ("Quick check: I want to... Okay?"); only a plain yes or a click approves.
+- **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It keeps the vault current on its own.
+- **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"), and instant answers to "what time is it".
+- **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons.
 
----
+## Requirements
 
-## Architecture
-
-Cronus is a core with interfaces attached to it, not a script. The CLI is one
-interface; a GUI or an HTTP API can be another without touching anything below
-it.
-
-```
-      CLI  (/ future GUI, API)
-       │      events, confirmation prompts
-       ▼
-  Assistant runtime  ──►  Context builder  ──►  LLM provider ──► Gemini
-       │                    profile,                 ▲
-       │                    memories,                │  tool schemas,
-       │                    history                  │  tool results
-       ▼                                             │
-  Permission policy ──► Confirmation ──► Tool registry
-                                              │
-             ┌────────────┬────────────┬──────┴─────┬───────────┐
-           web        weather       email        files      system
-                                              memory     reminders
-                                                  │
-                                             SQLite store
-```
-
-One turn of the agent loop:
-
-```
-user input → context → model → tools requested?
-                                  │
-                     no ──────────┴────────── yes
-                     │                          │
-                   reply            permission check (in code)
-                                                │
-                                     confirm if consequential
-                                                │
-                                          execute tool
-                                                │
-                                    result back to the model ──┐
-                                                               │
-                                          (repeat, bounded) ◄──┘
-```
-
-| Module | What lives there |
-| --- | --- |
-| `cronus/core/` | agent runtime, conversation state, context assembly, events, prompts |
-| `cronus/llm/` | provider-neutral message types and the Gemini implementation |
-| `cronus/tools/` | tool definitions, registry, schema validation, and the tools themselves |
-| `cronus/memory/` | long-term memory with relevance-ranked recall |
-| `cronus/security/` | permission policy, confirmation, filesystem containment |
-| `cronus/voice/` | speech-to-text, text-to-speech, wake word |
-| `cronus/automation/` | reminders and recurring tasks |
-| `cronus/storage/` | SQLite schema and connections |
-| `cronus/interfaces/` | the CLI |
-
----
+- Windows 10 or 11
+- Python 3.11 (`winget install Python.Python.3.11`); the voice engine doesn't support 3.13+ yet
+- [Claude Code](https://claude.com/claude-code) with a Claude subscription, signed in
+- A microphone and speakers; an NVIDIA graphics card is recommended (it runs everything on the CPU too, just slower)
+- About 4 GB of disk for the Python environment and models (1.5 GB without a GPU)
 
 ## Install
 
-Python 3.11 or newer.
+```bash
+git clone https://github.com/ImShankk/CronusTestingFinalMaybe.git Chronos
+```
 
 ```bash
-git clone https://github.com/ImShankk/CronusTestingFinalMaybe
-cd CronusTestingFinalMaybe
-
-python -m venv venv
-venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
-
-copy .env.example .env         # macOS/Linux: cp .env.example .env
+cd Chronos
 ```
-
-Put a Gemini API key in `.env` — get one free at
-[aistudio.google.com/apikey](https://aistudio.google.com/apikey):
-
-```
-GOOGLE_API_KEY=your-key-here
-```
-
-That is the only required setting.
-
----
-
-## Run
 
 ```bash
-python main.py                 # type to Cronus
-python main.py --speak         # type, hear replies
-python main.py --voice         # speak and listen
-python main.py -m "what's the weather in Oslo?"   # one message, then exit
+setup.bat
 ```
 
-In-session commands:
+`setup.bat` creates the Python environment in `%USERPROFILE%\.chronos\venv` (outside the project, so the folder can move), installs the packages (the GPU build of PyTorch when it finds an NVIDIA card; `setup.bat cpu` skips that), downloads the voice and speech models, registers Chronos's tools for typed Claude Code and Codex sessions, puts a **Chronos** shortcut on your Desktop, and runs the health check. Re-running it is safe and fast: it never overwrites your own files.
 
-| Command | Does |
-| --- | --- |
-| `/tools` | list every tool and its permission level |
-| `/memory` | show what Cronus remembers |
-| `/forget <id>` | delete one memory |
-| `/profile` | show the stored user profile |
-| `/tasks` | list scheduled reminders |
-| `/voice` | toggle spoken replies |
-| `/clear` | forget the current conversation, here and on disk |
-| `/quit` | exit |
-
----
-
-## Tools
-
-| Tool | Permission | What it does |
-| --- | --- | --- |
-| `search_web` | allow | search the web, with source URLs kept |
-| `read_webpage` | allow | fetch one page and read its text |
-| `get_weather` | allow | current conditions and up to 7 days of forecast |
-| `system_status` | allow | battery, memory, disk, CPU, uptime |
-| `open_url` | allow | open a link in the browser |
-| `open_app` | allow | launch an allowlisted application |
-| `draft_email` | allow | write an email without sending it |
-| `send_email` | **confirm** | send it, after showing you the draft |
-| `list_directory` `read_file` `search_files` | allow | read inside allowed folders |
-| `write_file` `move_file` `delete_file` | **confirm** | change files, after asking |
-| `remember_this` `set_preference` | allow | store a fact or a profile setting |
-| `recall_memories` `list_memories` | allow | look up what is stored |
-| `forget_memory` | **confirm** | delete a memory |
-| `create_reminder` `list_reminders` | allow | schedule and review reminders |
-| `cancel_reminder` | **confirm** | cancel one |
-
-### Adding a tool
-
-Write a function, describe it, and add it to a module's `build_tools()`. The
-registry handles schemas, validation, timeouts, and errors; the runtime handles
-permissions and confirmation. Nothing else changes.
-
-```python
-# cronus/tools/mytools.py
-from .base import RiskLevel, Tool, ToolResult, object_schema
-
-def flip_a_coin(sides: int = 2) -> ToolResult:
-    import random
-    return ToolResult(content=f"It came up {random.randint(1, sides)}.")
-
-def build_tools() -> list[Tool]:
-    return [
-        Tool(
-            name="flip_a_coin",
-            description="Pick a random number between 1 and sides.",
-            parameters=object_schema(
-                {"sides": {"type": "integer", "minimum": 2, "default": 2}}
-            ),
-            handler=flip_a_coin,
-            risk=RiskLevel.SAFE,
-            category="fun",
-        )
-    ]
-```
-
-Then add the module to `TOOL_MODULES` in `cronus/app.py`. A handler that
-declares a `context` parameter receives a `ToolContext` with configuration,
-memory, the user profile, the scheduler, the path guard, and per-session
-scratch space.
-
----
-
-## Permissions and confirmation
-
-**The model is not a security boundary.** Every tool declares a risk level in
-code, and the permission policy — not the prompt — decides what happens.
-
-| Risk | Default | Examples |
-| --- | --- | --- |
-| `SAFE` | run | weather, search, open a link |
-| `LOW` | run | read a file, store a memory, set a reminder |
-| `CONFIRM` | ask first | send email, write/move/delete a file |
-| `HIGH` | refuse unless opted into | reserved for anything genuinely dangerous |
-| `BLOCKED` | never runs | cannot be re-enabled by configuration |
-
-Override a tool in `.env`:
-
-```
-CRONUS_TOOL_PERMISSIONS=send_email=allow,delete_file=block
-```
-
-A confirmation is a real object with state and an expiry, not a prompt
-instruction. It shows the actual arguments — the whole email body, the exact
-path — so you approve what will really happen. Declining reports back to the
-model, which acknowledges it rather than retrying.
-
-Consequential actions also guard against being done twice. An identical email
-already sent in this session is refused rather than delivered again, and asking
-twice for the same reminder updates the existing one instead of creating a
-second — a model that wrongly believes a step failed cannot repeat it.
-
-### Filesystem safety
-
-File tools only work inside allowlisted roots (`CRONUS_FILE_ROOTS`, defaulting
-to Documents, Desktop, and Downloads). Every path is fully resolved before use,
-so `../..`, symlinks, and absolute paths elsewhere are all rejected. Reads are
-capped in size and limited to known text extensions.
-
-### Untrusted content
-
-Web pages, search results, and file contents are labelled as data where they
-enter the conversation, and the system instruction tells the model to describe
-instructions found in them rather than follow them. Cronus has **no shell and no
-arbitrary code execution** — `open_app` launches only allowlisted programs.
-
----
-
-## Location and time
-
-Cronus never guesses where you are. `CRONUS_LOCATION` is put into its context
-and used by the weather tool when you don't name a city, and `CRONUS_TIMEZONE`
-drives the clock, "tomorrow", and reminder times:
-
-```
-CRONUS_TIMEZONE=America/Edmonton
-CRONUS_LOCATION=Edmonton, Alberta, Canada
-```
-
-With neither set, Cronus is told its location is unknown and asks rather than
-picking a city. You can also just tell it — "I'm in Edmonton" — and it stores
-that in your profile, which takes precedence over the configured value.
-
-## Memory
-
-Memory is selective. Nothing is stored unless the model explicitly proposes it
-and the application accepts it; conversations are never dumped in wholesale.
-Near-duplicates merge instead of piling up, and the store is capped.
-
-```
-you  Remember that I prefer concise answers.
-cronus  Got it.
-
-you  Explain photosynthesis.        ← the preference is applied without asking
-```
-
-Recall uses SQLite's full-text index with keyword scoring — no embedding model,
-works offline. Preferences always surface, since they shape every answer.
-Everything is inspectable and deletable through `/memory` and `/forget`.
-
-### Context
-
-Each request is assembled from separate layers — instructions, profile,
-relevant memories, running summary, recent turns — inside a character budget
-(`CRONUS_CONTEXT_BUDGET`). Turns that fall outside the window are folded into a
-one-off summary rather than replayed, so a long session does not inflate every
-request.
-
-Recall is widened by the last couple of turns, not just the sentence you typed.
-"What do you call me?" carries almost no searchable words of its own; the
-exchange it sits in does. A memory can only be helped into range by that, never
-pushed out of it.
-
-### Continuity
-
-Closing the terminal is not the same as being forgotten. The running summary
-and the last six turns are kept in `conversation_state` and restored on the
-next launch, so "what were we talking about?" still works tomorrow. Cronus is
-told how long ago that was, so it picks up rather than pretending no time
-passed.
-
-This is continuity, not an archive: only the tail is kept, `/clear` deletes it,
-and none of it becomes long-term memory — that is still written only when the
-model explicitly asks to store something.
-
----
-
-## Voice
+Then sign Claude Code in, if it isn't already:
 
 ```bash
-python main.py --voice          # or set CRONUS_VOICE=true
+claude auth login
 ```
 
-### Modes
+### Make it yours
 
-`CRONUS_VOICE_MODE` chooses how a turn begins. All three share one runtime;
-they differ only in that first step.
+Setup creates your private files from the public templates (none of them is ever committed):
 
-| Mode | How a turn starts |
-| --- | --- |
-| `continuous` (default) | Cronus listens again after every reply. No keypress. |
-| `push_to_talk` | Press Enter before each turn. Useful when debugging, or in a noisy room. |
-| `wake_word` | Stays idle until it hears "hey cronus". |
+| File | What to change |
+|---|---|
+| `CLAUDE.md` | Replace `[YOUR NAME]`, `[YOUR CITY]`, `[YOUR TIMEZONE]`. This is who Chronos is; edit the personality freely. (`AGENTS.md` is the same file for Codex.) |
+| `chronos.json` | `user_name` and `timezone` (an IANA name such as `America/Denver`), plus voice and mic settings below. |
+| `vault/` | Your memory. Chronos fills it in; open it in Obsidian to read along. |
 
-The header tells you which is active:
+Or open a typed session (`chronos.bat chat`) and ask Chronos to personalize itself.
 
-```
-gemini-flash-latest · 22 tools · voice: continuous · interruptible · /help
-Listening...
-```
+## Use it
 
-### Interruption (barge-in)
+Double-click **Chronos** on the Desktop (or run `chronos.bat`). The face opens in its own window and Chronos greets you after about 15 seconds of loading; the greeting means it's ready.
 
-Talking over Cronus stops it mid-sentence and starts listening. This is real
-cancellation, not a delayed reaction: speech plays on a worker thread while
-the microphone is watched, and the provider's own `stop()` cuts playback.
+- **Talk:** hold **Right Ctrl**, speak, let go. Press it while Chronos is talking to cut in.
+- **Type:** the box at the bottom of the face.
+- **Stop it:** say "stop", press Esc, or press the talk key.
+- **Close it:** QUIT at the bottom right of the face, or say "goodbye Chronos". Launching it again while it runs just brings the window back.
 
-What you said is then kept and answered. Interrupting is a request, not just a
-stop button, so the microphone reopens the instant speech stops and the
-utterance is carried into the next turn — you do not repeat yourself. The
-monitor only measures loudness, so the syllable or two that triggered the
-interrupt is genuinely lost; everything after it is not.
+| Command | What it does |
+|---|---|
+| `chronos.bat` | Start Chronos, no console window |
+| `chronos.bat console` | Start with a console showing the conversation and accepting typed input |
+| `chronos.bat chat` | A typed Claude Code session as Chronos (same memory and tools, no voice) |
+| `chronos.bat text` | Spoken replies and the face, typing instead of the mic |
+| `chronos.bat doctor` | Check every part, including a live Claude request (`doctor --offline` skips that) |
+| `chronos.bat voices` | Hear each voice to pick one |
+| `chronos.bat face` | The face alone, acting out a demo |
+| `chronos.bat bench` | Measure the voice pipeline (`bench <label> --brain` adds Claude timing) |
 
-The trigger adapts to the room. Rather than scaling a one-off calibration,
-Cronus measures the noise floor live during the first 0.4s of each reply --
-which already includes its own voice coming back through your speakers -- and
-requires you to be `CRONUS_BARGE_IN_SENSITIVITY` times louder than that, for
-at least `CRONUS_MIN_SPEECH_SECONDS`, tolerating the short dips between
-syllables. Set `CRONUS_BARGE_IN=false` to switch it off.
+### Things to say
 
-Headphones make this far more reliable than speakers: with speakers the
-microphone hears Cronus, so the bar it sets for you is higher.
+Anything goes to Chronos: "what's on my calendar tomorrow", "remind me at 5:30 to call Mom", "remind me every weekday at 9 to check applications", "find the cheapest flight to Vancouver next Friday", "put that link on screen".
 
-### Not being cut off
+These exact phrases control the session itself and never reach the model:
 
-Endpointing is tuned for natural speech rather than dictation.
-`CRONUS_PAUSE_THRESHOLD` (default 1.0s) is how much silence ends a phrase --
-raise it if Cronus interrupts you when you pause to think.
-`CRONUS_PHRASE_TIME_LIMIT` (default 30s) is the longest single utterance.
+| Say | Effect |
+|---|---|
+| "what time is it" / "what's the date" | answered instantly, locally |
+| "stop" | stop talking and cancel the current task |
+| "think harder" / "quick mode" | effort high / low |
+| "wake word mode" | listen for "Hey Chronos"; follow-ups within 20 s need no name (saved) |
+| "push to talk" / "hands free" | hold the key / act on everything heard (saved; hands-free wants headphones) |
+| "stop asking for permission", then "confirm" | act without asking (saved) |
+| "start asking again" | ask before acting (saved) |
+| "clear the session" / "compact the session" | fresh conversation / summarize to save context |
+| "goodbye Chronos" | shut down |
 
-* **Speech-to-text** — `SpeechRecognition` with Google's free web endpoint.
-* **Text-to-speech** — [Piper](https://github.com/rhasspy/piper/releases),
-  local and offline. `CRONUS_PIPER_EXE` is the executable itself;
-  `CRONUS_PIPER_MODEL` is a `.onnx` voice with its `.onnx.json` beside it
-  (Piper finds the JSON itself — never point at the `.json`). Voices come from
-  [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices); a
-  sensible layout is `<install>/piper/piper.exe` and `<install>/voices/`.
-  Without Piper, Windows SAPI is used and the header says so.
+## Settings (`chronos.json`)
 
-  **Choosing a voice.** `high` voices sound better but synthesise roughly four
-  times slower, and Cronus starts `piper.exe` once per reply, so that cost is
-  paid every turn. On a mid-range CPU a `high` voice adds about a second to a
-  short reply and several seconds to a long one; `medium` is close to instant.
-  Try both — swapping is one line of `.env`.
+| Key | Default | Notes |
+|---|---|---|
+| `user_name` | `""` | used in the greeting |
+| `timezone` | `""` | IANA name; empty uses the PC's clock |
+| `model` | `claude-opus-5-5` | full model id |
+| `deep_model` | `""` | model for "think harder" (empty: same model, more effort) |
+| `effort` | `low` | low keeps spoken replies quick |
+| `ptt_key` | `right_ctrl` | e.g. `f9`, `home`, `scroll_lock`, `right_alt` |
+| `mic_mode` | `ptt` | `wake` (say "Hey Chronos") or `open` (hands-free) |
+| `mic_device` | `""` | part of a mic's name to pin it; empty uses the Windows default |
+| `voice` | `bm_george` | Kokoro voice; first letter is the accent (`b` British, `a` American) |
+| `speed` | `1.15` | speaking rate inside the voice model (1.0 ≈ 165 words/min, 1.15 ≈ 185) |
+| `stt_model` | `small.en` | `base.en` faster, `medium.en` more accurate |
+| `stt_device` / `tts_device` | `auto` | GPU when available, else CPU |
+| `permission_mode` | `ask` | `auto` never asks |
+| `resume_last_session` / `resume_within_hours` | `true` / `12` | pick a recent conversation back up |
+| `thinking_tick` | `true` | soft clock tick while it thinks |
+| `face_port` | `8790` | the face's local port |
 
-  **Speaking speed.** `CRONUS_SPEECH_RATE` maps to Piper's `--length-scale`
-  (higher rate, shorter audio). 1.25 is a good conversational pace; the effect
-  flattens out beyond roughly 2.0.
-* Replies are cleaned before speaking: no markdown, no URLs read out character
-  by character.
-* Speech is interruptible — Ctrl+C cuts it off mid-sentence.
+Changes apply at the next start; spoken controls apply immediately.
 
-### Wake word
-
-```
-CRONUS_WAKE_WORD_ENABLED=true
-CRONUS_WAKE_WORD=hey cronus
-```
-
-**How it actually works, and its limitation.** Cronus listens in short bursts
-and activates when a transcript starts with the wake phrase, matched fuzzily so
-"hey chronos" still works. It carries the rest of the sentence through, so "hey
-cronus, what's the weather" works in one breath.
-
-This is *not* always-on, low-power keyword spotting like Porcupine or
-openWakeWord. It sends short clips to the same speech service used for
-dictation, so it needs a network connection and costs a round trip per burst.
-It is real and it works; it is not free. `WakeWordDetector` is an interface — a
-dedicated detector can be dropped in without touching anything else. When
-hands-free listening is off or unavailable, Cronus falls back to press-Enter
-push-to-talk.
-
----
-
-## Reminders
+## How it works
 
 ```
-you  Remind me to check my applications every Friday.
-cronus  Set for every Friday at 09:00.
+ talk key / wake word -> mic -> Whisper (GPU) --+                +-> Kokoro voice (GPU) -> speakers
+ typing in the face --------------------------- +-> chronos/app -+
+ reminders coming due --------------------------+       |        +-> the face (localhost:8790)
+                                                        v
+                                 Claude Code session (Claude Agent SDK), cwd = this folder
+                                 CLAUDE.md = who Chronos is; vault/ = memory
+                                 tools: files, shell, web, your connectors + chronos (reminders, clock, screen)
 ```
 
-Tasks live in SQLite and survive restarts. A background thread fires them and
-the CLI announces them (and speaks them, if speech is on). Recurrence
-supports `daily`, `hourly`, `weekly:monday,friday`, and `every:30m` / `every:2h`.
+- **One warm session** for the whole voice line, so turns don't pay a startup cost. Replies stream; speech starts at the first clause.
+- **The voice pipeline** renders each sentence while the previous one plays, trims the silence the voice model pads around every piece, and plays through Windows' low-latency WASAPI audio path.
+- **The permission gate** lives in code (`chronos/gate.py`), not in the prompt: read-only tools run freely, memory writes are silent, everything else is asked.
+- **The face** is one HTML page polling a local server. Anything that can make Chronos act requires a per-launch secret token, so other web pages can't reach it.
 
----
+| Path | What lives there |
+|---|---|
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `keys`, `gate`, `console`, `tools`, `reminders`, `server`, `bus`, `window` |
+| `face/` | the face (`index.html`) and the icon |
+| `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |
+| `scripts/` | tool registration, Desktop shortcut, voice benchmark, icon |
+| `tests/` | `pytest`: logic tests plus a full simulated voice session |
+| `state/` | runtime files: log, reminders, session id (private, not committed) |
 
-## Configuration
+## Performance
 
-Everything is environment-driven; see `.env.example` for the annotated list.
-The essentials:
+Measured on an RTX 3060 Ti with `chronos.bat bench` (December 2026):
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `GOOGLE_API_KEY` | — | **required** |
-| `CRONUS_MODEL` | `gemini-flash-latest` | which Gemini model |
-| `CRONUS_DATA_DIR` | `~/.cronus` | database and logs |
-| `CRONUS_TIMEZONE` | system | IANA name, e.g. `America/Edmonton` |
-| `CRONUS_LOCATION` | — | where you are, for weather and local questions |
-| `CRONUS_VOICE_MODE` | `continuous` | `continuous`, `push_to_talk`, or `wake_word` |
-| `CRONUS_FILE_ROOTS` | Documents, Desktop, Downloads | folders file tools may use |
-| `CRONUS_TOOL_PERMISSIONS` | — | per-tool permission overrides |
-| `CRONUS_MAX_TOOL_ITERATIONS` | `8` | tool round trips per request |
-| `CRONUS_VOICE` | `false` | speech on by default |
-| `CRONUS_LOG_LEVEL` | `INFO` | developer log verbosity |
-| `GMAIL_USER` / `GMAIL_APP_PASSWORD` | — | email ([app password](https://myaccount.google.com/apppasswords), not your account password) |
+| | Before tuning | Now |
+|---|---|---|
+| Speaking rate | 163 words/min | 190 words/min |
+| A standard five-sentence reply | 17.0 s | 14.5 s |
+| Silence inside it | 3.0 s | 2.1 s |
+| Sound card buffering | 93 ms (MME) | 25 ms (WASAPI) |
+| Key released to audio handed over | 163 ms | 102 ms |
+| Local overhead per turn (mic, transcription, first audio, buffering) | 574 ms | 451 ms |
 
-Missing or malformed configuration fails with a sentence telling you what to
-fix, not a traceback.
+The rest of the wait is Claude writing its first words, typically 1 to 2.5 seconds.
 
-### Logging
+## Privacy
 
-Developer logs go to `~/.cronus/logs/cronus.log` (rotating). The terminal shows
-only what you need. A redaction filter scrubs API keys and passwords from log
-records as a backstop.
+Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/`, generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms.
 
----
-
-## Testing
+## Tests
 
 ```bash
-python -m pytest
+%USERPROFILE%\.chronos\venv\Scripts\python -m pytest tests
 ```
 
-419 tests, about nine seconds, **no API key, no network, and no microphone
-required** — the model is a scripted fake, external services are mocked, and
-voice providers are tested through their interfaces.
-
-Covered: the agent loop (chaining, parallel calls, tool failure recovery,
-iteration limits, cancellation, malformed and hostile model output), the tool
-registry (validation, timeouts, async handlers), permissions and confirmation,
-path containment and traversal, unsafe URL schemes, email header injection and
-duplicate sends, memory relevance and duplicate suppression, context budgeting
-and summarisation, the scheduler, concurrency across threads, the Gemini
-translation layer, configuration errors, and realistic end-to-end
-conversations.
-
-`tests/test_hardening.py` holds the regression tests from the post-build audit;
-each one pins a defect that was found and fixed. `tests/test_experience.py`
-pins the things a user actually perceives: that a follow-up resolves without
-repeating yourself, that talking over a reply keeps what you said, that a
-session survives a restart, and that tool names never reach the conversation.
-
----
-
-## Known limitations
-
-* **Free-tier Gemini quotas are small.** The default model allows a handful of
-  requests per minute and per day. Cronus honours the server's retry hint on a
-  rate limit and fails fast with a clear message on a daily quota. Set
-  `CRONUS_MODEL` to another model if you hit it.
-* **The wake word is not always-on keyword spotting.** See above.
-* **Speech-to-text needs a network connection** — the free Google endpoint is
-  not local. Piper speech output *is* local.
-* **Email is send-only.** Cronus can draft, send, and attach a file; it cannot
-  read your inbox or reply to a thread.
-* **A timed-out tool is abandoned, not killed.** Python cannot safely kill a
-  thread, so handlers set their own network timeouts as well.
-* **No calendar integration.** Reminders are Cronus's own, not your calendar's.
-* **Barge-in depends on your audio setup.** Through speakers the microphone
-  also hears Cronus, so the interruption threshold rises and you may need to
-  speak up. Headphones avoid this entirely. There is no acoustic echo
-  cancellation.
-* **Continuous mode hears the room.** Background speech reaches the
-  recogniser and costs a transcription round trip, though it rarely produces a
-  usable request. Raise `CRONUS_MIC_ENERGY_THRESHOLD`, or use `push_to_talk`
-  or `wake_word`, where that matters.
-
-## Roadmap
-
-* Read email, so "reply to John" works end to end
-* An HTTP interface, so the core can back a desktop or web UI
-* A local wake-word detector, for genuinely always-on activation
-* Local speech-to-text via `faster-whisper`, removing the network dependency
-* Richer plans for long multi-step tasks, with visible progress
+When something breaks, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md), run `chronos.bat doctor`, or ask Chronos in `chronos.bat chat`: fixing itself is part of its job.

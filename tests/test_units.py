@@ -1,0 +1,303 @@
+"""Pure-logic tests: no audio, no network, no Claude."""
+import threading
+from datetime import datetime, timedelta
+
+import pytest
+
+from chronos import clock, console, gate
+from chronos.reminders import RecurrenceError, ReminderStore, next_after, parse_recurrence
+from chronos.speech import SentenceStream, for_speech, normalize
+
+TZ = clock.zone("America/Denver")      # any fixed zone; Mountain Time here
+
+
+# ---- speech -----------------------------------------------------------------
+def feed_all(chunks):
+    s = SentenceStream()
+    out = []
+    for c in chunks:
+        out += s.feed(c)
+    tail = s.flush()
+    return out + ([tail] if tail else [])
+
+
+def test_sentences_stream_as_they_complete():
+    s = SentenceStream()
+    assert s.feed("Hello there") == []
+    assert s.feed(". How are") == ["Hello there."]
+    assert s.feed(" you? Fine") == ["How are you?"]
+    assert s.flush() == "Fine"
+
+
+def test_sentences_ignore_decimals_and_abbreviations():
+    out = feed_all(["It costs 3.5 dollars. Ask Dr. Smith about it, e.g. on Monday. Done!"])
+    assert out == ["It costs 3.5 dollars.", "Ask Dr. Smith about it, e.g. on Monday.", "Done!"]
+
+
+def test_sentences_survive_token_by_token_streaming():
+    text = "First one. Second one! Third? Last"
+    assert feed_all(list(text)) == ["First one.", "Second one!", "Third?", "Last"]
+
+
+def test_first_clause_starts_early_only_once():
+    s = SentenceStream()
+    assert s.feed("Pick one task,") == []                 # comma not yet followed by a space
+    assert s.feed(" set a timer for twenty-five minutes,") == ["Pick one task,"]
+    assert s.feed(" and put your phone away. Then") == ["set a timer for twenty-five minutes, and put your phone away."]
+    assert s.flush() == "Then"
+
+
+def test_short_openers_and_numbers_wait_for_the_sentence():
+    assert feed_all(["Going well, thanks. What's up?"]) == ["Going well, thanks.", "What's up?"]
+    assert feed_all(list("About 1,000 people came, which surprised everyone. Yes.")) == [
+        "About 1,000 people came,", "which surprised everyone.", "Yes."]
+
+
+def test_for_speech_strips_markup():
+    raw = "## Plan\n- **Bold** step with `code`\n- see [docs](https://x.y/z) or https://a.b/c 🎉"
+    said = for_speech(raw)
+    for bad in ("#", "*", "`", "https", "🎉", "[", "]("):
+        assert bad not in said
+    assert "Bold step with code" in said and "docs" in said
+
+
+def test_normalize():
+    assert normalize("Yes, go ahead!") == "yes go ahead"
+    assert normalize("What's the time?") == "whats the time"
+
+
+# ---- mouth pacing -----------------------------------------------------------
+def test_clauses_split_long_sentences_only():
+    from chronos.mouth import clauses
+    short = clauses("Doing well, thanks. What's next?")
+    assert [p for p, _ in short] == ["Doing well, thanks.", "What's next?"]
+    long = clauses("I can work with files and run commands on this machine, search and read the web, "
+                   "and set reminders that I'll say out loud.")
+    assert len(long) >= 2 and all(len(p) >= 28 for p, _ in long)
+    assert " ".join(p for p, _ in long).startswith("I can work with files")
+    assert long[-1][1] > long[0][1]           # a full stop pauses longer than a comma
+
+
+def test_gpu_keeps_sentences_whole_and_pauses_are_short():
+    from chronos.mouth import _PAUSE, clauses
+    long = ("I can work with files and run commands on this machine, search and read the web, "
+            "and set reminders that I'll say out loud.")
+    assert clauses(long, split_long=False) == [(long, _PAUSE["."])]
+    assert len(clauses(long, split_long=True)) >= 2           # CPU still streams clause by clause
+    assert _PAUSE["."] <= 0.2 and _PAUSE[","] <= 0.08          # conversation, not dictation
+
+
+def test_output_prefers_wasapi_then_falls_back():
+    from chronos.mouth import _output_paths
+
+    class FakeSD:
+        @staticmethod
+        def query_hostapis():
+            return [{"name": "MME", "default_output_device": 3},
+                    {"name": "Windows WASAPI", "default_output_device": 7}]
+
+        class WasapiSettings:
+            def __init__(self, auto_convert=False):
+                self.auto_convert = auto_convert
+
+    paths = _output_paths(FakeSD)
+    assert [p[0] for p in paths] == ["WASAPI", "default (MME)"]
+    assert paths[0][1]["device"] == 7 and paths[0][1]["extra_settings"].auto_convert
+    FakeSD.query_hostapis = staticmethod(lambda: [{"name": "MME", "default_output_device": 3}])
+    assert [p[0] for p in _output_paths(FakeSD)] == ["default (MME)"]
+
+
+def test_brisker_default_speed_and_short_mic_tail():
+    from chronos.config import DEFAULTS
+    from chronos.ears import FRAME, RATE, TAIL_FRAMES
+    assert 1.1 <= DEFAULTS["speed"] <= 1.25
+    assert TAIL_FRAMES * FRAME / RATE <= 0.1
+
+
+def test_trim_silence_keeps_the_sound():
+    import numpy as np
+    from chronos.mouth import RATE, trim_silence
+    sound = np.sin(np.arange(RATE // 2) * 0.1).astype(np.float32) * 0.3
+    padded = np.concatenate([np.zeros(RATE // 4, np.float32), sound, np.zeros(RATE // 2, np.float32)])
+    out = trim_silence(padded)
+    assert sound.size <= out.size <= sound.size + int(0.06 * RATE)
+    assert trim_silence(np.zeros(1000, np.float32)).size == 0
+
+
+def test_spectrum_is_bounded_and_quiet_for_silence():
+    import numpy as np
+    from chronos.bus import N_BANDS, spectrum
+    tone = (np.sin(2 * np.pi * 220 * np.arange(960) / 24000) * 0.3).astype(np.float32)
+    s = spectrum(tone)
+    assert s.shape == (N_BANDS,) and 0 <= s.min() and s.max() <= 1 and s.max() > 0.5
+    assert spectrum(np.zeros(960, np.float32)).max() == 0
+
+
+def test_offline_only_when_every_model_is_cached(tmp_path, monkeypatch):
+    from chronos.quiet import models_cached
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    cfg = {"voice": "bm_george", "stt_model": "small.en"}
+    k = tmp_path / "models--hexgrad--Kokoro-82M" / "snapshots" / "abc"
+    w = tmp_path / "models--Systran--faster-whisper-small.en" / "snapshots" / "def"
+    (k / "voices").mkdir(parents=True)
+    w.mkdir(parents=True)
+    for f in (k / "config.json", k / "kokoro-v1_0.pth", k / "voices" / "bm_george.pt"):
+        f.write_text("x")
+    assert not models_cached(cfg)                      # whisper missing
+    (w / "model.bin").write_text("x")
+    assert models_cached(cfg)
+    assert not models_cached(dict(cfg, voice="am_onyx"))   # a new voice must download
+
+
+# ---- gate -------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["yes", "Yes.", "go ahead", "Yeah!", "do it", "okay"])
+def test_yes_is_yes(text):
+    assert gate.is_yes(text)
+
+
+@pytest.mark.parametrize("text", ["yesterday", "yes or no", "yes but don't overwrite it",
+                                  "no", "not yet", "maybe", "", "go ahead and delete everything"])
+def test_anything_else_is_no(text):
+    assert not gate.is_yes(text)
+
+
+def test_memory_writes_are_silent_only_inside_the_vault(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    inside = {"file_path": str(vault / "note.md")}
+    escape = {"file_path": str(vault / ".." / "CLAUDE.md")}
+    outside = {"file_path": str(tmp_path / "code.py")}
+    assert gate.silent_allow("Write", inside, str(vault))
+    assert gate.silent_allow("Edit", inside, str(vault))
+    assert not gate.silent_allow("Write", escape, str(vault))
+    assert not gate.silent_allow("Write", outside, str(vault))
+    assert not gate.silent_allow("Bash", {"command": "echo hi > note.md"}, str(vault))
+
+
+def test_describe_speaks_names_not_paths():
+    what, detail = gate.describe("Bash", {"command": "Remove-Item x", "description": "Delete the temp file"})
+    assert what == "run a command to delete the temp file" and detail == "Remove-Item x"
+    what, _ = gate.describe("Write", {"file_path": "C:/Users/me/project/app.py"})
+    assert what == "create app.py"
+    what, _ = gate.describe("WebFetch", {"url": "https://example.com/a?b=c"})
+    assert what == "open a page on example.com"
+
+
+# ---- console ----------------------------------------------------------------
+def test_console_needs_exact_phrases():
+    assert console.match("Stop.") == "stop"
+    assert console.match("What time is it?") == "time"
+    assert console.match("think harder") == "deep"
+    assert console.match("Stop the music in the kitchen") is None
+    assert console.match("what time is it in Tokyo") is None
+
+
+def test_wake_word_must_open_the_sentence():
+    w = console.wake_split
+    assert w("Hey Chronos, what time is it?") == (True, "what time is it?")
+    assert w("ok cronus remind me at 5") == (True, "remind me at 5")
+    assert w("Kronos.") == (True, "")
+    assert w("I read about Chronos today") == (False, "")
+    assert w("chronosphere is cool") == (False, "")
+    assert console.match("wake word mode") == "wake"
+
+
+def test_stale_sessions_are_not_resumed(tmp_path, monkeypatch):
+    import os
+    import time
+    from chronos import brain
+    f = tmp_path / "session.txt"
+    f.write_text("abc-123")
+    monkeypatch.setattr(brain, "SESSION_FILE", f)
+    assert brain.saved_session(12) == "abc-123"
+    old = time.time() - 13 * 3600
+    os.utime(f, (old, old))
+    assert brain.saved_session(12) is None
+    assert brain.saved_session(0) == "abc-123"          # 0 = no age limit
+
+
+def test_quit_phrases():
+    q = ("goodbye chronos", "hang up")
+    assert console.is_quit("Goodbye, Chronos!", q)
+    assert not console.is_quit("don't hang up yet", q)
+
+
+# ---- clock ------------------------------------------------------------------
+def test_parse_when_relative_and_iso():
+    ref = datetime(2026, 10, 23, 16, 0, tzinfo=TZ)
+    assert clock.parse_when("in 20 minutes", ref) == ref + timedelta(minutes=20)
+    assert clock.parse_when("+1h30m", ref) == ref + timedelta(hours=1, minutes=30)
+    assert clock.parse_when("2 hours and 15 minutes", ref) == ref + timedelta(hours=2, minutes=15)
+    iso = clock.parse_when("2026-10-24T09:00", ref)
+    assert (iso.hour, iso.day, iso.utcoffset()) == (9, 24, ref.utcoffset())
+    with pytest.raises(ValueError):
+        clock.parse_when("sometime soon", ref)
+
+
+def test_spoken_when():
+    ref = datetime(2026, 10, 23, 16, 0, tzinfo=TZ)
+    assert clock.spoken_when(ref.replace(hour=17, minute=30), ref) == "today at 5:30 PM"
+    assert clock.spoken_when(ref + timedelta(days=1, hours=-7), ref) == "tomorrow at 9 AM"
+    assert clock.spoken_when(ref + timedelta(days=3), ref).startswith("Monday")
+
+
+# ---- reminders --------------------------------------------------------------
+def test_recurrence_parsing():
+    assert parse_recurrence("weekly:fri,mon") == "weekly:monday,friday"
+    assert parse_recurrence("every:30m") == "every:30m"
+    assert parse_recurrence("") is None
+    for bad in ("weekly", "every:1m", "fortnightly", "weekly:funday"):
+        with pytest.raises(RecurrenceError):
+            parse_recurrence(bad)
+
+
+def test_next_after_keeps_clock_time():
+    fri9 = datetime(2026, 10, 23, 9, 0, tzinfo=TZ)              # a Friday
+    nxt = next_after("weekly:monday,friday", fri9, fri9)
+    assert (nxt.strftime("%A"), nxt.hour) == ("Monday", 9)
+    nxt = next_after("weekdays", fri9, fri9)
+    assert nxt.strftime("%A") == "Monday"
+    assert next_after("every:30m", fri9, fri9 + timedelta(minutes=95)) == fri9 + timedelta(minutes=120)
+
+
+def test_store_add_dedupe_cancel(tmp_path):
+    store = ReminderStore(tmp_path / "r.json")
+    now = datetime(2026, 10, 23, 16, 0, tzinfo=TZ)
+    a, created = store.add("Stretch", now + timedelta(minutes=10), now=now)
+    assert created
+    b, created = store.add("stretch", now + timedelta(minutes=10, seconds=20), now=now)
+    assert not created and b.id == a.id
+    with pytest.raises(ValueError):
+        store.add("too late", now - timedelta(minutes=5), now=now)
+    assert store.cancel(a.id).text == "Stretch"
+    assert store.cancel(a.id) is None
+    assert store.all() == []
+
+
+def test_pop_due_fires_once_and_rolls_repeats(tmp_path):
+    store = ReminderStore(tmp_path / "r.json")
+    now = datetime(2026, 10, 23, 16, 0, tzinfo=TZ)
+    store.add("once", now + timedelta(minutes=1), now=now)
+    store.add("water", now + timedelta(minutes=1), "every:30m", now=now)
+    later = now + timedelta(hours=2)                      # missed several repeats
+    fired = store.pop_due(later)
+    assert sorted(r.text for r, _ in fired) == ["once", "water"]
+    left = store.all()
+    assert [r.text for r in left] == ["water"] and left[0].due_dt > later
+    assert store.pop_due(later) == []
+
+
+def test_store_is_safe_across_threads(tmp_path):
+    store = ReminderStore(tmp_path / "r.json")
+    now = datetime(2026, 10, 23, 16, 0, tzinfo=TZ)
+
+    def add(i):
+        store.add(f"task {i}", now + timedelta(hours=1, minutes=i), now=now)
+
+    threads = [threading.Thread(target=add, args=(i,)) for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    items = store.all()
+    assert len(items) == 12 and len({r.id for r in items}) == 12

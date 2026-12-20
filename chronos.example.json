@@ -1,0 +1,14 @@
+{
+  "name": "Chronos",
+  "user_name": "",
+  "timezone": "",
+  "model": "claude-opus-5-5",
+  "effort": "low",
+  "permission_mode": "ask",
+  "mic_mode": "ptt",
+  "ptt_key": "right_ctrl",
+  "voice": "bm_george",
+  "speed": 1.15,
+  "stt_model": "small.en",
+  "face_port": 8790
+}

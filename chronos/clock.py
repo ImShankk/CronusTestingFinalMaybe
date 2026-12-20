@@ -1,0 +1,96 @@
+"""Time, the one thing Chronos must never get wrong.
+
+Windows ships no timezone database, so zoneinfo needs the tzdata package.
+If the configured zone can't load we fall back to the machine's own local
+offset rather than guessing a city.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, tzinfo
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None
+
+
+def zone(name: str | None) -> tzinfo:
+    if name and ZoneInfo is not None:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    return datetime.now().astimezone().tzinfo
+
+
+def now(tz: tzinfo) -> datetime:
+    return datetime.now(tz)
+
+
+def part_of_day(dt: datetime) -> str:
+    h = dt.hour
+    if 5 <= h < 12:
+        return "morning"
+    if 12 <= h < 17:
+        return "afternoon"
+    return "evening"
+
+
+def spoken_time(dt: datetime) -> str:
+    """'4:05 PM' -> what a person would say: 'five past four in the afternoon'
+    is charming but slow; TTS reads '4:05 PM' well, so keep it compact."""
+    h = dt.hour % 12 or 12
+    suffix = "AM" if dt.hour < 12 else "PM"
+    return f"{h}:{dt.minute:02d} {suffix}" if dt.minute else f"{h} {suffix}"
+
+
+def spoken_when(dt: datetime, ref: datetime) -> str:
+    """'today at 5:30 PM', 'tomorrow at 9 AM', 'Friday at 9 AM', 'Nov 3 at 9 AM'."""
+    day = (dt.date() - ref.date()).days
+    t = spoken_time(dt)
+    if day == 0:
+        return f"today at {t}"
+    if day == 1:
+        return f"tomorrow at {t}"
+    if 1 < day < 7:
+        return f"{dt.strftime('%A')} at {t}"
+    return f"{dt.strftime('%B')} {dt.day} at {t}"
+
+
+def stamp(dt: datetime) -> str:
+    """The bracketed prefix put on every voice turn so the model always knows
+    the real local time without a tool call."""
+    return f"[{dt.strftime('%a %b')} {dt.day} {dt.year}, {spoken_time(dt)} {dt.strftime('%Z') or ''}]".replace(" ]", "]")
+
+
+_REL = re.compile(r"^\+?\s*(?:in\s+)?((?:\d+(?:\.\d+)?\s*(?:d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\s*(?:and\s*)?)+)$", re.I)
+_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(d|day|days|h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)", re.I)
+
+
+def parse_when(text: str, ref: datetime) -> datetime:
+    """Accept what a model naturally produces: ISO 8601 ('2026-10-23T17:30',
+    with or without offset) or a relative span ('in 20 minutes', '+1h30m',
+    '2h'). Naive times are taken as local. Raises ValueError otherwise."""
+    s = (text or "").strip()
+    if not s:
+        raise ValueError("empty time")
+    m = _REL.match(s)
+    if m:
+        total = timedelta()
+        for amount, unit in _PART.findall(m.group(1)):
+            a = float(amount)
+            u = unit.lower()[0]
+            total += {"d": timedelta(days=a), "h": timedelta(hours=a),
+                      "m": timedelta(minutes=a), "s": timedelta(seconds=a)}[u]
+        if total <= timedelta():
+            raise ValueError("relative time must be in the future")
+        return ref + total
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"unrecognized time {text!r}; use ISO like "
+                         f"2026-10-23T17:30 or relative like 'in 20 minutes'")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ref.tzinfo)
+    return dt.astimezone(ref.tzinfo)

@@ -1,0 +1,81 @@
+# Troubleshooting
+
+Written for Chronos to read when something breaks (and for you, if you're curious). Start with `chronos.bat doctor`; it checks every part and names the one that's failing. The detailed log is `state/chronos.log`; when started without a console, startup output also goes to `state/chronos.out`.
+
+## "I can't reach my brain" / "sign-in has expired"
+
+The voice line runs Claude Code through the Agent SDK, which uses the Claude Code CLI's sign-in (separate from the Claude desktop app's). That sign-in can expire every few weeks, and `claude auth status` still says `"loggedIn": true` when it has: the doctor's live check is the reliable test.
+
+Quick fix: run `claude auth login` in a terminal, finish in the browser, start Chronos again.
+
+Lasting fix: create a long-lived token for always-on use and give it to Chronos through your user environment (never put it in a file in this folder):
+
+1. In a terminal: `claude setup-token`, sign in, copy the token it prints.
+2. Windows Settings > System > About > Advanced system settings > Environment Variables > under *User variables*, New: name `CLAUDE_CODE_OAUTH_TOKEN`, value the token.
+3. Start Chronos from a fresh window (programs only see new variables when they start).
+
+## Chronos doesn't appear when I start it
+
+It's starting: the window opens in a couple of seconds and the greeting comes after about 15 seconds of loading. If nothing appears, a dialog explains why; the details are in `state/chronos.log`. `chronos.bat console` starts it with a console so you can watch. If it's already running, starting it again just brings the window back; if the window was closed, the same.
+
+## Usage limit
+
+"I've hit the plan's usage limit": the Claude plan's window is spent. It resets on its own; `quick mode` (effort low) uses less.
+
+## It doesn't hear me
+
+1. `chronos.bat doctor`: the microphone line names the input in use.
+2. Wrong mic (a headset grabbed the default)? Pin one by name in `chronos.json`: `"mic_device": "USB Audio"` (part of the name is enough). List inputs with `%USERPROFILE%\.chronos\venv\Scripts\python -m sounddevice`.
+3. Windows privacy: Settings > Privacy & security > Microphone > allow desktop apps.
+4. The talk key does nothing? Some keyboards send Right Ctrl oddly; switch `ptt_key` to `f9` or `scroll_lock`.
+5. It hears nothing in short presses: hold the key for the whole sentence; presses under 0.3s are ignored on purpose.
+
+## It mishears me
+
+Raise `stt_model` to `medium.en` (more accurate; on the GPU it stays fast). Speak after the key is fully down. Every utterance is logged with its length and level (`[ears] 2.1s heard in 0.15s (level 0.031)`); "near-silence" lines mean the mic is too quiet or the wrong one: pin `mic_device`, or raise the mic level in Windows Sound settings. A clear attempt that produces no words gets "Sorry, I didn't catch that."
+
+## "whisper on cuda unavailable" / the voice runs on the CPU
+
+`chronos.bat doctor` shows where the voice and hearing run. Both use the NVIDIA card through the GPU build of PyTorch; if it says cpu, PyTorch is the CPU build. Fix: re-run `setup.bat` (it detects the card and installs the GPU build), or directly: `%USERPROFILE%\.chronos\venv\Scripts\python -m pip install --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu126` with Chronos closed (Windows can't replace files that are in use).
+
+## No voice / robotic voice
+
+- No sound at all: check the Windows default output device; `chronos.bat doctor` prints the speaker in use.
+- Sounds like the Windows narrator: Kokoro failed to load and the fallback took over; the reason is in `state/chronos.log` (`[mouth] kokoro failed`). Usually a broken install: re-run `setup.bat`.
+- Don't like the voice: `chronos.bat voices`, then set `"voice"` in `chronos.json`. The first letter must match the accent (`b` British, `a` American).
+
+## Slow replies
+
+The time to first word is roughly: transcription + Claude's first sentence (1 to 4 seconds; more if it reads files first) + rendering the first clause of speech. On the GPU, transcription and speech take a fraction of a second each; on the CPU about a second each. To cut it: keep `effort` at `low`; make sure `chronos.bat doctor` shows both on cuda. Long tool work (web research) takes as long as it takes; Chronos should say a short line before starting it.
+
+## The face says "Chronos is resting"
+
+The face lost the voice line: Chronos isn't running or crashed. Start it again. If the browser shows nothing, open `http://127.0.0.1:8790/` yourself.
+
+## "Chronos already seems to be running"
+
+Another copy holds the face port. Close the other Chronos window. If none is visible, a hidden one is still running: `Get-Process python` and stop the one from `.chronos\venv`, or reboot.
+
+## Reminders didn't fire
+
+Reminders are spoken only while the voice line is running; missed ones are announced at the next launch. Inspect `state/reminders.json`. Times are in `timezone` from `chronos.json`.
+
+## Typed sessions don't have the chronos tools
+
+`chronos.bat chat` sessions get them from `.mcp.json`. If they're missing (or the folder moved), run `%USERPROFILE%\.chronos\venv\Scripts\python scripts\register_mcp.py`, then reopen the chat. Check inside a chat with `/mcp`.
+
+## Chronos answers a question late, or seems confused after an interruption
+
+The brain re-aligns its message stream after every interruption, and rebuilds the session if it can't. If it still seems off, say "clear the session".
+
+## Moved the folder
+
+Run `setup.bat` again (fast when everything is installed); it re-registers the tools (Claude Code's `.mcp.json` and Codex's `.codex/config.toml`) and re-points the Desktop shortcut at the new path. The Python environment lives in `%USERPROFILE%\.chronos\venv` and doesn't move. A conversation from before the move starts fresh (Claude Code files sessions by folder); the vault carries everything that matters.
+
+## Speech sounds too fast or too slow
+
+`speed` in `chronos.json`: 1.0 is the voice model's native pace (about 165 words a minute), 1.15 the default (about 185), 1.3 still fully intelligible (about 205). It's applied inside the voice model, so pitch doesn't change. Measure with `chronos.bat bench`.
+
+## No sound after plugging in headphones
+
+Chronos plays through Windows' default output via the low-latency WASAPI path and reopens it when the device changes. If it stays silent, the log shows `[mouth] audio out via ...` lines; restart Chronos. If WASAPI fails on your device it falls back to the standard path by itself.

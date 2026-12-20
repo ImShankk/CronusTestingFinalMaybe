@@ -1,0 +1,48 @@
+@echo off
+rem Chronos launcher. Works from wherever this folder lives.
+rem   chronos.bat            start Chronos: no console, the face in its own window
+rem   chronos.bat console    the same, plus this console (type here; see live logs)
+rem   chronos.bat chat       a typed Claude Code session as Chronos
+rem   chronos.bat text       the face and spoken replies, typing instead of the mic
+rem   chronos.bat doctor     check every part (doctor --offline skips the live Claude check)
+rem   chronos.bat voices     audition voices
+rem   chronos.bat face       the face alone, in demo mode
+rem   chronos.bat bench      measure the voice pipeline
+setlocal
+cd /d "%~dp0"
+set "PY=%USERPROFILE%\.chronos\venv\Scripts\python.exe"
+set "PYW=%USERPROFILE%\.chronos\venv\Scripts\pythonw.exe"
+
+if /i "%~1"=="chat" (
+  where claude >nul 2>nul || set "PATH=%USERPROFILE%\.local\bin;%PATH%"
+  claude
+  goto :eof
+)
+if not exist "%PY%" (
+  echo Chronos isn't installed yet. Run setup.bat first.
+  pause
+  exit /b 1
+)
+if "%~1"=="" goto :windowless
+if /i "%~1"=="app" goto :windowless
+if /i "%~1"=="console" ( "%PY%" -m chronos talk --app & goto :done )
+if /i "%~1"=="text"    ( "%PY%" -m chronos talk --text & goto :done )
+if /i "%~1"=="doctor"  ( "%PY%" -m chronos doctor %2 & goto :done )
+if /i "%~1"=="voices"  ( "%PY%" -m chronos voices %2 %3 %4 %5 & goto :done )
+if /i "%~1"=="face"    ( "%PY%" -m chronos face --demo & goto :done )
+if /i "%~1"=="bench"   ( "%PY%" scripts\bench_voice.py %2 %3 & goto :done )
+"%PY%" -m chronos talk --app %*
+goto :done
+
+:windowless
+rem pythonw has no console; errors show as a dialog and land in state\chronos.log.
+rem Starting it while Chronos already runs just brings its window back.
+start "" "%PYW%" -m chronos talk --app
+goto :eof
+
+:done
+if errorlevel 1 (
+  echo.
+  echo Something failed. The log is in state\chronos.log
+  pause
+)

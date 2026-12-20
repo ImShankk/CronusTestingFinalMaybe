@@ -1,0 +1,179 @@
+"""The live state the face draws from.
+
+Everything that happens (state changes, the waveform, captions, on-screen
+cards, a pending permission ask) is written here by the voice side and read
+by the face server. One lock, small data, and no method ever raises: the
+show must go on even if the face never connects.
+"""
+from __future__ import annotations
+
+import itertools
+import threading
+import time
+from collections import deque
+
+import numpy as np
+
+STATES = ("idle", "listening", "thinking", "speaking")
+_WAVE_STALE_S = 0.25
+_SPEAKING_HOLD_S = 3.0        # a "speaking" with no voice for this long is stale
+N_BANDS = 32
+_FFT_N = 1024
+_WINDOW = np.hanning(_FFT_N).astype(np.float32)
+_FREQS = np.fft.rfftfreq(_FFT_N, 1 / 24000)
+_EDGES = np.geomspace(90, 7000, N_BANDS + 1)
+_BAND_IDX = [np.flatnonzero((_FREQS >= lo) & (_FREQS < hi)) for lo, hi in zip(_EDGES[:-1], _EDGES[1:])]
+_BAND_IDX = [ix if ix.size else np.array([np.argmin(np.abs(_FREQS - lo))]) for ix, lo in zip(_BAND_IDX, _EDGES[:-1])]
+_TILT = np.linspace(0.0, 24.0, N_BANDS)
+
+
+def spectrum(block: np.ndarray) -> np.ndarray:
+    """32 voice bands (90 Hz to 7 kHz, log spaced), 0..1, from one block."""
+    x = np.zeros(_FFT_N, dtype=np.float32)
+    n = min(block.size, _FFT_N)
+    x[:n] = block[:n]
+    mag = np.abs(np.fft.rfft(x * _WINDOW)) / (_WINDOW.sum() / 2)
+    bands = np.array([mag[ix].mean() for ix in _BAND_IDX])
+    # speech energy falls with pitch; lift the highs so every band moves
+    db = 20 * np.log10(bands + 1e-7) + _TILT
+    return np.clip((db + 62.0) / 44.0, 0.0, 1.0).astype(np.float32)
+
+
+class Bus:
+    def __init__(self, info: dict | None = None):
+        self._lock = threading.Lock()
+        self._seq = itertools.count(1)
+        self.state = "idle"
+        self.activity = ""
+        self.level = 0.0
+        self.mic_level = 0.0
+        self.voice = False            # the mouth has something queued or playing
+        self._bands = np.zeros(N_BANDS, dtype=np.float32)
+        self._wave_ts = 0.0
+        self._mic_ts = 0.0
+        self.captions: deque[dict] = deque(maxlen=8)
+        self.cards: deque[dict] = deque(maxlen=3)
+        self.pending: dict | None = None
+        self.reminders: list[dict] = []
+        self.alert = ""
+        self.info: dict = dict(info or {})
+
+    # ---- state -------------------------------------------------------------
+    def set_state(self, state: str, activity: str | None = None) -> None:
+        if state not in STATES:
+            return
+        with self._lock:
+            self.state = state
+            if activity is not None:
+                self.activity = activity
+            if state == "idle":
+                self.activity = ""
+
+    def set_activity(self, text: str) -> None:
+        with self._lock:
+            self.activity = text
+
+    def set_info(self, **kw) -> None:
+        with self._lock:
+            self.info.update(kw)
+
+    # ---- audio -------------------------------------------------------------
+    def feed_audio(self, block: np.ndarray) -> None:
+        """One block of float32 audio (-1..1) that is playing right now."""
+        if block.size == 0:
+            return
+        try:
+            bands = spectrum(block)
+            rms = float(np.sqrt(np.mean(np.square(block, dtype=np.float64))))
+            with self._lock:
+                self._bands = bands
+                self.level = min(1.0, rms * 4.0)
+                self._wave_ts = time.time()
+                self.state = "speaking"
+        except Exception:
+            pass
+
+    def set_voice(self, on: bool) -> None:
+        with self._lock:
+            self.voice = bool(on)
+            if on:
+                self._wave_ts = max(self._wave_ts, time.time() - _WAVE_STALE_S)
+
+    def feed_mic(self, block: np.ndarray) -> None:
+        if block.size == 0:
+            return
+        try:
+            rms = float(np.sqrt(np.mean(np.square(block, dtype=np.float64))))
+            with self._lock:
+                self.mic_level = min(1.0, rms * 8.0)
+                self._mic_ts = time.time()
+        except Exception:
+            pass
+
+    # ---- conversation --------------------------------------------------------
+    def caption(self, who: str, text: str, final: bool = True) -> int:
+        with self._lock:
+            seq = next(self._seq)
+            self.captions.append({"seq": seq, "who": who, "text": text,
+                                  "final": final, "ts": time.time()})
+            return seq
+
+    def update_caption(self, seq: int, text: str, final: bool = False) -> None:
+        with self._lock:
+            for c in self.captions:
+                if c["seq"] == seq:
+                    c["text"], c["final"] = text, final
+                    return
+
+    def card(self, title: str, text: str) -> int:
+        with self._lock:
+            seq = next(self._seq)
+            self.cards.append({"seq": seq, "title": title[:120],
+                               "text": text[:6000], "ts": time.time()})
+            return seq
+
+    def dismiss_card(self, seq: int) -> None:
+        with self._lock:
+            self.cards = deque((c for c in self.cards if c["seq"] != seq),
+                               maxlen=self.cards.maxlen)
+
+    def set_pending(self, pid: str, what: str, detail: str) -> None:
+        with self._lock:
+            self.pending = {"id": pid, "what": what, "detail": detail[:1500]}
+
+    def clear_pending(self) -> None:
+        with self._lock:
+            self.pending = None
+
+    def set_reminders(self, items: list[dict]) -> None:
+        with self._lock:
+            self.reminders = items[:5]
+
+    def set_alert(self, text: str) -> None:
+        with self._lock:
+            self.alert = text
+
+    # ---- read side -----------------------------------------------------------
+    def snapshot(self) -> dict:
+        now = time.time()
+        with self._lock:
+            fresh = now - self._wave_ts < _WAVE_STALE_S
+            state = self.state
+            if state == "speaking" and not self.voice and now - self._wave_ts > _SPEAKING_HOLD_S:
+                # a safety net: never freeze on "speaking" if nobody reset it
+                state = "thinking" if self.activity else "idle"
+            return {
+                "state": state,
+                "activity": self.activity,
+                "level": round(self.level, 3) if fresh else 0.0,
+                "bands": [round(float(b), 3) for b in self._bands] if fresh else [0.0] * N_BANDS,
+                "voice": self.voice,
+                "mic": self.mic_level if now - self._mic_ts < 0.3 else 0.0,
+                "captions": list(self.captions),
+                "cards": list(self.cards),
+                "pending": dict(self.pending) if self.pending else None,
+                "reminders": list(self.reminders),
+                "alert": self.alert,
+                "info": dict(self.info),
+                "ts": now,
+            }

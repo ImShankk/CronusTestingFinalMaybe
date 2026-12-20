@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronos</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg0: #05070d; --bg1: #0d1324;
+    --ink: #ece4cf; --muted: #8f8a7b; --faint: #4d4a42;
+    --gold: #d8b45a; --gold-soft: rgba(216,180,90,.18);
+    --glass: rgba(14,19,34,.72); --edge: rgba(216,180,90,.22);
+    --accent: #d8b45a;
+    --display: "Cinzel", "Trajan Pro", Georgia, serif;
+    --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --mono: "JetBrains Mono", Consolas, "Cascadia Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg0); color: var(--ink); }
+  body { font-family: var(--serif); -webkit-font-smoothing: antialiased; }
+  canvas#sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .hud { position: fixed; z-index: 2; pointer-events: none; }
+  .hud > * { pointer-events: auto; }
+
+  /* top left: name and state */
+  #brand { top: 26px; left: 30px; }
+  #brand .word { font-family: var(--display); font-size: 20px; letter-spacing: .62em; color: var(--ink); opacity: .92; }
+  #brand .state { margin-top: 10px; display: flex; align-items: center; gap: 10px;
+    font-family: var(--display); font-size: 11px; letter-spacing: .32em; color: var(--accent); transition: color .4s; }
+  #brand .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 10px var(--accent); transition: background .4s, box-shadow .4s; }
+  #brand .activity { margin-top: 6px; font-style: italic; font-size: 16px; color: var(--muted); min-height: 20px; }
+
+  /* top right: the time */
+  #clock { top: 22px; right: 30px; text-align: right; }
+  #clock .t { font-family: var(--display); font-size: 44px; line-height: 1; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+  #clock .t small { font-size: 15px; letter-spacing: .2em; margin-left: 6px; color: var(--muted); }
+  #clock .d { margin-top: 6px; font-size: 17px; color: var(--muted); }
+  #next { margin-top: 18px; max-width: 280px; margin-left: auto; }
+  #next h4 { margin: 0 0 6px; font-family: var(--display); font-weight: 400; font-size: 10px; letter-spacing: .32em; color: var(--faint); }
+  #next .r { font-size: 15px; color: var(--ink); opacity: .8; line-height: 1.35; padding: 3px 0; border-top: 1px solid rgba(255,255,255,.04); }
+  #next .r em { color: var(--muted); font-style: normal; display: block; font-size: 13px; }
+
+  /* right: cards put on screen */
+  #cards { top: 210px; right: 26px; width: min(420px, 34vw);
+    display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 400px); overflow: auto; }
+  .card { background: var(--glass); border: 1px solid var(--edge); border-radius: 10px;
+    padding: 14px 16px 16px; backdrop-filter: blur(10px); animation: rise .45s ease both; }
+  .card header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .card h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 13px; letter-spacing: .14em; color: var(--gold); }
+  .card button.x { all: unset; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 2px; }
+  .card button.x:hover { color: var(--ink); }
+  .card pre { margin: 10px 0 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono);
+    font-size: 12.5px; line-height: 1.55; color: var(--ink); opacity: .92; max-height: 40vh; overflow: auto; }
+  .card pre a { color: var(--gold); }
+
+  /* bottom: captions and input */
+  #lower { left: 50%; bottom: 22px; transform: translateX(-50%); width: min(860px, calc(100vw - 32px)); text-align: center; }
+  #you { font-size: 17px; font-style: italic; color: var(--muted); min-height: 22px; margin-bottom: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .6s; }
+  #said { font-size: 25px; line-height: 1.32; color: var(--ink); text-wrap: balance;
+    min-height: 1.32em; max-height: 3.96em; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: flex-end;   /* overflow clips the oldest words */
+    transition: opacity .8s; }
+  #said .prev { color: var(--muted); }
+  #said.fade, #you.fade { opacity: 0; }
+  #bar { margin-top: 16px; display: flex; gap: 10px; align-items: center; }
+  #ask { flex: 1; background: rgba(10,14,26,.6); border: 1px solid rgba(216,180,90,.16); color: var(--ink);
+    border-radius: 999px; padding: 11px 18px; font: 16px var(--serif); outline: none; transition: border-color .3s, background .3s; }
+  #ask::placeholder { color: var(--faint); font-style: italic; }
+  #ask:focus { border-color: rgba(216,180,90,.5); background: rgba(10,14,26,.85); }
+  .chips { margin-top: 10px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;
+    font-family: var(--display); font-size: 9.5px; letter-spacing: .26em; color: var(--faint); }
+  .chips b { color: var(--muted); font-weight: 400; }
+  .chips a { color: var(--faint); text-decoration: none; } .chips a:hover { color: var(--gold); }
+
+  /* permission ask */
+  #perm { z-index: 4; left: 50%; bottom: 168px; transform: translateX(-50%); width: min(560px, calc(100vw - 32px));
+    background: var(--glass); border: 1px solid rgba(240,167,58,.45); border-radius: 12px; padding: 16px 18px;
+    backdrop-filter: blur(12px); display: none; box-shadow: 0 0 40px rgba(240,167,58,.12); }
+  #perm.on { display: block; }
+  #perm .q { font-family: var(--display); font-size: 11px; letter-spacing: .28em; color: #f0a73a; }
+  #perm .what { font-size: 22px; margin: 6px 0 8px; }
+  #perm pre { margin: 0 0 12px; font: 12px/1.5 var(--mono); color: var(--muted); max-height: 120px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  #perm .row { display: flex; gap: 10px; align-items: center; }
+  #perm button { cursor: pointer; border-radius: 999px; padding: 8px 20px; font: 600 11px var(--display); letter-spacing: .2em;
+    border: 1px solid var(--edge); background: transparent; color: var(--ink); }
+  #perm button.yes { background: #d8b45a; color: #161208; border-color: #d8b45a; }
+  #perm button:hover { filter: brightness(1.12); }
+  #perm .hint { margin-left: auto; font-style: italic; color: var(--faint); font-size: 14px; }
+
+  #offline { position: fixed; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center;
+    background: rgba(5,7,13,.72); font-family: var(--display); letter-spacing: .4em; font-size: 13px; color: var(--muted); }
+  #offline.on { display: flex; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes riseCentered { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  #perm.on { animation: riseCentered .35s ease both; }
+
+  @media (max-width: 820px) {
+    #brand { top: 16px; left: 16px; } #brand .word { font-size: 15px; letter-spacing: .5em; }
+    #clock { top: 14px; right: 16px; } #clock .t { font-size: 30px; } #next { display: none; }
+    #cards { top: auto; bottom: 190px; right: 16px; left: 16px; width: auto; transform: none; max-height: 34vh; }
+    #cards .card:not(:first-child) { display: none; }
+    #said { font-size: 20px; } #perm { bottom: 150px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .card, #perm.on { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+
+<div class="hud" id="brand">
+  <div class="word" id="word">CHRONOS</div>
+  <div class="state"><span class="dot"></span><span id="stateLabel">WAKING</span></div>
+  <div class="activity" id="activity"></div>
+</div>
+
+<div class="hud" id="clock">
+  <div class="t" id="time">--:--</div>
+  <div class="d" id="date"></div>
+  <div id="next"></div>
+</div>
+
+<div class="hud" id="cards"></div>
+
+<div class="hud" id="perm" role="alertdialog" aria-live="assertive">
+  <div class="q">PERMISSION</div>
+  <div class="what" id="permWhat"></div>
+  <pre id="permDetail"></pre>
+  <div class="row">
+    <button class="yes" id="permYes">ALLOW</button>
+    <button id="permNo">DENY</button>
+    <span class="hint">or just say yes or no</span>
+  </div>
+</div>
+
+<div class="hud" id="lower">
+  <div id="you"></div>
+  <div id="said" aria-live="polite"><div></div></div>
+  <div id="bar"><input id="ask" autocomplete="off" placeholder="Type to Chronos, or hold the talk key and speak…"></div>
+  <div class="chips" id="chips"></div>
+</div>
+
+<div id="offline">CHRONOS IS RESTING</div>
+
+<script>
+"use strict";
+const TOKEN = "__CHRONOS_TOKEN__";
+const LIVE = !TOKEN.startsWith("__");
+const $ = (id) => document.getElementById(id);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------------- state from the voice line ---------------- */
+const S = { state: "idle", level: 0, bands: new Array(32).fill(0), voice: false, mic: 0, info: {}, captions: [],
+            cards: [], pending: null, reminders: [], activity: "", tz: "" };
+const NB = 32, disp = new Float32Array(NB);       // what's drawn: eased toward S.bands every frame
+let env = 0, micEnv = 0, voiceGlow = 0, online = !LIVE ? false : true, lastOk = performance.now(), everOnline = false;
+
+async function poll() {
+  if (!LIVE) { $("offline").textContent = "START CHRONOS TO WAKE ME"; $("offline").classList.add("on"); return; }
+  try {
+    const r = await fetch("/state", { cache: "no-store" });
+    const j = await r.json();
+    Object.assign(S, j);
+    lastOk = performance.now();
+    render();
+    everOnline = true;
+  } catch (e) { /* the loop below notices */ }
+  const gone = performance.now() - lastOk;
+  $("offline").classList.toggle("on", gone > 2500);
+  // Chronos has shut down: an app window it opened closes with it (browsers
+  // only allow this for a window with no history, i.e. one opened just for this)
+  if (everOnline && gone > 5000 && history.length === 1) window.close();
+  setTimeout(poll, 40);
+}
+
+function post(path, body) {
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Chronos-Token": TOKEN },
+                       body: JSON.stringify(body || {}) }).catch(() => {});
+}
+
+/* ---------------- DOM side ---------------- */
+const LABELS = { idle: "AT REST", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" };
+let lastCaptionKey = "", lastCardsKey = "", lastPermId = null, lastRemKey = "", lastChips = "", fadeTimer = null;
+
+function render() {
+  $("stateLabel").textContent = LABELS[S.state] || S.state.toUpperCase();
+  $("activity").textContent = S.activity ? S.activity + "…" : "";
+  if (S.info && S.info.name) {
+    const w = String(S.info.name).toUpperCase();
+    if ($("word").textContent !== w) { $("word").textContent = w; document.title = S.info.name; }
+  }
+  // captions: the latest "you" line and the latest Chronos line
+  const caps = S.captions || [];
+  const key = caps.map(c => c.seq + ":" + c.text.length).join(",");
+  if (key !== lastCaptionKey) {
+    lastCaptionKey = key;
+    const you = [...caps].reverse().find(c => c.who === "you");
+    const me = [...caps].reverse().find(c => c.who === "chronos");
+    const youNewer = you && (!me || you.seq > me.seq);
+    $("you").textContent = you ? "“" + you.text + "”" : "";
+    // the sentence being spoken in full ink, the one before it dimmed;
+    // older ones scroll away instead of crowding the screen
+    const said = $("said").firstElementChild; said.textContent = "";
+    if (me && !youNewer) {
+      const parts = me.text.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const cur = parts.pop() || "", prev = parts.pop();
+      if (prev) { const p = document.createElement("span"); p.className = "prev"; p.textContent = prev + " "; said.append(p); }
+      const c = document.createElement("span"); c.textContent = cur; said.append(c);
+    }
+    $("said").classList.remove("fade"); $("you").classList.remove("fade");
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => { if (S.state === "idle") { $("said").classList.add("fade"); $("you").classList.add("fade"); } }, 45000);
+  }
+  // cards
+  const ck = (S.cards || []).map(c => c.seq).join(",");
+  if (ck !== lastCardsKey) {
+    lastCardsKey = ck;
+    const box = $("cards"); box.textContent = "";
+    for (const c of [...(S.cards || [])].reverse()) {
+      const el = document.createElement("div"); el.className = "card";
+      const h = document.createElement("header");
+      const t = document.createElement("h3"); t.textContent = c.title || "On screen";
+      const x = document.createElement("button"); x.className = "x"; x.textContent = "×"; x.title = "Dismiss";
+      x.onclick = () => { post("/dismiss", { seq: c.seq }); el.remove(); };
+      h.append(t, x);
+      const pre = document.createElement("pre"); pre.append(...linkify(c.text || ""));
+      el.append(h, pre); box.append(el);
+    }
+  }
+  // permission
+  const p = S.pending;
+  if ((p && p.id) !== lastPermId) {
+    lastPermId = p && p.id;
+    $("perm").classList.toggle("on", !!p);
+    if (p) { $("permWhat").textContent = "Chronos wants to " + p.what + "."; $("permDetail").textContent = p.detail || ""; }
+  }
+  // reminders
+  const rk = JSON.stringify(S.reminders || []);
+  if (rk !== lastRemKey) {
+    lastRemKey = rk;
+    const n = $("next"); n.textContent = "";
+    if ((S.reminders || []).length) {
+      const h = document.createElement("h4"); h.textContent = "UPCOMING"; n.append(h);
+      for (const r of S.reminders.slice(0, 4)) {
+        const d = document.createElement("div"); d.className = "r"; d.textContent = r.text;
+        const em = document.createElement("em"); em.textContent = r.when; d.append(em); n.append(d);
+      }
+    }
+  }
+  // chips
+  const i = S.info || {};
+  const chips = [
+    i.mic === "open" ? "<b>HANDS FREE</b>" : i.mic === "wake" ? "SAY <b>HEY " + esc(String(i.name || "Chronos").toUpperCase()) + "</b>" : i.mic === "off" ? "<b>TEXT MODE</b>" : "HOLD <b>" + esc(String(i.ptt_key || "").replace(/_/g, " ").toUpperCase()) + "</b> TO TALK",
+    "PERMISSIONS <b>" + (i.permissions === "auto" ? "AUTO" : "ASK") + "</b>",
+    "EFFORT <b>" + esc(String(i.effort || "default").toUpperCase()) + "</b>",
+    "ESC <b>STOPS</b>",
+    '<a id="quit" href="#" title="Shut Chronos down">QUIT</a>',
+  ].join("<span>·</span>");
+  if (chips !== lastChips) { lastChips = chips; $("chips").innerHTML = chips; }
+}
+
+function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function linkify(text) {
+  const out = []; const re = /https?:\/\/[^\s)]+/g; let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement("a"); a.href = m[0]; a.textContent = m[0]; a.target = "_blank"; a.rel = "noopener noreferrer";
+    out.push(a); last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+  return out;
+}
+
+$("ask").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.value.trim()) { post("/ask", { text: e.target.value.trim() }); e.target.value = ""; }
+  if (e.key === "Escape") { if (e.target.value) e.target.value = ""; else post("/interrupt"); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.activeElement !== $("ask")) post("/interrupt");
+  if (e.key === "/" && document.activeElement !== $("ask")) { e.preventDefault(); $("ask").focus(); }
+});
+$("chips").addEventListener("click", (e) => {
+  if (e.target.id !== "quit") return;
+  e.preventDefault();
+  if (confirm("Shut Chronos down? Reminders are only spoken while it runs.")) { post("/quit"); setTimeout(() => window.close(), 6000); }
+});
+$("permYes").onclick = () => S.pending && post("/permit", { id: S.pending.id, allow: true });
+$("permNo").onclick = () => S.pending && post("/permit", { id: S.pending.id, allow: false });
+
+/* ---------------- the clock ---------------- */
+const fmtTime = () => {
+  const tz = (S.info && S.info.tz) || undefined;
+  try { return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: tz }).formatToParts(new Date()); }
+  catch { return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).formatToParts(new Date()); }
+};
+function tzNow() {
+  // wall-clock parts in the configured zone, for the hands
+  const tz = (S.info && S.info.tz) || undefined; const d = new Date();
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23", timeZone: tz })
+      .formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, +x.value]));
+    return { h: p.hour, m: p.minute, s: p.second + d.getMilliseconds() / 1000 };
+  } catch { return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() + d.getMilliseconds() / 1000 }; }
+}
+function tickClock() {
+  const parts = fmtTime();
+  const hm = parts.filter(p => p.type === "hour" || p.type === "minute" || p.type === "literal" && p.value === ":").map(p => p.value).join("");
+  const ap = (parts.find(p => p.type === "dayPeriod") || {}).value || "";
+  $("time").innerHTML = esc(hm) + "<small>" + esc(ap) + "</small>";
+  const tz = (S.info && S.info.tz) || undefined;
+  let ds;
+  try { ds = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: tz }).format(new Date()); }
+  catch { ds = new Date().toDateString(); }
+  const city = tz ? tz.split("/").pop().replace(/_/g, " ") : "";
+  $("date").textContent = ds + (city ? " · " + city : "");
+}
+setInterval(tickClock, 1000); tickClock();
+
+/* ---------------- the astrolabe ---------------- */
+const cv = $("sky"), cx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1, stars = [];
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  stars = Array.from({ length: Math.round(W * H / 5200) }, () => ({ x: Math.random() * W, y: Math.random() * H,
+    r: Math.random() * 1.1 + .2, a: Math.random() * .5 + .1, p: Math.random() * 6.28, s: Math.random() * .6 + .2 }));
+}
+addEventListener("resize", resize); resize();
+
+const PALETTE = { idle: [216, 180, 90], listening: [99, 211, 232], thinking: [240, 167, 58], speaking: [255, 226, 160] };
+let shift = 0, col = PALETTE.idle.slice(), spinA = 0, spinB = 0, spinC = 0, orbit = 0, ripples = [], last = performance.now(), breath = 0;
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+
+function frame(now) {
+  const dt = Math.min(64, now - last) / 1000; last = now;
+  const st = S.state;
+  // ease color and envelopes
+  const target = PALETTE[st] || PALETTE.idle;
+  for (let i = 0; i < 3; i++) col[i] += (target[i] - col[i]) * Math.min(1, dt * 4);
+  const lvl = st === "speaking" ? S.level : 0;
+  env += (lvl - env) * (1 - Math.exp(-dt / (lvl > env ? .05 : .22)));
+  micEnv += (S.mic - micEnv) * Math.min(1, dt * 12);
+  // Ease every band toward its latest reading: quick to rise, slow to fall.
+  // Readings arrive 25 times a second; easing them every frame is what makes
+  // the voice move as smoothly as the rings turn.
+  for (let i = 0; i < NB; i++) {
+    const t = st === "speaking" ? (S.bands[i] || 0) : 0;
+    disp[i] += (t - disp[i]) * (1 - Math.exp(-dt / (t > disp[i] ? .055 : .2)));
+  }
+  voiceGlow += ((st === "speaking" ? 1 : 0) - voiceGlow) * (1 - Math.exp(-dt / .25));
+  document.documentElement.style.setProperty("--accent", rgba(col, 1));
+
+  const motion = REDUCED ? 0.15 : 1;
+  const think = st === "thinking" ? 1 : 0;
+  spinA += dt * motion * (think ? 0.55 : 0.026);
+  spinB -= dt * motion * (think ? 0.9 : 0.04);
+  spinC += dt * motion * (think ? 1.6 : 0.012);
+  orbit += dt * motion * (think ? 2.1 : 0.25);
+  breath += dt;
+
+  // sky
+  const g = cx.createRadialGradient(W / 2, H * .44, 0, W / 2, H * .44, Math.max(W, H) * .75);
+  g.addColorStop(0, "#111a30"); g.addColorStop(.55, "#090d19"); g.addColorStop(1, "#04060b");
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+  for (const s of stars) {
+    const a = s.a * (.6 + .4 * Math.sin(breath * s.s + s.p));
+    cx.fillStyle = `rgba(236,228,207,${a})`; cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, 6.283); cx.fill();
+  }
+
+  // with cards on the right, the dial steps left to make room
+  const side = (S.cards || []).length && W > 820 ? Math.min(420, W * .34) + 26 : 0;
+  shift += (side - shift) * Math.min(1, dt * 5);
+  const narrowCard = W <= 820 && (S.cards || []).length > 0;
+  const X = (W - shift) / 2, Y = H * (narrowCard ? .27 : W <= 820 ? .42 : .45);
+  const R = Math.min((W - shift) * .4, H * (narrowCard ? .34 : .62)) * .5;
+
+  // halo
+  const halo = cx.createRadialGradient(X, Y, R * .1, X, Y, R * 1.5);
+  halo.addColorStop(0, rgba(col, .10 + env * .12)); halo.addColorStop(1, rgba(col, 0));
+  cx.fillStyle = halo; cx.beginPath(); cx.arc(X, Y, R * 1.5, 0, 6.283); cx.fill();
+
+  cx.save(); cx.translate(X, Y);
+
+  // outer dial: minute ticks and numerals (static: it's a clock)
+  cx.strokeStyle = rgba(col, .55); cx.lineWidth = 1.2;
+  cx.beginPath(); cx.arc(0, 0, R, 0, 6.283); cx.stroke();
+  cx.strokeStyle = rgba(col, .18); cx.beginPath(); cx.arc(0, 0, R * 1.035, 0, 6.283); cx.stroke();
+  for (let i = 0; i < 60; i++) {
+    const a = i / 60 * 6.283 - 1.5708, big = i % 5 === 0;
+    const r1 = R * (big ? .955 : .975), r2 = R;
+    cx.strokeStyle = rgba(col, big ? .8 : .32); cx.lineWidth = big ? 1.6 : 1;
+    cx.beginPath(); cx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); cx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); cx.stroke();
+  }
+  cx.fillStyle = rgba(col, .78); cx.textAlign = "center"; cx.textBaseline = "middle";
+  cx.font = `${Math.max(10, R * .075)}px Cinzel, Georgia, serif`;
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * 6.283 - 1.5708;
+    cx.fillText(ROMAN[i], Math.cos(a) * R * 1.12, Math.sin(a) * R * 1.12);
+  }
+
+  // ring B: the turning zodiac band
+  cx.save(); cx.rotate(spinB);
+  cx.strokeStyle = rgba(col, .32); cx.lineWidth = 1;
+  cx.beginPath(); cx.arc(0, 0, R * .80, 0, 6.283); cx.stroke();
+  cx.beginPath(); cx.arc(0, 0, R * .89, 0, 6.283); cx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * 6.283;
+    cx.strokeStyle = rgba(col, .38);
+    cx.beginPath(); cx.moveTo(Math.cos(a) * R * .80, Math.sin(a) * R * .80); cx.lineTo(Math.cos(a) * R * .89, Math.sin(a) * R * .89); cx.stroke();
+    // a small glyph in each house
+    const m = a + 3.14159 / 12, rr = R * .845;
+    cx.save(); cx.translate(Math.cos(m) * rr, Math.sin(m) * rr); cx.rotate(m + 1.5708);
+    cx.strokeStyle = rgba(col, .55); cx.lineWidth = 1.1;
+    const k = R * .022;
+    cx.beginPath();
+    switch (i % 4) {
+      case 0: cx.arc(0, 0, k, 0, 6.283); break;
+      case 1: cx.moveTo(-k, k); cx.lineTo(0, -k); cx.lineTo(k, k); cx.closePath(); break;
+      case 2: cx.moveTo(-k, 0); cx.lineTo(k, 0); cx.moveTo(0, -k); cx.lineTo(0, k); break;
+      default: cx.arc(0, 0, k, 3.14, 6.283); cx.moveTo(-k, k * .6); cx.lineTo(k, k * .6);
+    }
+    cx.stroke(); cx.restore();
+  }
+  for (let i = 0; i < 72; i++) {
+    const a = i / 72 * 6.283;
+    cx.fillStyle = rgba(col, .35); cx.beginPath(); cx.arc(Math.cos(a) * R * .925, Math.sin(a) * R * .925, 1, 0, 6.283); cx.fill();
+  }
+  cx.restore();
+
+  // ring C: gear arcs
+  cx.save(); cx.rotate(spinA);
+  cx.lineWidth = R * .022; cx.lineCap = "butt";
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * 6.283;
+    cx.strokeStyle = rgba(col, i % 6 === 0 ? .55 : .22);
+    cx.beginPath(); cx.arc(0, 0, R * .66, a, a + 6.283 / 24 * .62); cx.stroke();
+  }
+  cx.restore();
+  cx.save(); cx.rotate(-spinC);
+  cx.setLineDash([2, 7]); cx.strokeStyle = rgba(col, .3); cx.lineWidth = 1;
+  cx.beginPath(); cx.arc(0, 0, R * .56, 0, 6.283); cx.stroke(); cx.setLineDash([]);
+  cx.restore();
+
+  // thinking: planets with trails
+  const planets = think ? 3 : 1;
+  for (let p = 0; p < planets; p++) {
+    const rr = R * (.72 + p * .035), base = orbit * (1 + p * .37) + p * 2.1;
+    for (let k = 0; k < 14; k++) {
+      const a = base - k * .055;
+      cx.fillStyle = rgba(col, (think ? .7 : .35) * (1 - k / 14));
+      cx.beginPath(); cx.arc(Math.cos(a) * rr, Math.sin(a) * rr, (think ? 3.2 : 2.2) * (1 - k / 16), 0, 6.283); cx.fill();
+    }
+  }
+
+  // listening: ripples from the core
+  if (st === "listening") {
+    if (Math.random() < dt * (2.4 + micEnv * 14)) ripples.push({ r: R * .2, a: .55 + micEnv * .4 });
+  }
+  ripples = ripples.filter(rp => rp.a > .02 && rp.r < R * .95);
+  for (const rp of ripples) {
+    rp.r += dt * R * (.55 + micEnv); rp.a *= Math.pow(.25, dt);
+    cx.strokeStyle = rgba(col, rp.a); cx.lineWidth = 1.4; cx.beginPath(); cx.arc(0, 0, rp.r, 0, 6.283); cx.stroke();
+  }
+
+  // speaking: the voice's spectrum as rays around the core, mirrored left and
+  // right (low notes at the top, high at the bottom), with a soft membrane
+  // drawn through the tips
+  if (voiceGlow > .01) {
+    const inner = R * .235, maxLen = R * .3, N2 = NB * 2, tips = [];
+    cx.lineCap = "round"; cx.lineWidth = Math.max(1.6, R * .011);
+    for (let j = 0; j < N2; j++) {
+      const v = disp[j < NB ? j : N2 - 1 - j];
+      const a = (j + .5) / N2 * 6.283 - 1.5708;
+      const len = maxLen * (.05 + v * .95) * (.6 + env * .55) * voiceGlow;
+      const c = Math.cos(a), s = Math.sin(a);
+      cx.strokeStyle = rgba(col, (.22 + v * .7) * voiceGlow);
+      cx.beginPath(); cx.moveTo(c * inner, s * inner); cx.lineTo(c * (inner + len), s * (inner + len)); cx.stroke();
+      tips.push([c * (inner + len + 3), s * (inner + len + 3)]);
+    }
+    cx.lineCap = "butt";
+    cx.beginPath();
+    for (let j = 0; j <= N2; j++) {
+      const p = tips[j % N2], q = tips[(j + 1) % N2];
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      if (j === 0) cx.moveTo(mx, my); else cx.quadraticCurveTo(p[0], p[1], mx, my);
+    }
+    cx.closePath();
+    cx.fillStyle = rgba(col, .045 * voiceGlow); cx.fill();
+    cx.strokeStyle = rgba(col, .28 * voiceGlow); cx.lineWidth = 1.1; cx.stroke();
+  }
+
+  // the real time: hour and minute hands, a sweeping second bead
+  const T = tzNow();
+  const hA = ((T.h % 12) + T.m / 60) / 12 * 6.283 - 1.5708;
+  const mA = (T.m + T.s / 60) / 60 * 6.283 - 1.5708;
+  const sA = T.s / 60 * 6.283 - 1.5708;
+  hand(hA, R * .44, R * .028, rgba(col, .85));
+  hand(mA, R * .7, R * .018, rgba(col, .7));
+  cx.fillStyle = rgba(col, .95); cx.shadowColor = rgba(col, 1); cx.shadowBlur = 12;
+  cx.beginPath(); cx.arc(Math.cos(sA) * R, Math.sin(sA) * R, 3.4, 0, 6.283); cx.fill(); cx.shadowBlur = 0;
+
+  // the core
+  const pulse = st === "idle" ? .04 * Math.sin(breath * 1.6) : 0;
+  const cr = R * (.15 + env * .06 + pulse * .5 + (st === "listening" ? micEnv * .04 : 0));
+  const core = cx.createRadialGradient(0, 0, 0, 0, 0, cr * 1.9);
+  core.addColorStop(0, `rgba(255,248,230,${.92})`); core.addColorStop(.35, rgba(col, .85));
+  core.addColorStop(.7, rgba(col, .18)); core.addColorStop(1, rgba(col, 0));
+  cx.fillStyle = core; cx.beginPath(); cx.arc(0, 0, cr * 1.9, 0, 6.283); cx.fill();
+  cx.strokeStyle = rgba(col, .6); cx.lineWidth = 1; cx.beginPath(); cx.arc(0, 0, cr * 1.15, 0, 6.283); cx.stroke();
+
+  cx.restore();
+  requestAnimationFrame(frame);
+}
+function hand(a, len, w, color) {
+  cx.save(); cx.rotate(a); cx.fillStyle = color;
+  cx.beginPath(); cx.moveTo(-len * .12, 0); cx.lineTo(0, -w); cx.lineTo(len, 0); cx.lineTo(0, w); cx.closePath(); cx.fill();
+  cx.restore();
+}
+requestAnimationFrame(frame);
+poll();
+</script>
+</body>
+</html>

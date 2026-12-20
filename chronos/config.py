@@ -1,0 +1,149 @@
+"""Configuration: chronos.json in the project root, merged over DEFAULTS.
+
+Chronos owns no personality here. Who Chronos *is* lives in CLAUDE.md at the
+project root; this file only describes the machinery (voice, mic, face,
+model). One identity, one place.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = Path(os.environ.get("CHRONOS_CONFIG") or (ROOT / "chronos.json"))
+STATE_DIR = ROOT / "state"
+FACE_DIR = ROOT / "face"
+
+DEFAULTS: dict = {
+    # Display name; also builds the hang-up phrases ("goodbye chronos").
+    "name": "Chronos",
+    # What Chronos calls you, used in the spoken greeting.
+    "user_name": "",
+    # IANA zone. Drives the clock, "tomorrow", and every reminder.
+    "timezone": "",
+    # The brain. Full model id on purpose, never an alias.
+    "model": "claude-opus-5-5",
+    # Reasoning effort for the voice session: low keeps replies snappy.
+    # "think harder" / "quick mode" flip it live.
+    "effort": "low",
+    # "ask": anything that changes the world is asked out loud first.
+    # "auto": act without asking (memory writes never ask either way).
+    "permission_mode": "ask",
+    # "ptt": mic is closed unless the talk key is held (recommended).
+    # "wake": always listening, but only acts when it hears its name
+    #         ("Hey Chronos, ..."), then stays attentive for follow-ups.
+    # "open": always listening, acts on everything it hears.
+    "mic_mode": "ptt",
+    "ptt_key": "right_ctrl",
+    # Microphone by NAME ("" = system default). Names survive replugging;
+    # indices don't.
+    "mic_device": "",
+    # Kokoro voice. First letter is the accent pipeline (a=US, b=UK).
+    "voice": "bm_george",
+    # Speaking rate, applied inside the voice model (not by speeding up the
+    # audio, so pitch and clarity hold). 1.0 is Kokoro's native pace, about
+    # 163 words a minute with this voice; 1.15 is about 185, a brisk
+    # conversational rate.
+    "speed": 1.15,
+    # faster-whisper model: tiny.en / base.en / small.en / medium.en
+    "stt_model": "small.en",
+    # "auto" tries CUDA (the graphics card), falls back to CPU.
+    "stt_device": "auto",
+    "tts_device": "auto",
+    # The face: a local page that shows what Chronos is doing.
+    "face": True,
+    "face_port": 8790,
+    "open_browser": True,
+    # A quiet clock tick while Chronos thinks, so silence never reads as dead.
+    "thinking_tick": True,
+    # Pick the conversation back up across launches.
+    "resume_last_session": True,
+    # ...but only if it's this recent; older than that starts fresh.
+    "resume_within_hours": 12,
+    # Model for "think harder" ("" = same model, just more effort).
+    "deep_model": "",
+    # The memory vault, relative to the project root or absolute.
+    "vault_dir": "vault",
+    # More folders the agent may read and write.
+    "extra_dirs": [],
+    "greeting": "Good {part_of_day}, {user}. Chronos is online. What are we working on?",
+    "signoff": "Closing the line. I'll keep the time until you're back.",
+}
+
+# The MEDIUM, not the character: how to write for the ear. Appended to the
+# Claude Code system prompt for voice sessions only.
+VOICE_DISCIPLINE = (
+    "VOICE SESSION. Your reply is spoken aloud by a text-to-speech engine, "
+    "not displayed. You are still Chronos as defined in CLAUDE.md; this note "
+    "only covers the medium. Write for the ear: contractions, short "
+    "conversational sentences, and the fewest words that fully answer. "
+    "Default to one to three sentences; go longer only when asked or when "
+    "the task truly needs it. No markdown, lists, headings, code blocks, "
+    "emoji, or URLs. Say numbers the way people say them. Never read out a "
+    "file path, URL, or long id: name the thing instead. If something has to "
+    "be SEEN rather than heard (code, a link, a table, a list of figures), "
+    "put it on the screen with the show_on_screen tool and say it's on "
+    "screen. PERMISSION IS HANDLED FOR YOU: when you call a tool that "
+    "changes something, the voice line asks the person out loud and returns "
+    "their answer as the tool result, so never ask 'shall I?' or 'go ahead?' "
+    "in words first; when asked to do something, just make the tool call. "
+    "Before a tool call that will take a moment, say a short "
+    "sentence first so the line isn't silent. Each user turn starts with a "
+    "bracketed local timestamp; use it for anything time-related and never "
+    "read it back. Skip the startup sequence greeting in voice sessions: the "
+    "person has already been greeted, so answer directly (still read your "
+    "memory files when the task needs them). Session controls are exact "
+    "spoken phrases handled outside you: 'think harder', 'quick mode', "
+    "'wake word mode', 'hands free', 'push to talk', 'stop asking for permission', 'start "
+    "asking again', 'clear the session', 'compact the session', 'goodbye "
+    "chronos'. If asked how to change one of these, tell them the phrase."
+)
+
+
+def _expand(p: str) -> str:
+    return os.path.expandvars(os.path.expanduser(p)) if p else p
+
+
+def _resolve_dir(p: str) -> str:
+    p = _expand(p)
+    if p and not os.path.isabs(p):
+        p = str(ROOT / p)
+    return p
+
+
+def load(path: Path | None = None) -> dict:
+    cfg = copy.deepcopy(DEFAULTS)
+    path = path or CONFIG_PATH
+    try:
+        user = json.loads(Path(path).read_text(encoding="utf-8"))
+        if isinstance(user, dict):
+            cfg.update({k: v for k, v in user.items() if not k.startswith("//")})
+    except FileNotFoundError:
+        pass
+    except ValueError as e:
+        print(f"[config] {path.name} is not valid JSON ({e}); using defaults")
+    cfg["vault_dir"] = _resolve_dir(cfg.get("vault_dir") or "vault")
+    cfg["extra_dirs"] = [_resolve_dir(d) for d in cfg.get("extra_dirs") or []]
+    name = str(cfg.get("name") or "Chronos")
+    low = name.lower()
+    cfg["quit_phrases"] = (f"goodbye {low}", f"good bye {low}", f"bye {low}",
+                           f"hang up {low}", "hang up", "end the session")
+    return cfg
+
+
+def save_key(key: str, value, path: Path | None = None) -> None:
+    """Persist one setting, keeping everything else in the file as written.
+    Used by spoken controls ("hands free" sticks for the next launch)."""
+    path = Path(path or CONFIG_PATH)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (FileNotFoundError, ValueError):
+        data = {}
+    data[key] = value
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)

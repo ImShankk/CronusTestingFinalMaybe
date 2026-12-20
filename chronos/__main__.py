@@ -1,0 +1,302 @@
+"""python -m chronos [command]
+
+  (none) / talk     the voice line and the face (hold the talk key, or type)
+  talk --text       no microphone: type in the terminal or the face, hear replies
+  talk --mute       no speaker output (testing)
+  face --demo       the face alone, acting out a scripted conversation
+  mcp               serve Chronos's tools over stdio (for typed claude sessions)
+  voices            audition Kokoro voices out loud
+  doctor            check that every part works
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import math
+import sys
+import time
+
+
+WINDOWLESS = False      # started with pythonw: there is no console to show errors in
+
+
+def _fatal(msg: str) -> None:
+    """A crash before the face is up would otherwise be invisible."""
+    from chronos.log import log
+    log(f"[chronos] FATAL: {msg}")
+    if WINDOWLESS and sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                None, f"Chronos couldn't start.\n\n{msg[:600]}\n\nDetails: state\\chronos.log. "
+                      f"Run 'chronos.bat doctor' for a health check.", "Chronos", 0x10)
+        except Exception:
+            pass
+
+
+def cmd_talk(args) -> int:
+    import traceback
+
+    from chronos.app import Chronos
+    from chronos.config import load
+    try:
+        cfg = load()
+        app = Chronos(cfg, text_only=args.text, mute=args.mute,
+                      open_browser=False if args.no_browser else None, app_window=args.app)
+        return asyncio.run(app.run())
+    except KeyboardInterrupt:
+        print("\n[chronos] stopped.")
+        return 0
+    except Exception as e:
+        print(traceback.format_exc(), file=sys.stderr)
+        _fatal(f"{type(e).__name__}: {e}")
+        return 1
+
+
+def cmd_face(args) -> int:
+    """The face with a scripted actor instead of a voice line."""
+    import webbrowser
+
+    import numpy as np
+
+    from chronos.bus import Bus
+    from chronos.config import load
+    from chronos.server import FaceServer
+    cfg = load()
+    bus = Bus(info={"name": cfg.get("name", "Chronos"), "user": cfg.get("user_name", ""),
+                    "tz": cfg.get("timezone", ""), "mic": "ptt", "ptt_key": cfg.get("ptt_key"),
+                    "effort": cfg.get("effort"), "permissions": "ask", "model": cfg.get("model")})
+    srv = FaceServer(bus, args.port or int(cfg.get("face_port", 8790)) + (0 if args.port else 1),
+                     on_input=lambda *a: print("[face input]", a), publish=False)
+    srv.start()
+    print(f"face demo: {srv.url}  (Ctrl-C to stop)")
+    if not args.no_browser:
+        webbrowser.open(srv.url)
+    bus.set_reminders([{"id": 1, "text": "stretch and drink water", "when": "today at 5:30 PM", "due": ""}])
+    script = [
+        ("listening", None, None, 2.5),
+        ("thinking", "you", "What's on my plate tomorrow?", 2.5),
+        ("thinking", "activity", "reading", 1.5),
+        ("speaking", "chronos", "Two things. The design review at ten, and your reminder to call the bank at two.", 5.0),
+        ("idle", None, None, 3.0),
+        ("thinking", "you", "Show me the link for the review doc.", 1.5),
+        ("thinking", "card", ("Design review", "Doc: https://example.com/review\nRoom: 4B\nAgenda:\n- timeline\n- budget"), 1.0),
+        ("speaking", "chronos", "It's on screen.", 2.0),
+        ("idle", None, None, 3.0),
+        ("thinking", "pending", ("demo1", "run a command to list your downloads", "Get-ChildItem ~/Downloads"), 5.0),
+        ("idle", "clear", None, 2.0),
+    ]
+    try:
+        while True:
+            for state, kind, payload, dur in script:
+                if kind in ("you", "chronos"):
+                    bus.caption(kind, payload)
+                    if kind == "chronos":
+                        bus.set_activity("")
+                elif kind == "activity":
+                    bus.set_activity(payload)
+                elif kind == "card":
+                    bus.card(*payload)
+                elif kind == "pending":
+                    bus.set_pending(*payload)
+                elif kind == "clear":
+                    bus.clear_pending()
+                if state != "speaking":
+                    bus.set_state(state, activity=payload if kind == "activity" else None)
+                t_end = time.time() + dur
+                while time.time() < t_end:
+                    t = time.time()
+                    if state == "speaking":
+                        n = np.arange(960)
+                        env = 0.35 + 0.65 * abs(math.sin(t * 2.7))
+                        block = (np.sin(n * 0.09 + t * 40) * 0.5 + np.sin(n * 0.23 - t * 61) * 0.3) * 0.25 * env
+                        bus.feed_audio(block.astype(np.float32))
+                    elif state == "listening":
+                        bus.feed_mic(np.full(480, 0.04 + 0.03 * math.sin(t * 9), dtype=np.float32))
+                    time.sleep(0.04)
+                if state == "speaking":
+                    bus.set_state("idle")
+    except KeyboardInterrupt:
+        srv.stop()
+    return 0
+
+
+def cmd_mcp(args) -> int:
+    from chronos.tools import serve_stdio
+    serve_stdio()
+    return 0
+
+
+def cmd_voices(args) -> int:
+    from chronos.bus import Bus
+    from chronos.config import load
+    from chronos.mouth import Mouth
+    cfg = load()
+    voices = args.voices or ["bm_george", "bm_lewis", "bm_fable", "bm_daniel", "am_michael", "am_onyx", "am_fenrir"]
+    for v in voices:
+        print(f"  {v}")
+        m = Mouth(dict(cfg, voice=v, thinking_tick=False), Bus())
+        m.say(f"This is {v.replace('_', ' ')}. Chronos is online, and it's a good day to get something done.")
+        m.wait_done(60)
+        time.sleep(0.4)
+        m.shutdown()
+    print('Set your favorite as "voice" in chronos.json.')
+    return 0
+
+
+def live_claude_check(cfg) -> bool | str:
+    """One tiny real request through the same CLI Chronos uses. True, or
+    the reason it failed with the fix."""
+    import os
+    import subprocess
+
+    import claude_agent_sdk
+    exe = os.path.join(os.path.dirname(claude_agent_sdk.__file__), "_bundled",
+                       "claude.exe" if sys.platform == "win32" else "claude")
+    try:
+        out = subprocess.run([exe, "-p", "Reply with the single word: ok", "--model", cfg["model"],
+                              "--effort", "low", "--max-turns", "1"],
+                             capture_output=True, text=True, timeout=120, encoding="utf-8",
+                             errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return "no answer within two minutes (network, or Claude is down)"
+    text = (out.stdout + out.stderr).strip()
+    low = text.lower()
+    if "authenticat" in low or "expired" in low or "log in" in low or "login" in low:
+        return ("sign-in expired: run `claude auth login`, or `claude setup-token` for a "
+                "long-lived token (see TROUBLESHOOTING.md)")
+    if "limit" in low and ("usage" in low or "rate" in low):
+        return "plan usage limit reached; try later"
+    if out.returncode != 0 or not text:
+        return f"failed: {text[:160] or 'no output'}"
+    return True
+
+
+def cmd_doctor(args) -> int:
+    from chronos import clock
+    from chronos.config import CONFIG_PATH, ROOT, load
+    ok = True
+
+    def check(label, fn):
+        nonlocal ok
+        t = time.time()
+        try:
+            detail = fn()
+            print(f"  ok    {label}{(': ' + str(detail)) if detail else ''}  ({time.time() - t:.1f}s)")
+        except Exception as e:
+            ok = False
+            print(f"  FAIL  {label}: {e}")
+
+    cfg = load()
+    print(f"Chronos doctor  (project {ROOT})")
+    check("python", lambda: sys.version.split()[0])
+    check("config", lambda: f"{CONFIG_PATH.name} {'found' if CONFIG_PATH.exists() else 'missing (defaults)'}")
+    check("timezone", lambda: f"{cfg.get('timezone') or 'system'} -> {clock.spoken_time(clock.now(clock.zone(cfg.get('timezone'))))}")
+
+    def claude():
+        from chronos.app import claude_logged_in
+        state = claude_logged_in()
+        if state is False:
+            raise RuntimeError("not signed in: run `claude auth login` in a terminal")
+        if getattr(args, "offline", False):
+            return "signed in (not verified live; --offline)"
+        # 'auth status' says "signed in" even after the session has expired,
+        # which is Chronos's most common failure, so ask the real thing.
+        reply = live_claude_check(cfg)
+        if reply is not True:
+            raise RuntimeError(reply)
+        return "signed in and answering"
+    check("claude code login (live; uses a little of your plan)", claude)
+
+    def vault():
+        from pathlib import Path
+        p = Path(cfg["vault_dir"])
+        if not (p / "VAULT-INDEX.md").exists():
+            raise RuntimeError(f"no VAULT-INDEX.md in {p}")
+        return str(p)
+    check("memory vault", vault)
+
+    def audio_out():
+        import sounddevice as sd
+        return sd.query_devices(kind="output")["name"]
+    check("speaker", audio_out)
+
+    def audio_in():
+        import sounddevice as sd
+        from chronos.ears import find_mic
+        idx = find_mic(cfg.get("mic_device", ""))
+        return sd.query_devices(idx if idx is not None else None, kind="input")["name"]
+    check("microphone", audio_in)
+
+    def voice():
+        from chronos.mouth import KokoroEngine
+        e = KokoroEngine(cfg.get("voice"), cfg.get("speed", 1.0), cfg.get("tts_device", "auto"))
+        list(e.synth("Warm up."))
+        t = time.time()
+        n = sum(a.size for a in e.synth("Systems check. Everything is running."))
+        return f"{cfg.get('voice')} on {e.device}, {n / 24000:.1f}s of audio in {time.time() - t:.2f}s"
+    check("voice (kokoro)", voice)
+
+    def hearing():
+        from chronos.ears import Ears
+        e = Ears(cfg)
+        e.warm()
+        return e.device_desc
+    check("hearing (whisper)", hearing)
+
+    def keys():
+        from chronos.keys import resolve
+        return f"talk key {cfg.get('ptt_key')} -> {resolve(cfg.get('ptt_key'))}"
+    check("talk key", keys)
+    print("All good." if ok else "Some checks failed; see above (TROUBLESHOOTING.md has fixes).")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="chronos")
+    sub = p.add_subparsers(dest="cmd")
+    t = sub.add_parser("talk")
+    for sp in (p, t):
+        sp.add_argument("--text", action="store_true", help="no microphone; type instead")
+        sp.add_argument("--mute", action="store_true", help="no speaker output")
+        sp.add_argument("--no-browser", action="store_true", help="don't open the face")
+        sp.add_argument("--app", action="store_true", help="open the face in its own app window")
+    f = sub.add_parser("face")
+    f.add_argument("--demo", action="store_true")
+    f.add_argument("--port", type=int, default=0)
+    f.add_argument("--no-browser", action="store_true")
+    sub.add_parser("mcp")
+    v = sub.add_parser("voices")
+    v.add_argument("voices", nargs="*")
+    d = sub.add_parser("doctor")
+    d.add_argument("--offline", action="store_true", help="skip the live Claude check")
+    args = p.parse_args()
+    if sys.stdout is None or sys.stderr is None:      # started windowless (pythonw)
+        global WINDOWLESS
+        WINDOWLESS = True
+        from chronos.config import STATE_DIR
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        out = STATE_DIR / "chronos.out"
+        try:      # append, so a second launch doesn't erase the first's output; keep it small
+            if out.stat().st_size > 1_000_000:
+                out.unlink()
+        except OSError:
+            pass
+        sys.stdout = sys.stderr = open(out, "a", encoding="utf-8", buffering=1)
+        print(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} pid {__import__('os').getpid()} "
+              f"chronos {' '.join(sys.argv[1:])}")
+    if args.cmd != "mcp":
+        from chronos.config import load
+        from chronos.quiet import hush
+        hush(load())
+    if sys.platform == "win32" and args.cmd != "mcp":
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices,
+            "doctor": cmd_doctor}.get(args.cmd, cmd_talk)(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -53,3 +53,23 @@ def hush(cfg: dict | None = None) -> None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
     for name in ("huggingface_hub", "transformers", "phonemizer", "faster_whisper"):
         logging.getLogger(name).setLevel(logging.ERROR)
+
+
+def clean_token_env() -> bool:
+    """`claude setup-token` prints a token long enough that terminals wrap
+    it, and copying it often picks up a line break. Claude Code then rejects
+    it, and because that variable overrides the normal sign-in, Chronos stops
+    working entirely. A real token never contains whitespace, so remove any
+    from this process's copy (the saved setting is left as it is).
+    Returns True if something was removed."""
+    raw = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+    if raw is None:
+        return False
+    clean = "".join(raw.split()).strip("\"'")
+    if clean == raw:
+        return False
+    if clean:
+        os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = clean
+    else:
+        del os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
+    return True

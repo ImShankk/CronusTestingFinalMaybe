@@ -163,6 +163,11 @@ def live_claude_check(cfg) -> bool | str:
     text = (out.stdout + out.stderr).strip()
     low = text.lower()
     if "authenticat" in low or "expired" in low or "log in" in low or "login" in low:
+        if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            # the variable overrides the normal sign-in, so a bad one breaks everything
+            return ("the long-lived token in CLAUDE_CODE_OAUTH_TOKEN was rejected, and it "
+                    "overrides your normal sign-in: run `claude setup-token` again and re-save "
+                    "it, or delete the variable (see TROUBLESHOOTING.md)")
         return ("sign-in expired: run `claude auth login`, or `claude setup-token` for a "
                 "long-lived token (see TROUBLESHOOTING.md)")
     if "limit" in low and ("usage" in low or "rate" in low):
@@ -285,6 +290,10 @@ def main() -> int:
         sys.stdout = sys.stderr = open(out, "a", encoding="utf-8", buffering=1)
         print(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} pid {__import__('os').getpid()} "
               f"chronos {' '.join(sys.argv[1:])}")
+    from chronos.quiet import clean_token_env
+    if clean_token_env():
+        from chronos.log import log
+        log("[auth] removed spaces or line breaks from CLAUDE_CODE_OAUTH_TOKEN (a wrapped paste)")
     if args.cmd != "mcp":
         from chronos.config import load
         from chronos.quiet import hush

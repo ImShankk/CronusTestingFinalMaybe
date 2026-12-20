@@ -157,7 +157,7 @@ Measured on an RTX 3060 Ti with `chronos.bat bench` (December 2026):
 | Key released to audio handed over | 163 ms | 102 ms |
 | Local overhead per turn (mic, transcription, first audio, buffering) | 574 ms | 451 ms |
 
-The rest of the wait is Claude writing its first words, typically 1 to 2.5 seconds.
+The rest of the wait is Claude writing its first words: measured at 1.35 to 1.65 s on ordinary turns and about 2.2 s on the first turn after starting (Opus 5.5, low effort). End to end, Chronos starts speaking about 2 seconds after you release the talk key; a turn that first reads files or sets a reminder takes about 5 seconds.
 
 ## Privacy
 

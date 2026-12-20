@@ -1,0 +1,8 @@
+# Read by search tools (ripgrep, which powers Claude Code's Grep), not by Git.
+# .gitignore keeps these private files off GitHub; this file makes sure
+# Chronos can still search its own memory, identity, settings and log.
+!/vault/
+!/state/
+!/CLAUDE.md
+!/AGENTS.md
+!/chronos.json

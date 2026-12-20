@@ -133,6 +133,19 @@ def test_spectrum_is_bounded_and_quiet_for_silence():
     assert spectrum(np.zeros(960, np.float32)).max() == 0
 
 
+def test_wrapped_token_paste_is_cleaned(monkeypatch):
+    import os
+    from chronos.quiet import clean_token_env
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-token-abc\r\n  def_GHI-123 ")
+    assert clean_token_env() is True
+    assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "fake-token-abcdef_GHI-123"
+    assert clean_token_env() is False                      # already clean: untouched
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", '"fake-token-xyz"')
+    assert clean_token_env() and os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "fake-token-xyz"
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN")
+    assert clean_token_env() is False                      # no variable: nothing to do
+
+
 def test_offline_only_when_every_model_is_cached(tmp_path, monkeypatch):
     from chronos.quiet import models_cached
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))

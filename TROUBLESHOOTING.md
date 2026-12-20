@@ -14,6 +14,14 @@ Lasting fix: create a long-lived token for always-on use and give it to Chronos 
 2. Windows Settings > System > About > Advanced system settings > Environment Variables > under *User variables*, New: name `CLAUDE_CODE_OAUTH_TOKEN`, value the token.
 3. Start Chronos from a fresh window (programs only see new variables when they start).
 
+The token is long enough that terminals wrap it, and copying it often picks up a line break. Chronos removes stray whitespace from its own copy at startup, but other programs using Claude Code won't; to clean the saved value, run this in PowerShell (it never shows the token):
+
+```powershell
+[Environment]::SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", ([Environment]::GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN","User") -replace '\s',''), "User")
+```
+
+While that variable is set, Claude Code uses it instead of your normal sign-in: if the doctor says the token was rejected, run `claude setup-token` again and re-save it, or delete the variable to fall back to `claude auth login`.
+
 ## Chronos doesn't appear when I start it
 
 It's starting: the window opens in a couple of seconds and the greeting comes after about 15 seconds of loading. If nothing appears, a dialog explains why; the details are in `state/chronos.log`. `chronos.bat console` starts it with a console so you can watch. If it's already running, starting it again just brings the window back; if the window was closed, the same.

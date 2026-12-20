@@ -78,3 +78,19 @@ Decisions:
 ## Status log
 
 - 2026-12-20: Phase 1 done; plan written; tag `pre-transformation`.
+- 2026-12-20: Phase 3 in progress.
+  - Done: `chronos/speakable.py` (times/dates/money/units/abbreviations to
+    spoken form, 22 tests); conversational answer shapes in
+    `config.VOICE_DISCIPLINE`; voice lab (`voicelab/`, `chronos.bat
+    voicelab`) with Kokoro measured: 10 British voices/blends, 0.12-0.14 s
+    to first audio, 33-40x real time, 707 MB GPU.
+  - Running: `voicelab/install_engines.ps1` (Piper, Pocket TTS, Chatterbox
+    Turbo into `%USERPROFILE%\.chronos\voicelab\<engine>`); then
+    `python voicelab/run.py piper pocket chatterbox` to render and measure
+    them and rebuild `state/voicelab/audition.html`.
+  - Next: the user listens and picks; then a pluggable engine interface in
+    `chronos/mouth.py` (`KokoroEngine` is one engine) runs the chosen engine
+    (out-of-process for engines with a different torch, e.g. Chatterbox).
+  - Then Phase 4 (desktop app: pywebview + pystray shell).
+- Note: a one-shot resume is scheduled in the Claude session for 03:43 local
+  on 2026-12-20 (after the 5-hour usage limit resets).

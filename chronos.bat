@@ -8,6 +8,7 @@ rem   chronos.bat doctor     check every part (doctor --offline skips the live C
 rem   chronos.bat voices     audition voices
 rem   chronos.bat face       the face alone, in demo mode
 rem   chronos.bat bench      measure the voice pipeline
+rem   chronos.bat voicelab   render every candidate voice and open the audition page
 setlocal
 cd /d "%~dp0"
 set "PY=%USERPROFILE%\.chronos\venv\Scripts\python.exe"
@@ -31,6 +32,7 @@ if /i "%~1"=="doctor"  ( "%PY%" -m chronos doctor %2 & goto :done )
 if /i "%~1"=="voices"  ( "%PY%" -m chronos voices %2 %3 %4 %5 & goto :done )
 if /i "%~1"=="face"    ( "%PY%" -m chronos face --demo & goto :done )
 if /i "%~1"=="bench"   ( "%PY%" scripts\bench_voice.py %2 %3 & goto :done )
+if /i "%~1"=="voicelab" ( "%PY%" voicelab\run.py %2 %3 %4 %5 & goto :done )
 "%PY%" -m chronos talk --app %*
 goto :done
 

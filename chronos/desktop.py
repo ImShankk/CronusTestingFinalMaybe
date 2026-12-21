@@ -98,6 +98,10 @@ class SingleInstance:
         self.first = ctypes.GetLastError() != 183            # ERROR_ALREADY_EXISTS
         self._event = k.CreateEventW(None, False, False, f"Local\\{name}Show")
 
+    def release(self) -> None:
+        """Let a fresh copy of the app (after an update) be the first one."""
+        self._k.CloseHandle(ctypes.c_void_p(self._mutex))
+
     def signal_show(self) -> None:
         self._k.SetEvent(ctypes.c_void_p(self._event))
 
@@ -442,6 +446,39 @@ class Shell:
         except Exception:
             pass
 
+    # ---- updates ----------------------------------------------------------------
+    def _engine_idle(self) -> bool:
+        try:
+            with urllib.request.urlopen(self.engine.url + "state", timeout=2) as r:
+                s = json.loads(r.read())
+        except Exception:
+            return False
+        return s.get("state") == "idle" and not s.get("pending") and not s.get("activity")
+
+    def _update_loop(self) -> None:
+        """Every 20 minutes: anything new on GitHub? Take it, then restart
+        the engine at the next quiet moment."""
+        from chronos import update
+        while not self.quitting:
+            time.sleep(update.CHECK_EVERY_S)
+            if self.quitting or not load().get("auto_update", True):
+                continue
+            r = update.check_and_pull()
+            if not r.get("updated"):
+                continue
+            update.apply(r)
+            while not self.quitting and not self._engine_idle():
+                time.sleep(10)
+            if self.quitting:
+                return
+            log(f"[desktop] updated to {r['to']}; restarting the engine")
+            if r.get("shell"):
+                self.notify("Chronos updated. Quit and reopen it to finish the update.")
+            else:
+                self.notify("Chronos updated itself; back in a few seconds.")
+            if not self.engine.attached:
+                self.engine.restart()
+
     # ---- run --------------------------------------------------------------------
     def run(self) -> int:
         import webview
@@ -450,6 +487,7 @@ class Shell:
         self.engine.start()
         self.make_windows()
         self.make_tray()
+        threading.Thread(target=self._update_loop, name="desktop-update", daemon=True).start()
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         webview.start(gui="edgechromium", private_mode=True, debug=bool(os.environ.get("CHRONOS_DEBUG")))
         self.quit()                      # the last window closed some other way
@@ -461,6 +499,20 @@ def run(background: bool = False) -> int:
     if not inst.first:
         inst.signal_show()               # already running: bring it up instead
         return 0
+    if load().get("auto_update", True) and not os.environ.get("CHRONOS_JUST_UPDATED"):
+        try:
+            from chronos import update
+            r = update.check_and_pull()
+            log(f"[desktop] update check: {r.get('why')}")
+            if r.get("updated") and update.apply(r).get("shell"):
+                # this very file changed: start the new version instead
+                inst.release()
+                args = [pythonw(), "-m", "chronos", "desktop"] + (["--background"] if background else [])
+                subprocess.Popen(args, cwd=str(ROOT), env=dict(os.environ, CHRONOS_JUST_UPDATED="1"),
+                                 close_fds=True)
+                return 0
+        except Exception as e:
+            log(f"[desktop] update check failed: {e!r}")
     shell = Shell(background=background)
     inst.on_show(lambda: (shell.show_companion(), shell.show_main()))
     return shell.run()

@@ -578,7 +578,14 @@ $("#notifOn").onclick = async () => {
   $("#notifTip").classList.toggle("hidden", !!(me && me.notifications));
 };
 $("#notifLater").onclick = () => { sessionStorage.setItem("notifLater", "1"); $("#notifTip").classList.add("hidden"); };
-$("#pushTest").onclick = async () => { try { await post("/phone/test"); toast("Sent. It should arrive in a moment."); } catch (e) { toast(e.message); } };
+$("#pushTest").onclick = async () => {
+  try {
+    const r = await post("/phone/test");
+    toast(r.ok ? "Sent: Apple accepted it. Lock the phone; it should arrive in a moment."
+               : `Didn't send (${r.status}${r.reason ? " " + r.reason : ""}). ${r.help || ""}`, r.ok ? 4000 : 10000);
+    if (!r.ok) refreshPush();
+  } catch (e) { toast(e.message); }
+};
 $("#unpairBtn").onclick = async () => {
   if ($("#unpairBtn").dataset.armed !== "1") { $("#unpairBtn").dataset.armed = "1"; $("#unpairBtn").textContent = "Tap again"; return; }
   try { const sub = await currentSub(); if (sub) await sub.unsubscribe(); } catch (_) {}

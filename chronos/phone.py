@@ -50,6 +50,19 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def push_help(status: int, reason: str) -> str:
+    """What a push service's answer means, in plain words."""
+    if 200 <= status < 300:
+        return "Apple accepted it. If nothing shows, check Settings > Notifications > Chronos, and Focus modes."
+    if status in (404, 410):
+        return "This phone dropped its notification sign-up. Turn notifications on again in the menu."
+    if status == 403 or "Jwt" in reason or "Vapid" in reason:
+        return f"Apple refused this PC's signature ({reason or status})."
+    if status == 0:
+        return f"The PC couldn't reach Apple's push service ({reason or 'no connection'})."
+    return f"Apple refused it: {reason or status}."
+
+
 def device_name(user_agent: str) -> str:
     ua = user_agent or ""
     for key, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone")):
@@ -486,8 +499,20 @@ class PhoneApi:
         if path == "/phone/test":
             if not dev.get("push"):
                 raise PhoneError(409, "notifications aren't on for this phone")
-            app.notify("test", "Chronos", "Notifications work.", only=dev["id"])
-            return self._json({"ok": True})
+            # sent here and now, so the phone hears what Apple said
+            try:
+                status, reason = webpush.send_detailed(app.push_keys, dev["push"],
+                                                       {"title": app.name, "body": "Notifications work.",
+                                                        "tag": "test", "url": "/m/"})
+            except Exception as e:
+                status, reason = 0, repr(e)[:200]
+            activity.record("phone", event="notified", what="test", device=dev["name"], id=dev["id"],
+                            ok=200 <= status < 300, status=status, reason=reason)
+            log(f"[phone] test notification to #{dev['id']}: {status} {reason}")
+            if status in (404, 410):
+                app.devices.set_push(dev["id"], None)
+            return self._json({"ok": 200 <= status < 300, "status": status, "reason": reason,
+                               "help": push_help(status, reason)})
         if path == "/phone/unpair":
             app.devices.remove(dev["id"])
             activity.record("phone", event="unpaired", device=dev["name"], id=dev["id"], by="phone")

@@ -122,6 +122,13 @@ def send(keys: Keys, subscription: dict, message: dict, ttl: int = 6 * 3600,
          urgency: str = "high", timeout: float = 10.0) -> int:
     """Send one notification. Returns the push service's HTTP status
     (201 = accepted; 404 or 410 = the phone dropped this subscription)."""
+    return send_detailed(keys, subscription, message, ttl, urgency, timeout)[0]
+
+
+def send_detailed(keys: Keys, subscription: dict, message: dict, ttl: int = 6 * 3600,
+                  urgency: str = "high", timeout: float = 10.0) -> tuple[int, str]:
+    """send(), plus the push service's reason when it refuses (Apple says
+    e.g. {"reason": "BadJwtToken"})."""
     endpoint = str(subscription.get("endpoint", ""))
     if not allowed(endpoint):
         raise ValueError("not a known push service")
@@ -134,6 +141,14 @@ def send(keys: Keys, subscription: dict, message: dict, ttl: int = 6 * 3600,
         "Authorization": f"vapid t={keys.jwt(f'{u.scheme}://{u.netloc}')}, k={keys.public()}"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status
+            return r.status, ""
     except urllib.error.HTTPError as e:
-        return e.code
+        try:
+            raw = e.read(2000).decode("utf-8", "replace").strip()
+        except Exception:
+            raw = ""
+        try:
+            reason = str(json.loads(raw).get("reason") or raw)
+        except (ValueError, AttributeError):
+            reason = raw
+        return e.code, reason[:200]

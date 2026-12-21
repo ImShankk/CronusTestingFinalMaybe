@@ -173,6 +173,7 @@ class Chronos:
         self.phone_seen = 0.0           # the phone app's last request (monotonic)
         self.phone_visible = False      # its screen is showing Chronos
         self.phone_device = None        # which paired phone asked last
+        self.last_push: dict = {}       # the push service's answer to the last notification
         self.last_via = "pc"            # where the last thing said came from
         self._phone_ears = None
         self.turn: asyncio.Task | None = None
@@ -512,17 +513,19 @@ class Chronos:
         def send():
             delivered = False
             for d in targets:
+                reason = ""
                 try:
-                    status = webpush.send(self.push_keys, d["push"], msg)
+                    status, reason = webpush.send_detailed(self.push_keys, d["push"], msg)
                 except Exception as e:
-                    status = 0
+                    status, reason = 0, repr(e)[:200]
                     log(f"[phone] notification to #{d['id']} failed: {e!r}")
+                self.last_push = {"device": d["id"], "status": status, "reason": reason, "t": time.time()}
                 if status in (404, 410):
                     self.devices.set_push(d["id"], None)
                     log(f"[phone] #{d['id']} has turned notifications off; forgot its subscription")
                 activity.record("phone", event="notified", what=kind, device=d.get("name"), id=d["id"],
-                                ok=200 <= status < 300, status=status)
-                log(f"[phone] notified #{d['id']} ({kind}): {status}")
+                                ok=200 <= status < 300, status=status, reason=reason)
+                log(f"[phone] notified #{d['id']} ({kind}): {status}{' ' + reason if reason else ''}")
                 delivered = delivered or 200 <= status < 300
             if fallback and not delivered and self.loop and not self.loop.is_closed():
                 log(f"[phone] no phone took the {kind}; saying it on the PC")

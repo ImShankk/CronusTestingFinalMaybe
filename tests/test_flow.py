@@ -126,6 +126,11 @@ def test_full_voice_line(chronos):
         await until(lambda: any(t.endswith("Done.") for t in captions(app)))
         assert app.brain.decisions[-1].behavior == "allow"
 
+        # that yes is remembered: the same folder isn't asked about again...
+        assert any(k.startswith("edit:") for k in app.approvals.all())
+        # ...until you say "forget my approvals"
+        app.approvals.clear()
+
         # permission denied by voice; the words go back to the model
         app._from_thread("typed", "now write the file again")
         await until(lambda: app.bus.snapshot()["pending"] is not None)

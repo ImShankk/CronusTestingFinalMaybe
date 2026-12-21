@@ -31,7 +31,7 @@ from datetime import datetime
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, checkpoint, clock, console, gate, history, phone, presence, risk, routines,
+from chronos import (activity, approvals, checkpoint, clock, console, gate, history, phone, presence, risk, routines,
                      webpush, window)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, saved_session
@@ -167,6 +167,7 @@ class Chronos:
         from chronos.api import DesktopApi
         self.server.api = DesktopApi(self)
         self.devices = phone.Devices(STATE_DIR / "phone.json")
+        self.approvals = approvals.Approvals(STATE_DIR / "approvals.json")
         self.push_keys = webpush.Keys(STATE_DIR / "push_key.pem")
         self.server.phone = phone.PhoneApi(self)
         self.server.phone_host = lambda: self.cfg.get("phone_host") or ""
@@ -256,6 +257,12 @@ class Chronos:
             return PermissionResultDeny(
                 message=f"The person has switched this off in Chronos's Settings ({switch}). "
                         f"Don't try another way; tell them it's off.", interrupt=False)
+        key = approvals.kind(tool, tool_input, r)
+        if verdict == "ask" and self.approvals.has(key):
+            # you said yes to this kind of thing before
+            log(f"[perm] {r.tier} risk, allowed: approved before ({key}): {what}")
+            activity.record("permission", decision="allowed", by="remembered", **entry)
+            return PermissionResultAllow()
         if verdict == "allow":
             by = "routine" if granted else "rule" if r.tier == risk.LOW else "mode"
             log(f"[perm] {r.tier} risk, allowed by {by}: {what} | {detail[:300]}")
@@ -318,7 +325,8 @@ class Chronos:
         activity.record("permission", decision="approved" if approved else "denied", by=by,
                         answer=answer if isinstance(answer, str) else None, **entry)
         if approved:
-            log("[perm] approved")
+            log("[perm] approved" + (f"; remembered ({key})" if key else ""))
+            self.approvals.add(key, what)
             return PermissionResultAllow()
         log(f"[perm] denied: {answer!r}")
         who = self.cfg.get("user_name") or "The user"
@@ -822,6 +830,11 @@ class Chronos:
             self.bus.set_info(permissions="ask")
             activity.record("permission_mode", mode="ask", by="voice")
             self.speak("Got it. I'll ask before changing anything.")
+        elif verb == "forget":
+            n = self.approvals.clear()
+            activity.record("permission_mode", mode="forgot approvals", by="voice", count=n)
+            self.speak("Nothing was remembered." if not n else
+                       f"Forgotten. I'll ask again the next time for {'that' if n == 1 else f'those {n} things'}.")
         elif verb == "clear":
             await self.cancel_turn()
             self.speak("Fresh session.")

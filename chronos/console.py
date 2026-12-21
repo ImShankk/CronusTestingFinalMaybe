@@ -27,6 +27,8 @@ VERBS: dict[str, tuple[str, ...]] = {
                 "turn off permission checks"),
     "ask":     ("start asking again", "ask for permission again", "ask first",
                 "ask before acting"),
+    "forget":  ("forget my approvals", "forget approvals", "forget my permissions",
+                "forget permissions", "reset permissions", "reset my approvals"),
     "clear":   ("clear the session", "fresh start", "start fresh",
                 "new session", "clear context"),
     "compact": ("compact the session", "compact context", "compact memory"),

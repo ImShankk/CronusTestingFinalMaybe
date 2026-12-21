@@ -334,7 +334,7 @@
     <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
   </div>
   <div class="group">
-    <div class="item"><div>Microphone<small>Hold the microphone button to talk; it's only on while you hold it. What you say is turned into words on your PC.</small></div></div>
+    <div class="item"><div>Microphone<small>Hold the microphone button to talk; only what you say while holding it is sent. The mic stays ready for a few minutes so your iPhone doesn't keep asking; it's let go when you leave Chronos. What you say is turned into words on your PC.</small></div></div>
     <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
   </div>
   <p class="foot">Chronos runs on your PC. When it's off or Chronos isn't running, this app can't reach it.</p>
@@ -635,7 +635,12 @@ $("#send").onclick = send;
 $("#stop").onclick = async () => { stopAudio(); try { await post("/phone/interrupt"); } catch (_) {} };
 
 // ---- hold to talk -------------------------------------------------------------------------------
-let rec = null, stream = null, chunks = [], recAt = 0, holding = false;
+// iPhone asks "use the microphone?" each time a page opens it afresh, so the mic is
+// kept between holds while you're talking, and let go after a quiet spell or when
+// Chronos leaves the screen. Sound is only recorded and sent while you hold.
+let rec = null, stream = null, chunks = [], recAt = 0, holding = false, micIdle = 0;
+const MIC_KEEP_MS = 3 * 60 * 1000;
+const live = () => stream && stream.getAudioTracks().some(t => t.readyState === "live");
 async function micDown(e) {
   e.preventDefault();
   if (holding) return;
@@ -644,14 +649,15 @@ async function micDown(e) {
   $("#mic").classList.add("on");
   if (playing() || (busy && !(last && last.pending))) { stopAudio(); post("/phone/interrupt").catch(() => {}); }
   try {
+    clearTimeout(micIdle);
     if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    if (!live()) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (_) {
     holding = false; $("#mic").classList.remove("on");
     toast("Microphone not allowed. Settings › Safari (or this app) › Microphone.");
     return;
   }
-  if (!holding) { stopStream(); return; }               // let go before the mic was ready
+  if (!holding) { keepMic(); return; }                  // let go before the mic was ready
   const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
   rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
   chunks = []; rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
@@ -660,10 +666,14 @@ async function micDown(e) {
   document.body.dataset.state = "listening";
 }
 function stopStream() {
-  if (stream) stream.getTracks().forEach(t => t.stop());          // the mic is off the moment you let go
+  clearTimeout(micIdle);
+  if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
   if (navigator.audioSession) navigator.audioSession.type = "playback";
 }
+function keepMic() { clearTimeout(micIdle); micIdle = setTimeout(stopStream, MIC_KEEP_MS); }
+document.addEventListener("visibilitychange", () => { if (document.hidden && !holding) stopStream(); });
+window.addEventListener("pagehide", stopStream);
 async function micUp(e) {
   if (e) e.preventDefault();
   if (!holding) return;
@@ -671,7 +681,7 @@ async function micUp(e) {
   const r = rec; rec = null;
   if (!r) return;
   await new Promise(res => { r.onstop = res; r.stop(); });
-  stopStream();
+  keepMic();
   if (Date.now() - recAt < 400) { toast("Hold the button while you talk"); render(); return; }
   const blob = new Blob(chunks, { type: r.mimeType || "audio/mp4" });
   $("#status").textContent = "transcribing";

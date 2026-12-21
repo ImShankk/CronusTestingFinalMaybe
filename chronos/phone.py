@@ -421,7 +421,7 @@ class PhoneApi:
             if method == "GET":
                 return self._get(dev, path, q)
             if path == "/phone/listen":
-                return self._listen(body, headers.get("Content-Type", ""))
+                return self._listen(dev, body, headers.get("Content-Type", ""))
             return self._post(dev, path, json.loads(body or b"{}"), secure)
         except PhoneError as e:
             return self._json({"error": str(e)}, e.code)
@@ -456,6 +456,7 @@ class PhoneApi:
             text = str(data.get("text", "")).strip()[:4000]
             if text:
                 app.phone_here(True)
+                app.phone_device = dev["id"]
                 app._from_thread("phone", text, None)
             return self._json({"ok": True})
         if path == "/phone/permit":
@@ -493,7 +494,7 @@ class PhoneApi:
             return self._json({"paired": False}, headers={"Set-Cookie": self.cookie("", secure, clear=True)})
         raise PhoneError(404, "not found")
 
-    def _listen(self, body: bytes, ctype: str):
+    def _listen(self, dev, body: bytes, ctype: str):
         """A hold-to-talk recording from the phone: transcribed here with the
         same speech recognition as the PC, then handled as if said aloud."""
         app = self.app
@@ -509,6 +510,7 @@ class PhoneApi:
         ears = app.phone_ears()
         text = ears.transcribe(audio.astype(np.float32)) if ears is not None else ""
         if text:
+            app.phone_device = dev["id"]
             app._from_thread("phone", text, started)
         return self._json({"text": text, "seconds": round(audio.size / 16000, 1)})
 

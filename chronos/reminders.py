@@ -98,6 +98,10 @@ class Reminder:
     # "follow_up": Chronos set it to check in on something you said you'd
     # do; held until you're at the computer.
     kind: str = "reminder"
+    # where it was asked for: "phone" (the phone app) or "" (the PC). A
+    # reminder set from the phone rings on the phone; device is which one.
+    origin: str = ""
+    device: int | None = None
 
     @property
     def due_dt(self) -> datetime:
@@ -187,7 +191,8 @@ class ReminderStore(LockedJson):
         return sorted(items, key=lambda r: r.due_dt)
 
     def add(self, text: str, due: datetime, repeat: str | None = None,
-            now: datetime | None = None, kind: str = "reminder") -> tuple[Reminder, bool]:
+            now: datetime | None = None, kind: str = "reminder",
+            origin: str = "", device: int | None = None) -> tuple[Reminder, bool]:
         """Returns (reminder, created). Asking twice for the same thing updates
         nothing and creates nothing: a model that wrongly thinks a call failed
         can't double-book you."""
@@ -210,7 +215,9 @@ class ReminderStore(LockedJson):
             rem = Reminder(id=data["next_id"], text=text,
                            due=due.isoformat(timespec="seconds"), repeat=repeat,
                            created=now.isoformat(timespec="seconds"),
-                           kind=FOLLOW_UP if kind == FOLLOW_UP else "reminder")
+                           kind=FOLLOW_UP if kind == FOLLOW_UP else "reminder",
+                           origin="phone" if origin == "phone" else "",
+                           device=device if origin == "phone" else None)
             data["next_id"] += 1
             data["items"].append(asdict(rem))
             self._write(data)

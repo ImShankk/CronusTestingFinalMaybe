@@ -436,7 +436,7 @@ def test_hold_to_talk_from_the_phone(served, monkeypatch):
 class _Notes:
     def __init__(self, a):
         self.sent = []
-        a.notify = lambda kind, title, body, tag="", only=None: self.sent.append((kind, body))
+        a.notify = lambda kind, title, body, tag="", only=None, **kw: self.sent.append((kind, body))
 
 
 def _away(monkeypatch, a):
@@ -642,3 +642,86 @@ def test_tailscale_setup_reports_each_step(monkeypatch):
     serve_json = json.dumps({"Web": {"desktop-x.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8790"}}}}})
     monkeypatch.setattr(tailscale, "_run", lambda args, timeout=15: (0, serve_json))
     assert tailscale.serving(8790) is True and tailscale.serving(8795) is False
+
+
+# ---- reminders ring where they were set ------------------------------------------------------
+def _push_phone(a):
+    code = a.devices.start_pairing()
+    d, _ = a.devices.pair(code, "iPhone")
+    a.devices.set_push(d["id"], {"endpoint": "https://web.push.apple.com/a", "keys": {"p256dh": "p", "auth": "q"}})
+    return d["id"]
+
+
+def test_a_reminder_set_on_the_phone_remembers_it(tmp_path, monkeypatch):
+    from chronos import tools
+
+    a = _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(tools, "STORE", a.store)
+    monkeypatch.setattr(tools, "ORIGIN", {"via": "phone", "device": 7, "push": True})
+    out = asyncio.run(tools.set_reminder.handler({"text": "stretch", "when": "in 10 seconds"}))
+    assert "ring on the phone" in out["content"][0]["text"]
+    r = a.store.all()[0]
+    assert (r.origin, r.device) == ("phone", 7)
+    monkeypatch.setattr(tools, "ORIGIN", {"via": "phone", "device": 7, "push": False})
+    out = asyncio.run(tools.set_reminder.handler({"text": "drink water", "when": "in 1 minute"}))
+    assert "Notifications are off" in out["content"][0]["text"]
+    monkeypatch.setattr(tools, "ORIGIN", {"via": "pc"})
+    asyncio.run(tools.set_reminder.handler({"text": "at the desk", "when": "in 2 minutes"}))
+    assert [r.origin for r in a.store.all()] == ["phone", "phone", ""]
+
+
+def test_a_reminder_set_on_the_phone_rings_on_the_phone_even_at_the_pc(tmp_path, monkeypatch):
+    a = _app(tmp_path, monkeypatch)
+    notes = _Notes(a)
+    pc_said = []
+    monkeypatch.setattr(a.mouth.pc, "say", lambda text, on_start=None: pc_said.append(text))
+    dev = _push_phone(a)
+    now = a.now()
+    a.store.add("stretch", now - timedelta(seconds=1), now=now - timedelta(minutes=1), origin="phone", device=dev)
+    a.store.add("at the desk", now - timedelta(seconds=1), now=now - timedelta(minutes=1))
+    monkeypatch.setattr(presence, "idle_seconds", lambda: 5.0)          # sitting at the PC
+    a.phone_here(False)                                                 # phone in a pocket
+    _run(a, lambda: _one_reminder_pass(a))
+    assert [b for _, b in notes.sent] == ["Reminder: stretch."]        # the phone one went to the phone
+    assert any("stretch" in t for t in pc_said)                         # and is said here since you're here
+    assert any("at the desk" in t for t in pc_said)                     # the PC one stays on the PC
+
+
+def test_a_phone_reminder_is_spoken_in_the_open_app(tmp_path, monkeypatch):
+    a = _app(tmp_path, monkeypatch)
+    notes = _Notes(a)
+    said = []
+    monkeypatch.setattr(a.mouth, "say", lambda text, on_start=None, to=None: said.append((to, text)))
+    dev = _push_phone(a)
+    a.store.add("stretch", a.now() - timedelta(seconds=1), now=a.now() - timedelta(minutes=1),
+                origin="phone", device=dev)
+    monkeypatch.setattr(presence, "idle_seconds", lambda: 5.0)
+    a.phone_here(True)
+    _run(a, lambda: _one_reminder_pass(a))
+    assert [t for t, _ in said] == ["phone", "phone"] and notes.sent == []     # all of it on the phone
+    assert said[-1] == ("phone", "Reminder: stretch.")
+
+
+def test_a_turn_from_the_phone_tells_the_tools(tmp_path, monkeypatch):
+    from chronos import tools
+
+    seen = []
+
+    class Peek(RoutineBrain):
+        async def ask(self, text):
+            seen.append(dict(tools.ORIGIN))
+            async for x in super().ask(text):
+                yield x
+    a = _app(tmp_path, monkeypatch, Peek(reply="Okay."))
+    _push_phone(a)
+    a.phone_here(True)
+    a.phone_device = 1
+
+    async def go():
+        await a.handle_text("remind me in 10 seconds", via="phone")
+        await a.turn
+        await a.handle_text("and here", via="pc")
+        await a.turn
+    _run(a, go)
+    assert seen == [{"via": "phone", "device": 1, "push": True}, {"via": "pc"}]
+    assert tools.ORIGIN == {}

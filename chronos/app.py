@@ -33,6 +33,7 @@ from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, checkpoint, clock, console, gate, history, phone, presence, risk, routines,
                      webpush, window)
+from chronos import tools as chronos_tools
 from chronos.brain import Brain, saved_session
 from chronos.bus import Bus
 from chronos.config import STATE_DIR, save_key
@@ -171,6 +172,7 @@ class Chronos:
         self.server.phone_host = lambda: self.cfg.get("phone_host") or ""
         self.phone_seen = 0.0           # the phone app's last request (monotonic)
         self.phone_visible = False      # its screen is showing Chronos
+        self.phone_device = None        # which paired phone asked last
         self.last_via = "pc"            # where the last thing said came from
         self._phone_ears = None
         self.turn: asyncio.Task | None = None
@@ -355,6 +357,11 @@ class Chronos:
         cap = SpokenCaption(self.bus)
         t0 = time.time()
         finished = False
+        # the tools (in this process) see where this was asked from, so a
+        # reminder set on the phone rings on the phone
+        dev = self.phone_device if source == "phone" else None
+        chronos_tools.ORIGIN = ({"via": "phone", "device": dev, "push": self._can_notify()}
+                                if source == "phone" else {"via": "pc"})
         try:
             async for kind, val in self.brain.ask(stamped):
                 if kind == "say":
@@ -379,6 +386,7 @@ class Chronos:
                     self.notify("reply", self.name, " ".join(spoken), tag="reply")
             finished = True
         finally:
+            chronos_tools.ORIGIN = {}
             history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
             self.last_activity = time.monotonic()
             self.mouth.set_ticking(False)
@@ -478,18 +486,31 @@ class Chronos:
         return "away"
 
     def _can_notify(self) -> bool:
+        """Some paired phone has notifications on."""
         return any(d.get("push") for d in self.devices.all())
 
-    def notify(self, kind: str, title: str, body: str, tag: str = "", only: int | None = None) -> None:
+    def _push_target(self, device: int | None) -> int | None:
+        """The phone a reminder was set on, if it can still be notified;
+        otherwise None: every phone that can."""
+        if device is not None and any(d["id"] == device and d.get("push") for d in self.devices.all()):
+            return device
+        return None
+
+    def notify(self, kind: str, title: str, body: str, tag: str = "", only: int | None = None,
+               fallback: str = "") -> None:
         """A notification on every paired phone that has them switched on.
-        Sent from a thread; a subscription the phone has dropped is forgotten."""
+        Sent from a thread; a subscription the phone has dropped is forgotten.
+        If none gets through, `fallback` is said out loud on the PC instead."""
         targets = [d for d in self.devices.all() if d.get("push") and (only is None or d["id"] == only)]
         if not targets:
+            if fallback:
+                self.speak(fallback, caption=False, to="pc")
             return
         body = body if len(body) <= 600 else body[:597].rstrip() + "..."
         msg = {"title": title, "body": body, "tag": tag or kind, "url": "/m/"}
 
         def send():
+            delivered = False
             for d in targets:
                 try:
                     status = webpush.send(self.push_keys, d["push"], msg)
@@ -502,6 +523,10 @@ class Chronos:
                 activity.record("phone", event="notified", what=kind, device=d.get("name"), id=d["id"],
                                 ok=200 <= status < 300, status=status)
                 log(f"[phone] notified #{d['id']} ({kind}): {status}")
+                delivered = delivered or 200 <= status < 300
+            if fallback and not delivered and self.loop and not self.loop.is_closed():
+                log(f"[phone] no phone took the {kind}; saying it on the PC")
+                self.loop.call_soon_threadsafe(lambda: self.speak(fallback, caption=False, to="pc"))
         threading.Thread(target=send, name="notify", daemon=True).start()
 
     def phone_ears(self):
@@ -811,13 +836,15 @@ class Chronos:
         while not self.stopping.is_set():
             now = self.now()
             where = self._where()
-            notify = where == "away" and await asyncio.to_thread(self._can_notify)
+            phone_push = await asyncio.to_thread(self._can_notify)
+            notify = where == "away" and phone_push
             hold = where == "away" and not notify    # follow-ups wait until you're back
             fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now, hold)
             plain = [f for f in fired if f[0].kind != FOLLOW_UP]
             to = "phone" if where == "phone" else "pc"
             if first and plain:
-                self.speak("While you were away:" if len(plain) > 1 else "While you were away,", to=to)
+                head = ("phone" if self._on_phone() and all(r.origin == "phone" for r, _ in plain) else to)
+                self.speak("While you were away:" if len(plain) > 1 else "While you were away,", to=head)
             for rem, due in fired:
                 late = (now - due).total_seconds() > 600
                 if rem.kind == FOLLOW_UP:
@@ -827,18 +854,37 @@ class Chronos:
                     line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
                             if late else f"Reminder: {rem.text}.")
                 self.bus.set_alert(rem.text)
-                if notify:
+                kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
+                how = to
+                if rem.origin == "phone" and rem.kind != FOLLOW_UP:
+                    # set on the phone: it rings on the phone
+                    if self._on_phone():
+                        self.speak(line, to="phone")
+                        how = "phone"
+                    elif phone_push:
+                        at_pc = where == "pc"
+                        self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
+                                    only=self._push_target(rem.device), fallback="" if at_pc else line)
+                        if at_pc:
+                            self.speak(line, to="pc")       # you're here too: say it here as well
+                        else:
+                            self.bus.caption("chronos", line)
+                        how = "notified"
+                    else:
+                        self.speak(line, to="pc")
+                        how = "pc (phone notifications off)"
+                elif notify:
                     # away: a notification on the phone; a reminder is also said
                     # out loud here, in case you're within earshot
-                    self.notify("follow-up" if rem.kind == FOLLOW_UP else "reminder", self.name, line,
-                                tag=f"reminder-{rem.id}")
+                    self.notify(kind, self.name, line, tag=f"reminder-{rem.id}")
+                    how = "notified"
                     if rem.kind == FOLLOW_UP:
                         self.bus.caption("chronos", line)
                     else:
                         self.speak(line)
                 else:
                     self.speak(line, to=to)
-                log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({'notified' if notify else to})")
+                log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
             first = False
             try:
                 self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))

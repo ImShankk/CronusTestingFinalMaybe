@@ -29,6 +29,10 @@ TZ = clock.zone(CFG.get("timezone"))
 STORE = ReminderStore(STATE_DIR / "reminders.json")
 ROUTINES = routines.RoutineStore(STATE_DIR / "routines.json")
 FACE_FILE = STATE_DIR / "face.json"
+# Where the current turn was asked from. The engine sets it around each turn
+# (the tools run in its process): {"via": "phone", "device": 3, "push": True}
+# while you're talking on the phone, so a reminder rings where you asked.
+ORIGIN: dict = {}
 
 
 def _text(msg: str, error: bool = False) -> dict:
@@ -48,7 +52,9 @@ async def current_time(args):
 
 
 @tool("set_reminder",
-      "Schedule a spoken reminder. Chronos says it out loud when it comes due "
+      "Schedule a spoken reminder. It rings where it was asked for: set from the "
+      "phone app, it comes to the phone (spoken there if the app is open, "
+      "otherwise as a notification); set at the PC, Chronos says it out loud "
       "(or at the next launch if the voice line is off). Asking twice for the "
       "same reminder is safe; it won't double-book. follow_up=true makes it a "
       "check-in on something the person said they'd do ('Did you call the "
@@ -69,14 +75,21 @@ async def set_reminder(args):
     kind = FOLLOW_UP if args.get("follow_up") else "reminder"
     try:
         due = clock.parse_when(args.get("when", ""), now)
-        rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now, kind=kind)
+        on_phone = ORIGIN.get("via") == "phone" and kind != FOLLOW_UP
+        rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now, kind=kind,
+                                 origin="phone" if on_phone else "", device=ORIGIN.get("device"))
     except (ValueError, RecurrenceError, TimeoutError) as e:
         return _text(f"Couldn't set it: {e}", error=True)
     when = clock.spoken_when(rem.due_dt.astimezone(TZ), now)
     rep = f", repeating {rem.repeat}" if rem.repeat else ""
     verb = "Set" if created else "Already had it"
     what = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
-    return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.")
+    where = ""
+    if rem.origin == "phone":
+        where = (" It will ring on the phone." if ORIGIN.get("push") else
+                 " Notifications are off on this phone, so unless the Chronos app is open then, it will be "
+                 "said on the PC instead. Tell them they can turn notifications on in the phone app.")
+    return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.{where}")
 
 
 @tool("list_reminders", "Every scheduled reminder and follow-up, soonest first.",
@@ -88,7 +101,8 @@ async def list_reminders(args):
         return _text("No reminders scheduled.")
     lines = [f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' "
              f"{clock.spoken_when(r.due_dt.astimezone(TZ), now)}"
-             + (f" (repeats {r.repeat})" if r.repeat else "") for r in items]
+             + (f" (repeats {r.repeat})" if r.repeat else "")
+             + (" (rings on the phone)" if r.origin == "phone" else "") for r in items]
     return _text("\n".join(lines))
 
 

@@ -8,6 +8,10 @@ Typing in the terminal or in the face is a first-class turn too. Pressing
 the talk key while Chronos speaks cuts it off and listens. Reminders are
 spoken when they come due. Anything that would change the world is asked
 out loud first, and only an exact yes (or a click on the face) approves.
+
+When the line is quiet, Chronos works on its own: memory checkpoints, and
+routines (routines.py) on their schedule or when a file lands. Their results
+and Chronos's follow-ups wait until you're at the computer (presence.py).
 """
 from __future__ import annotations
 
@@ -18,16 +22,17 @@ import sys
 import threading
 import time
 import webbrowser
+from datetime import datetime
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import activity, checkpoint, clock, console, gate, history, risk, window
+from chronos import activity, checkpoint, clock, console, gate, history, presence, risk, routines, window
 from chronos.brain import Brain, saved_session
 from chronos.bus import Bus
 from chronos.config import STATE_DIR, save_key
 from chronos.log import log, say
 from chronos.mouth import Mouth
-from chronos.reminders import ReminderStore
+from chronos.reminders import FOLLOW_UP, ReminderStore
 from chronos.server import FaceServer
 
 PERMISSION_TIMEOUT_S = 90
@@ -74,6 +79,11 @@ TOOL_LABELS = {
     "mcp__chronos__type_text": "typing",
     "mcp__chronos__press_keys": "pressing keys",
     "mcp__chronos__click": "clicking",
+    "mcp__chronos__create_routine": "setting up a routine",
+    "mcp__chronos__list_routines": "checking routines",
+    "mcp__chronos__pause_routine": "pausing a routine",
+    "mcp__chronos__cancel_routine": "cancelling a routine",
+    "mcp__chronos__run_routine": "running a routine",
 }
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
@@ -135,6 +145,13 @@ class Chronos:
             from chronos.ears import Ears
             self.ears = Ears(cfg, self.bus)
         self.store = ReminderStore(STATE_DIR / "reminders.json")
+        self.routines = routines.RoutineStore(STATE_DIR / "routines.json")
+        self.routine: routines.Routine | None = None    # the unattended routine running now
+        self._queue: list[dict] = []                     # routine runs waiting for Chronos to be free
+        self._job: dict | None = None                    # the routine run in progress
+        self._folder_sizes: dict[int, dict[str, int]] = {}
+        self._folder_last: dict[int, float] = {}
+        self._folder_scan_at = 0.0
         self.brain = Brain(cfg, can_use_tool=self._gate)
         self.brain_ok = False
         self.server = FaceServer(self.bus, int(cfg.get("face_port") or 8790), self._from_thread)
@@ -150,7 +167,7 @@ class Chronos:
         self.key = None
         self.app_window = app_window
         self.attentive_until = 0.0      # wake mode: follow-ups need no name until then
-        self.background = False         # a silent memory checkpoint is running
+        self.background = False         # a silent turn (checkpoint or routine) is running
         self.last_activity = time.monotonic()
         self._ckpt_retry_at = 0.0
 
@@ -205,6 +222,11 @@ class Chronos:
         tool_input = tool_input or {}
         r = risk.classify(tool, tool_input, vault_dir=self.cfg["vault_dir"])
         verdict = risk.decide(r, auto=self.auto, background=self.background)
+        # an unattended routine approved to read connected accounts may do
+        # that one thing; nothing else is ever widened
+        granted = verdict == "deny" and self.background and routines.granted(self.routine, r)
+        if granted:
+            verdict = "allow"
         what, detail = gate.describe(tool, tool_input)
         detail = activity.redact(detail)
         entry = dict(tool=tool, tier=r.tier, reason=r.reason, what=what, detail=detail)
@@ -216,13 +238,18 @@ class Chronos:
                 message=f"The person has switched this off in Chronos's Settings ({switch}). "
                         f"Don't try another way; tell them it's off.", interrupt=False)
         if verdict == "allow":
-            by = "rule" if r.tier == risk.LOW else "mode"
+            by = "routine" if granted else "rule" if r.tier == risk.LOW else "mode"
             log(f"[perm] {r.tier} risk, allowed by {by}: {what} | {detail[:300]}")
             activity.record("permission", decision="allowed", by=by, **entry)
             return PermissionResultAllow()
         if verdict == "deny":
             log(f"[perm] {r.tier} risk, refused in background work: {what}")
             activity.record("permission", decision="refused", by="background", **entry)
+            if self.routine is not None:
+                return PermissionResultDeny(
+                    message="This routine is running on its own with nobody here to approve that, so it "
+                            "wasn't done. Don't try another way: end your reply with it as a question "
+                            "(what you'd like to do and why), and it can be approved later.", interrupt=False)
             return PermissionResultDeny(
                 message="This is a background memory checkpoint with nobody here to ask, so only "
                         "memory writes and reads are allowed. Skip this step.", interrupt=False)
@@ -299,7 +326,9 @@ class Chronos:
         if self.brain_ok:
             await self.brain.reset()
 
-    async def run_turn(self, text: str) -> None:
+    async def run_turn(self, text: str, shown: str | None = None, source: str = "") -> bool:
+        """One spoken turn. `shown` is what the history records as the
+        person's side (a routine's name instead of its whole prompt)."""
         self.bus.set_state("thinking", activity="")
         self.mouth.set_ticking(True)
         stamped = f"{clock.stamp(self.now())} {text}"
@@ -330,36 +359,43 @@ class Chronos:
                 say(f"[{self.name.lower()}] {' '.join(spoken)}")
             finished = True
         finally:
-            history.record(text, " ".join(spoken), tools, interrupted=not finished)
+            history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
             self.last_activity = time.monotonic()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
             if not self.mouth.speaking and not self.pending:
                 self.bus.set_state("idle")
+        return finished
 
     # ---- memory checkpoints (silent background turns) ------------------------------
-    async def run_background(self, prompt: str, upto: float, n: int) -> bool:
+    async def _silent(self, prompt: str, label: str, tag: str) -> tuple[bool, str, str]:
         """One silent turn: nothing spoken, nothing captioned, nothing added
-        to the conversation history. The gate refuses anything but memory."""
-        self.background = True
-        self.bus.set_activity("writing a memory checkpoint")
+        to the conversation history. Returns (ok, what it said, error)."""
+        self.bus.set_activity(label)
         said, ok, err = [], False, ""
-        t0 = time.time()
-        log(f"[checkpoint] recording {n} turn{'s' if n != 1 else ''}")
         try:
             async for kind, val in self.brain.ask(f"{clock.stamp(self.now())} {prompt}"):
                 if kind == "say":
                     said.append(val)
                 elif kind == "tool":
-                    log(f"[checkpoint] tool {val}")
+                    log(f"[{tag}] tool {val}")
                 elif kind == "error":
                     err = str(val)[:300]
                 elif kind == "done":
                     ok = not err and not getattr(val, "is_error", False)
         finally:
-            self.background = False
             self.bus.set_activity("")
-        summary = " ".join(said)
+        return ok, " ".join(said), err
+
+    async def run_background(self, prompt: str, upto: float, n: int) -> bool:
+        """A memory checkpoint. The gate refuses anything but memory."""
+        self.background = True
+        t0 = time.time()
+        log(f"[checkpoint] recording {n} turn{'s' if n != 1 else ''}")
+        try:
+            ok, summary, err = await self._silent(prompt, "writing a memory checkpoint", "checkpoint")
+        finally:
+            self.background = False
         if len(summary) > 500:                       # keep the end (its own one-line report), whole words only
             summary = "\u2026" + summary[-500:].split(" ", 1)[-1]
         if ok:
@@ -389,8 +425,181 @@ class Chronos:
                 continue
             events = [e for e in await asyncio.to_thread(activity.recent, 3000)
                       if float(e.get("t") or 0) > since]
-            prompt, n = checkpoint.build_prompt(turns, events)
+            prompt, n = checkpoint.build_prompt(turns, events, follow_ups=bool(self.cfg.get("follow_ups", True)),
+                                                user=self.cfg.get("user_name") or "")
             self.turn = asyncio.create_task(self.run_background(prompt, float(turns[-1]["t"]), n))
+
+    # ---- routines and follow-ups ------------------------------------------------------
+    def _present(self) -> bool:
+        """At the computer: talked to Chronos lately, or touched the keyboard
+        or mouse (Windows' idle time; nothing else is read)."""
+        if not self.cfg.get("away_detection", True):
+            return True
+        if time.monotonic() - self.last_activity < presence.AWAY_AFTER_S:
+            return True
+        return presence.at_computer(presence.idle_seconds())
+
+    def _quiet(self) -> bool:
+        """Nothing in progress: no turn, no question waiting, not talking."""
+        return not self._turn_running() and not self.pending and not self.mouth.speaking
+
+    def upcoming(self, now) -> list[dict]:
+        """What's next, for the face's "coming up": reminders, follow-ups and
+        the next run of each timed routine."""
+        items = [{"id": r.id, "text": ("Follow-up: " if r.kind == FOLLOW_UP else "") + r.text,
+                  "when": clock.spoken_when(r.due_dt.astimezone(self.tz), now), "due": r.due,
+                  "kind": r.kind} for r in self.store.all()[:5]]
+        if self.cfg.get("routines", True):
+            for r in self.routines.all():
+                if r.enabled and r.trigger == "time" and r.at_dt:
+                    items.append({"id": f"routine-{r.id}", "text": f"Routine: {r.name}", "due": r.at,
+                                  "when": clock.spoken_when(r.at_dt.astimezone(self.tz), now), "kind": "routine"})
+        return sorted(items, key=lambda i: datetime.fromisoformat(i["due"]))[:5]
+
+    def _queued(self) -> set[int]:
+        return {j["id"] for j in self._queue} | ({self._job["id"]} if self._job else set())
+
+    async def _routine_tick(self) -> None:
+        now = self.now()
+        mono = time.monotonic()
+        if self.cfg.get("routines", True):
+            items = await asyncio.to_thread(self.routines.all)
+            queued = self._queued()
+            for r in items:
+                if not r.enabled or r.trigger != "time" or not r.at_dt or r.at_dt > now or r.id in queued:
+                    continue
+                if now - r.at_dt > routines.LATE_LIMIT:
+                    await asyncio.to_thread(self.routines.finished, r.id, now=now, ok=False, skipped=True,
+                                            result="missed by more than 12 hours, so skipped")
+                    activity.record("routine", event="skipped", id=r.id, name=r.name, due=r.at)
+                    log(f"[routine] #{r.id} {r.name!r} skipped: due {r.at}, too late to run")
+                    continue
+                self._queue.append({"id": r.id, "due": r.at, "tries": 0, "not_before": 0.0, "queued": mono})
+                log(f"[routine] #{r.id} {r.name!r} due; queued")
+            if mono >= self._folder_scan_at:
+                self._folder_scan_at = mono + 10
+                for r in items:
+                    if not r.enabled or r.trigger != "folder" or r.id in queued:
+                        continue
+                    files = await asyncio.to_thread(routines.scan, r.folder)
+                    if files is None:
+                        continue
+                    new = routines.new_files(r, files)
+                    ready = routines.settled(new, self._folder_sizes.get(r.id, {}))
+                    self._folder_sizes[r.id] = new
+                    if ready and mono - self._folder_last.get(r.id, -1e9) >= routines.FOLDER_GAP_S:
+                        self._folder_last[r.id] = mono
+                        self._queue.append({"id": r.id, "files": [[n, new[n]] for n in ready],
+                                            "present": sorted(files), "tries": 0, "not_before": 0.0,
+                                            "queued": mono})
+                        log(f"[routine] #{r.id} {r.name!r}: {len(ready)} new file(s); queued")
+        # run one when the line is quiet (and, for one that runs with you, you're here)
+        if self._queue and self.brain_ok and self._quiet() and mono - self.last_activity >= 15:
+            present = self._present()
+            for job in list(self._queue):
+                if job["not_before"] > mono:
+                    continue
+                r = await asyncio.to_thread(self.routines.get, job["id"])
+                if r is None or not r.enabled or not self.cfg.get("routines", True):
+                    self._queue.remove(job)
+                    continue
+                if r.attended and not present:
+                    continue
+                if not self._quiet():
+                    break
+                self._queue.remove(job)
+                self._job = job
+                self.turn = asyncio.create_task(self.run_routine(r, job))
+                break
+        # hand over what a routine found, once you're here
+        if self._quiet() and self._present():
+            waiting = await asyncio.to_thread(self.routines.notices)
+            if waiting and self._quiet():
+                n = await asyncio.to_thread(self.routines.take, waiting[0]["id"])
+                if n:
+                    self.deliver(n)
+
+    async def run_routine(self, r: routines.Routine, job: dict) -> None:
+        now = self.now()
+        due_at = datetime.fromisoformat(job["due"]) if job.get("due") else None
+        files = [tuple(f) for f in job.get("files") or []] or None
+        prompt = routines.build_prompt(r, user=self.cfg.get("user_name") or "", now=now, due_at=due_at,
+                                       files=files, tz=self.tz)
+        t0 = time.time()
+        held = False
+        try:
+            if r.attended:
+                log(f"[routine] #{r.id} {r.name!r} running with you")
+                ok, text, err = await self.run_turn(prompt, shown=f"(routine) {r.name}", source="routine"), "", ""
+            else:
+                log(f"[routine] #{r.id} {r.name!r} running on its own")
+                before = max((c["seq"] for c in self.bus.cards), default=0)
+                self.background, self.routine = True, r
+                try:
+                    ok, text, err = await self._silent(prompt, f"running the routine {r.name}", "routine")
+                finally:
+                    self.background, self.routine = False, None
+                made = [c for c in list(self.bus.cards) if c["seq"] > before]
+                for c in made:                          # shown again when it's handed over
+                    self.bus.dismiss_card(c["seq"])
+                card = {"title": made[-1]["title"], "text": made[-1]["text"]} if made else None
+                if ok and routines.has_news(text):
+                    await asyncio.to_thread(self.routines.hold, r, text, card)
+                    held = True
+        except asyncio.CancelledError:
+            if r.attended:
+                # you stopped it or talked over it: that's an answer, not a reason to start again
+                self.routines.finished(r.id, now=self.now(), ok=False, result="stopped by you",
+                                       handled=[f[0] for f in files or []], present=job.get("present"))
+                activity.record("routine", event="stopped", id=r.id, name=r.name)
+                log(f"[routine] #{r.id} {r.name!r} stopped")
+            elif job["tries"] < 3:
+                # you started talking while it worked on its own: run it again later
+                job["tries"] += 1
+                self._queue.insert(0, job)
+                log(f"[routine] #{r.id} {r.name!r} interrupted; will run again when it's quiet")
+            else:
+                self.routines.finished(r.id, now=self.now(), ok=False, result="interrupted three times",
+                                       handled=[f[0] for f in files or []], present=job.get("present"))
+                log(f"[routine] #{r.id} {r.name!r} interrupted three times; moved on")
+            raise
+        finally:
+            self._job = None
+        if not ok and job["tries"] < 1:
+            job["tries"] += 1
+            job["not_before"] = time.monotonic() + 15 * 60
+            self._queue.append(job)
+            log(f"[routine] #{r.id} {r.name!r} failed, retrying in 15 min: {err or text}")
+            activity.record("routine", event="failed", id=r.id, name=r.name, result=(err or text)[:300], retry=True)
+            return
+        names = [f[0] for f in files or []]
+        await asyncio.to_thread(self.routines.finished, r.id, now=self.now(), ok=ok, result=err or text,
+                                handled=names, present=job.get("present"))
+        activity.record("routine", event="ran", id=r.id, name=r.name, ok=ok, attended=r.attended,
+                        held=held, files=", ".join(names[:20]), seconds=round(time.time() - t0),
+                        result=(err or text)[:500])
+        log(f"[routine] #{r.id} {r.name!r} {'done' if ok else 'failed'} in {time.time() - t0:.0f}s"
+            f"{', result held for you' if held else ''}")
+
+    def deliver(self, n: dict) -> None:
+        """Speak what a routine found, now that you're here."""
+        card = n.get("card")
+        if card:
+            self.bus.card(card.get("title", ""), card.get("text", ""))
+        self.speak(n.get("text", ""))
+        history.record(f"(routine) {n.get('name', '')}", n.get("text", ""), [], source="routine")
+        waited = round(time.time() - float(n.get("t") or time.time()))
+        activity.record("routine", event="delivered", id=n.get("routine"), name=n.get("name"), waited_s=waited)
+        log(f"[routine] delivered {n.get('name')!r} after {waited}s")
+        self.last_activity = time.monotonic()
+
+    async def routine_loop(self) -> None:
+        while not self.stopping.is_set():
+            await asyncio.sleep(3)
+            try:
+                await self._routine_tick()
+            except Exception as e:                 # a bad routine must never stop the others
+                log(f"[routine] tick failed: {e!r}")
 
     def report_error(self, msg: str) -> None:
         log(f"[brain] error: {msg[:300]}")
@@ -506,22 +715,25 @@ class Chronos:
         first = True
         while not self.stopping.is_set():
             now = self.now()
-            fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now)
-            if first and fired:
-                self.speak("While you were away:" if len(fired) > 1 else "While you were away,")
+            hold = not self._present()               # follow-ups wait until you're back
+            fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now, hold)
+            plain = [f for f in fired if f[0].kind != FOLLOW_UP]
+            if first and plain:
+                self.speak("While you were away:" if len(plain) > 1 else "While you were away,")
             for rem, due in fired:
                 late = (now - due).total_seconds() > 600
-                line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
-                        if late else f"Reminder: {rem.text}.")
+                if rem.kind == FOLLOW_UP:
+                    line = f"Following up: {rem.text}"
+                    line += "" if line.endswith(("?", ".", "!")) else "."
+                else:
+                    line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
+                            if late else f"Reminder: {rem.text}.")
                 self.bus.set_alert(rem.text)
                 self.speak(line)
-                log(f"[reminder] fired #{rem.id} {rem.text!r}")
+                log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r}")
             first = False
             try:
-                upcoming = [{"id": r.id, "text": r.text,
-                             "when": clock.spoken_when(r.due_dt.astimezone(self.tz), now),
-                             "due": r.due} for r in self.store.all()[:5]]
-                self.bus.set_reminders(upcoming)
+                self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))
             except Exception:
                 pass
             await asyncio.sleep(2)
@@ -654,7 +866,8 @@ class Chronos:
         if not self.mouth.speaking:
             self.bus.set_state("idle")
 
-        tasks = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop())]
+        tasks = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop()),
+                 asyncio.create_task(self.routine_loop())]
         if self.ears is not None:
             from chronos.keys import TalkKey
             try:

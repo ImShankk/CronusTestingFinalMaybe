@@ -47,6 +47,16 @@ DEFAULTS: dict = {
     # you), for tasks a plain web fetch can't do. Off until you switch it on;
     # reading a page asks like a medium-risk change, acting on one is high.
     "chrome_browser": False,
+    # Routines (things Chronos does on a schedule or when a file lands; each
+    # was approved when it was set up). False pauses every one of them.
+    "routines": True,
+    # Chronos may set itself a follow-up when you commit to something with a
+    # time ("I'll call them tomorrow"), and check in then.
+    "follow_ups": True,
+    # Hold routine results and follow-ups until you're at the computer, using
+    # Windows' idle time (seconds since the last key or mouse input; nothing
+    # else is read or kept). False: speak them as soon as they're ready.
+    "away_detection": True,
     # "ptt": mic is closed unless the talk key is held (recommended).
     # "wake": always listening, but only acts when it hears its name
     #         ("Hey Chronos, ..."), then stays attentive for follow-ups.
@@ -126,6 +136,11 @@ VOICE_DISCIPLINE = (
     "commands. Look at the screen with look_at_screen only when asked to or "
     "when the task can't be done without seeing it, and say what you did in "
     "a few words. "
+    "ROUTINES: for anything to be done on a schedule or when a file lands "
+    "(a morning briefing, a weekly review, handling new downloads), use "
+    "create_routine; the person approves it when asked. Use run_routine to "
+    "run one now. A follow-up (set_reminder with follow_up) is for checking "
+    "in on something the person said they'd do. "
     "Each user turn starts with a "
     "bracketed local timestamp; use it for anything time-related and never "
     "read it back. Skip the startup sequence greeting in voice sessions: the "

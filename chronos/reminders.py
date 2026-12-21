@@ -7,6 +7,10 @@ read-modify-replace under a lock file, so the two never clobber each other.
 
 Recurrence (carried over from Cronus): daily, hourly, weekdays,
 weekly:mon,fri, every:30m, every:2h.
+
+A follow-up is a reminder Chronos sets itself, to check in on something you
+said you'd do; it waits until you're at the computer. Routines (routines.py)
+share the same file locking.
 """
 from __future__ import annotations
 
@@ -80,6 +84,9 @@ def next_after(recurrence: str, prev_due: datetime, after: datetime) -> datetime
     raise RecurrenceError("no next occurrence")
 
 
+FOLLOW_UP = "follow_up"
+
+
 @dataclass
 class Reminder:
     id: int
@@ -87,16 +94,31 @@ class Reminder:
     due: str                  # ISO 8601 with offset
     repeat: str | None = None
     created: str = ""
+    # "reminder": you asked for it; spoken on time, whatever you're doing.
+    # "follow_up": Chronos set it to check in on something you said you'd
+    # do; held until you're at the computer.
+    kind: str = "reminder"
 
     @property
     def due_dt(self) -> datetime:
         return datetime.fromisoformat(self.due)
 
+    @staticmethod
+    def load(d: dict) -> "Reminder":
+        known = {k: v for k, v in d.items() if k in Reminder.__dataclass_fields__}
+        return Reminder(**known)
 
-class ReminderStore:
+
+class LockedJson:
+    """A small JSON file shared by two processes (the voice engine and the
+    MCP tool server): every change is read-modify-replace under a lock file."""
+
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lockfile = self.path.with_suffix(".lock")
+
+    def _empty(self) -> dict:
+        return {"next_id": 1, "items": []}
 
     @contextmanager
     def _locked(self):
@@ -117,7 +139,7 @@ class ReminderStore:
                 except OSError:
                     pass
                 if time.time() > deadline:
-                    raise TimeoutError("reminder store is busy")
+                    raise TimeoutError(f"{self.path.stem} store is busy")
                 time.sleep(0.02)
         try:
             yield
@@ -134,7 +156,15 @@ class ReminderStore:
                 return data
         except (FileNotFoundError, ValueError):
             pass
-        return {"next_id": 1, "items": []}
+        except OSError:                 # mid-replace on Windows: try once more
+            time.sleep(0.05)
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("items"), list):
+                    return data
+            except (OSError, ValueError):
+                pass
+        return self._empty()
 
     def _write(self, data: dict) -> None:
         tmp = self.path.with_suffix(".tmp")
@@ -150,12 +180,14 @@ class ReminderStore:
                     raise
                 time.sleep(0.02)
 
+
+class ReminderStore(LockedJson):
     def all(self) -> list[Reminder]:
-        items = [Reminder(**r) for r in self._read()["items"]]
+        items = [Reminder.load(r) for r in self._read()["items"]]
         return sorted(items, key=lambda r: r.due_dt)
 
     def add(self, text: str, due: datetime, repeat: str | None = None,
-            now: datetime | None = None) -> tuple[Reminder, bool]:
+            now: datetime | None = None, kind: str = "reminder") -> tuple[Reminder, bool]:
         """Returns (reminder, created). Asking twice for the same thing updates
         nothing and creates nothing: a model that wrongly thinks a call failed
         can't double-book you."""
@@ -174,10 +206,11 @@ class ReminderStore:
                 same_text = r["text"].lower() == text.lower()
                 same_time = abs((datetime.fromisoformat(r["due"]) - due).total_seconds()) < 60
                 if same_text and same_time and r.get("repeat") == repeat:
-                    return Reminder(**r), False
+                    return Reminder.load(r), False
             rem = Reminder(id=data["next_id"], text=text,
                            due=due.isoformat(timespec="seconds"), repeat=repeat,
-                           created=now.isoformat(timespec="seconds"))
+                           created=now.isoformat(timespec="seconds"),
+                           kind=FOLLOW_UP if kind == FOLLOW_UP else "reminder")
             data["next_id"] += 1
             data["items"].append(asdict(rem))
             self._write(data)
@@ -189,7 +222,7 @@ class ReminderStore:
             keep, gone = [], None
             for r in data["items"]:
                 if r["id"] == rid and gone is None:
-                    gone = Reminder(**r)
+                    gone = Reminder.load(r)
                 else:
                     keep.append(r)
             if gone:
@@ -197,23 +230,27 @@ class ReminderStore:
                 self._write(data)
             return gone
 
-    def pop_due(self, now: datetime) -> list[tuple[Reminder, datetime]]:
+    def pop_due(self, now: datetime, hold_follow_ups: bool = False) -> list[tuple[Reminder, datetime]]:
         """Take everything due by `now`. One-shots are removed; repeating ones
         roll forward to their next future time (missed repeats fire once, not
-        once per missed occurrence). Returns (reminder, when_it_was_due)."""
+        once per missed occurrence). Returns (reminder, when_it_was_due).
+        hold_follow_ups leaves due follow-ups in place (you're away)."""
+        def ready(r: dict) -> bool:
+            return (datetime.fromisoformat(r["due"]) <= now
+                    and not (hold_follow_ups and r.get("kind") == FOLLOW_UP))
         try:
             data = self._read()
-            if not any(datetime.fromisoformat(r["due"]) <= now for r in data["items"]):
+            if not any(ready(r) for r in data["items"]):
                 return []
             with self._locked():
                 data = self._read()
                 fired, keep = [], []
                 for r in data["items"]:
                     due = datetime.fromisoformat(r["due"])
-                    if due > now:
+                    if not ready(r):
                         keep.append(r)
                         continue
-                    fired.append((Reminder(**r), due))
+                    fired.append((Reminder.load(r), due))
                     if r.get("repeat"):
                         r = dict(r, due=next_after(r["repeat"], due, now).isoformat(timespec="seconds"))
                         keep.append(r)

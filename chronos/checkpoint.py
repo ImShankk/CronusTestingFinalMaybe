@@ -41,8 +41,8 @@ Priorities), update that note too. Use memory_search first so you update instead
 and skip anything already recorded.
 - Record only what was actually said or done. Mark anything you inferred as "(unconfirmed)". \
 Never invent details, and leave out small talk.
-- If nothing here is worth keeping, change nothing.
-- Only reading and writing the vault is allowed in this turn. Don't try anything else.
+{follow_ups}- If nothing here is worth keeping, change nothing.
+- Only reading and writing the vault{and_reminders} is allowed in this turn. Don't try anything else.
 End with one short line: what you recorded, or "nothing to record".
 
 TRANSCRIPT{omitted}
@@ -103,7 +103,16 @@ def event_line(e: dict) -> str | None:
     return f"(permission, {e.get('tier')} risk: {e.get('what')}: {outcome})"
 
 
-def build_prompt(turns: list[dict], events: list[dict] | None = None) -> tuple[str, int]:
+FOLLOW_UPS = """- Follow-ups: if {user} committed to doing something by a particular time ("I'll call the landlord \
+tomorrow"), or asked to be checked on, and nothing is scheduled for it yet (list_reminders), set one \
+check-in with set_reminder, follow_up true, worded as the question itself ("Did you call the \
+landlord?"), at a sensible time just after it was due. At most two per checkpoint; none for small talk, \
+for things already done, or for anything {user} didn't actually commit to.
+"""
+
+
+def build_prompt(turns: list[dict], events: list[dict] | None = None, *, follow_ups: bool = False,
+                 user: str = "") -> tuple[str, int]:
     """(prompt, how many turns it covers). Each turn carries the permission
     outcomes that happened during it (a turn is recorded when it ends, so an
     event belongs to the first turn that ends after it). Newest turns win the
@@ -136,4 +145,6 @@ def build_prompt(turns: list[dict], events: list[dict] | None = None) -> tuple[s
     omitted = len(turns) - (len(blocks) - (1 if trailing else 0))
     note = (f" ({omitted} earlier turn{'s' if omitted != 1 else ''} left out for length; "
             f"they stay searchable with memory_search)") if omitted else ""
-    return PROMPT.format(omitted=note, transcript="\n\n".join(blocks)), len(turns)
+    fu = FOLLOW_UPS.format(user=user or "the person") if follow_ups else ""
+    return PROMPT.format(omitted=note, transcript="\n\n".join(blocks), follow_ups=fu,
+                         and_reminders=", and setting follow-ups," if follow_ups else ""), len(turns)

@@ -10,12 +10,13 @@
   high    Destructive, external, or security-relevant: deleting, installing,
           downloading, sending, publishing, touching system settings,
           credentials, or Chronos's own permission rules; typing, pressing
-          keys or clicking in another app; running a program file. Always
-          asked, in every mode. Nothing can switch that off from inside
-          Chronos.
+          keys or clicking in another app; running a program file; setting
+          up a routine (it acts later without asking). Always asked, in every
+          mode. Nothing can switch that off from inside Chronos.
 
-Anything that acts on the desktop is refused in background work, whatever
-its tier.
+Background work (memory checkpoints, unattended routines) has nobody to ask:
+only low is allowed, plus reading connected accounts for a routine that was
+approved with that, and nothing that acts on the desktop.
 
 When unsure, a call goes UP a tier, never down: a false alarm costs one
 spoken "yes"; a miss can cost files. Shell commands are judged on the whole
@@ -172,6 +173,9 @@ def classify_command(cmd: str) -> Risk:
 
 # ---- connected accounts (MCP servers other than Chronos's own) -----------------
 
+# The one medium-risk kind a routine can be allowed to do on its own (routines.py).
+ACCOUNT_READ = "reads one of your connected accounts"
+
 _MCP_CHANGE = re.compile(
     r"(^|_)(send|reply|forward|post|publish|share|create|update|delete|trash|remove|move|copy|upload|modify|"
     r"label|unlabel|respond|invite|write|append|insert|clear|cancel|archive|mark|unmark|set|add|edit|rename|"
@@ -185,7 +189,10 @@ _MCP_READ = re.compile(
 # ---- Chronos's own tools, including its hands on the computer ---------------------
 
 _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_reminder", "show_on_screen",
-                "memory_search", "list_windows"}
+                "memory_search", "list_windows",
+                # routines: looking at them, pausing, deleting, or running one now
+                # (its steps are then judged one by one like any other turn's)
+                "list_routines", "pause_routine", "cancel_routine", "run_routine"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
                            r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
 
@@ -218,6 +225,8 @@ def classify_open(ti: dict) -> Risk:
 def classify_chronos(name: str, ti: dict) -> Risk:
     if name in _CHRONOS_LOW:
         return Risk(LOW, "uses one of Chronos's own tools")
+    if name == "create_routine":
+        return Risk(HIGH, "sets up something that runs on its own later")
     if name == "window":
         if str(ti.get("action") or "focus").lower() == "close":
             return Risk(MEDIUM, "closes a window (the app can still ask to save)", True)
@@ -286,7 +295,7 @@ def classify_mcp(tool: str, ti: dict | None = None) -> Risk:
     if _MCP_CHANGE.search(name):
         return Risk(HIGH, "acts on one of your connected accounts")
     if _MCP_READ.search(name):
-        return Risk(MEDIUM, "reads one of your connected accounts")
+        return Risk(MEDIUM, ACCOUNT_READ)
     return Risk(HIGH, "uses an account tool I don't recognise")
 
 
@@ -307,16 +316,17 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str) -> Risk:
     if tool in ("BashOutput", "TaskOutput", "ListMcpResourcesTool"):
         return Risk(LOW, "only looks")
     if tool == "ReadMcpResourceTool":
-        return Risk(MEDIUM, "reads one of your connected accounts")
+        return Risk(MEDIUM, ACCOUNT_READ)
     if tool in ("KillShell", "KillBash", "TaskStop"):
         return Risk(MEDIUM, "stops a command it started")
     return Risk(HIGH, f"uses the {tool} tool, which I don't have a rule for")
 
 
 def decide(risk: Risk, *, auto: bool, background: bool = False) -> str:
-    """'allow', 'ask' or 'deny'. Background work (memory checkpoints) has
-    nobody to ask, so anything past low is refused, not queued, and so is
-    anything that acts on the desktop."""
+    """'allow', 'ask' or 'deny'. Background work (memory checkpoints,
+    unattended routines) has nobody to ask, so anything past low is refused,
+    not queued, and so is anything that acts on the desktop. (A routine's one
+    possible grant is checked by the caller: routines.granted.)"""
     if background and (risk.tier != LOW or risk.foreground_only):
         return "deny"
     if risk.tier == LOW:

@@ -76,8 +76,12 @@ Decisions:
 - [x] 6. Computer: Windows app/window/file tools, on-request screen
       understanding, browser workflows. (No UI Automation element tree:
       clicks go by coordinates in a screen picture.)
-- [ ] 7. Automation and proactive help: workflows (time and file triggers),
-      morning briefing, follow-ups.
+- [x] 7. Automation and proactive help: workflows (time and file triggers),
+      morning briefing, follow-ups, and a muse (one idea at a time).
+- [ ] 8. Chronos on the iPhone: a home-screen web app served by the engine,
+      reached from anywhere over Tailscale (free; private network, nothing
+      open to the internet), with voice in and out, asks and reminders. The
+      PC stays on running Chronos.
 
 ## Status log
 
@@ -166,5 +170,45 @@ Decisions:
     a Chrome task (open example.com, read it, close the tab).
   - Not verified: media and volume keys live (they'd have changed Shank's
     music), elevated windows, multiple monitors, a scaled (125%+) display.
-- Next: Phase 7 (automations and proactive help), unless the voice pick
-  comes first.
+- 2026-12-20: Phase 7 (automation and proactive help).
+  - `chronos/routines.py`: routines with a time trigger (once or repeating,
+    reminder repeats) or a folder trigger (new files, pattern, settled
+    size). Templates: morning briefing (weather, calendar, email,
+    reminders, what's open, one spark) and muse. Store shared by the engine
+    and the MCP tool server (same locking as reminders, now `LockedJson`).
+  - Tools: `create_routine` (high: always asked; the spoken question names
+    the schedule, how it runs and any standing permission), `list_routines`,
+    `pause_routine`, `cancel_routine`, `run_routine` (low).
+  - Running: unattended by default, a silent turn where only low-risk tools
+    work, plus reading connected accounts when the routine was approved with
+    `read_accounts` (the only grant there is; `routines.granted`). Anything
+    else is refused with a message to ask the person instead. "With you"
+    routines run as spoken turns once the person is at the computer.
+    Missed by more than 12 hours: skipped. Interrupted by speech: rerun.
+    Failed: one retry after 15 minutes.
+  - `chronos/presence.py`: Windows idle time (GetLastInputInfo) decides
+    "at the computer"; results and follow-ups wait until then. Switchable
+    (`away_detection`).
+  - Follow-ups: reminders of kind `follow_up`, set by memory checkpoints
+    (at most two, only for commitments with a time; `follow_ups` setting),
+    spoken "Following up: ...", held while away.
+  - App: Routines page (run now, pause, resume, delete; results waiting),
+    "coming up" shows the next routine runs, Activity filter "Routines",
+    three new Settings switches.
+  - Tests: 239 pass (33 new). Live with the real model: a briefing routine
+    set up by request (high ask naming the account permission), run on its
+    own two minutes later: weather search, calendar and Gmail reads allowed
+    by the routine's grant (logged "by routine"), card on screen, held and
+    spoken 3 s later; a folder routine fired on a new .txt (a .log was
+    ignored) and ended with a question, and "yes" in the next turn set the
+    reminder; a muse routine searched memory, wrote its idea to the daily
+    note and was spoken; a follow-up fired as "Following up: did you
+    actually stretch?".
+  - Found live and fixed: the muse put its line mid-note (now: always the
+    end); the briefing's weather search came back empty (now: open a
+    forecast page if search results don't have it); a log field stored as
+    text would have broken the Activity view's routine rows.
+  - Not verified: the held-until-you're-back path on the real machine (you
+    were at the computer during every live run; covered by tests); a
+    routine running "with you" live; a real morning at 7 AM.
+- Next: Phase 8, Chronos on the iPhone, unless the voice pick comes first.

@@ -1,10 +1,11 @@
 """Chronos's own tools, served over MCP.
 
 Claude Code already brings the hands (files, shell, web). These are the
-things only Chronos can do: keep time, hold reminders, put something on the
-face for you to read instead of hear, search its own memory, and work the
-Windows desktop (windows, apps, media keys, typing, clicking, and a look at
-the screen when asked; see computer.py).
+things only Chronos can do: keep time, hold reminders and follow-ups, run
+routines (on a schedule or when a file lands; see routines.py), put
+something on the face for you to read instead of hear, search its own
+memory, and work the Windows desktop (windows, apps, media keys, typing,
+clicking, and a look at the screen when asked; see computer.py).
 
 One implementation, two doors: `python -m chronos mcp` serves them over stdio
 (registered in .mcp.json, so typed `claude` sessions get them too), and the
@@ -19,13 +20,14 @@ from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock
+from chronos import clock, routines
 from chronos.config import STATE_DIR, load
-from chronos.reminders import RecurrenceError, ReminderStore
+from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore
 
 CFG = load()
 TZ = clock.zone(CFG.get("timezone"))
 STORE = ReminderStore(STATE_DIR / "reminders.json")
+ROUTINES = routines.RoutineStore(STATE_DIR / "routines.json")
 FACE_FILE = STATE_DIR / "face.json"
 
 
@@ -48,31 +50,44 @@ async def current_time(args):
 @tool("set_reminder",
       "Schedule a spoken reminder. Chronos says it out loud when it comes due "
       "(or at the next launch if the voice line is off). Asking twice for the "
-      "same reminder is safe; it won't double-book.",
-      {"text": Annotated[str, "What to remind them about, phrased as you'll say it, e.g. 'stretch and drink water'"],
-       "when": Annotated[str, "Local ISO 8601 time like 2026-10-23T17:30, or relative like 'in 20 minutes' / '+1h30m'"],
-       "repeat": Annotated[str, "Optional: daily, hourly, weekdays, weekly:monday,friday, every:30m. Empty for once."]})
+      "same reminder is safe; it won't double-book. follow_up=true makes it a "
+      "check-in on something the person said they'd do ('Did you call the "
+      "landlord?'): it's held until they're at the computer.",
+      {"type": "object",
+       "properties": {
+           "text": {"type": "string", "description": "What to say, phrased as you'll say it, e.g. 'stretch and "
+                                                     "drink water', or for a follow-up 'did you send the form?'"},
+           "when": {"type": "string", "description": "Local ISO 8601 time like 2026-10-23T17:30, or relative "
+                                                     "like 'in 20 minutes' / '+1h30m'"},
+           "repeat": {"type": "string", "description": "Optional: daily, hourly, weekdays, weekly:monday,friday, "
+                                                       "every:30m. Leave out for once."},
+           "follow_up": {"type": "boolean", "description": "A check-in Chronos is setting itself, not a "
+                                                           "reminder the person asked for"}},
+       "required": ["text", "when"]})
 async def set_reminder(args):
     now = clock.now(TZ)
+    kind = FOLLOW_UP if args.get("follow_up") else "reminder"
     try:
         due = clock.parse_when(args.get("when", ""), now)
-        rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now)
+        rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now, kind=kind)
     except (ValueError, RecurrenceError, TimeoutError) as e:
         return _text(f"Couldn't set it: {e}", error=True)
     when = clock.spoken_when(rem.due_dt.astimezone(TZ), now)
     rep = f", repeating {rem.repeat}" if rem.repeat else ""
     verb = "Set" if created else "Already had it"
-    return _text(f"{verb}: reminder #{rem.id} '{rem.text}' {when}{rep}.")
+    what = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
+    return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.")
 
 
-@tool("list_reminders", "Every scheduled reminder, soonest first.",
+@tool("list_reminders", "Every scheduled reminder and follow-up, soonest first.",
       {}, annotations=ToolAnnotations(readOnlyHint=True))
 async def list_reminders(args):
     now = clock.now(TZ)
     items = STORE.all()
     if not items:
         return _text("No reminders scheduled.")
-    lines = [f"#{r.id} '{r.text}' {clock.spoken_when(r.due_dt.astimezone(TZ), now)}"
+    lines = [f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' "
+             f"{clock.spoken_when(r.due_dt.astimezone(TZ), now)}"
              + (f" (repeats {r.repeat})" if r.repeat else "") for r in items]
     return _text("\n".join(lines))
 
@@ -87,6 +102,122 @@ async def cancel_reminder(args):
     if not gone:
         return _text("No reminder with that number.", error=True)
     return _text(f"Cancelled #{gone.id} '{gone.text}'.")
+
+
+# ---- routines ---------------------------------------------------------------------------
+# Setting one up goes through the permission gate as high risk (it acts later
+# without asking); looking, pausing, deleting and running one now don't.
+
+def _routine_line(r: routines.Routine, now) -> str:
+    mode = "with you there" if r.attended else "on its own"
+    bits = [f"#{r.id} '{r.name}': {routines.describe_trigger(r, TZ, now)}, {mode}"]
+    if r.read_accounts:
+        bits.append("may read connected accounts")
+    if not r.enabled:
+        bits.append("PAUSED")
+    if r.last_run:
+        lr = r.last_run
+        bits.append(f"last ran {lr.get('at', '?')[:16].replace('T', ' ')}"
+                    + (" (skipped)" if lr.get("skipped") else "" if lr.get("ok") else " (failed)"))
+    return "; ".join(bits)
+
+
+@tool("create_routine",
+      "Set up a routine: something Chronos does on its own, at a time (once or repeating) or whenever a new "
+      "file lands in a folder. The person is asked to approve it. By default it runs on its own when due: "
+      "it can read, search the web, use memory, set reminders and show things on screen, and anything else "
+      "it turns into a question for the person later. attended=true instead runs it as a normal spoken turn "
+      "when they're at the computer (for opening apps, typing and the like, still asked as usual). "
+      "read_accounts=true lets it read their connected accounts (calendar, email) without asking; only "
+      "when the routine needs that, like a morning briefing. Templates: morning_briefing (weather, "
+      "calendar, email, reminders, what's open, one idea) and muse (one idea, question or connection about "
+      "what they're working on). Changing a routine means cancelling it and setting it up again.",
+      {"type": "object",
+       "properties": {
+           "name": {"type": "string", "description": "Short name, e.g. 'Morning briefing', 'File invoices'"},
+           "instruction": {"type": "string", "description": "What to do each time, written as an instruction "
+                                                            "to yourself. With a template: anything extra."},
+           "template": {"type": "string", "enum": ["", "morning_briefing", "muse"]},
+           "when": {"type": "string", "description": "Time trigger: the first run, local ISO 8601 like "
+                                                     "2026-12-21T07:00 or relative like 'in 2 hours'"},
+           "repeat": {"type": "string", "description": "daily, hourly, weekdays, weekly:monday,friday, "
+                                                       "every:30m; leave out for once"},
+           "folder": {"type": "string", "description": "Folder trigger instead of a time: the full folder "
+                                                       "path to watch (new files only, not subfolders)"},
+           "pattern": {"type": "string", "description": "Optional, folder trigger: which files, e.g. '*.pdf' "
+                                                        "or '*.jpg;*.png'"},
+           "attended": {"type": "boolean"},
+           "read_accounts": {"type": "boolean"}},
+       "required": ["name"]})
+async def create_routine(args):
+    now = clock.now(TZ)
+    folder = str(args.get("folder") or "").strip()
+    try:
+        when = None if folder else clock.parse_when(str(args.get("when") or ""), now)
+        r, created = ROUTINES.add(
+            name=str(args.get("name") or ""), instruction=str(args.get("instruction") or ""),
+            template=str(args.get("template") or ""), when=when, repeat=args.get("repeat") or None,
+            folder=folder, pattern=str(args.get("pattern") or ""), attended=bool(args.get("attended")),
+            read_accounts=bool(args.get("read_accounts")), now=now,
+            forbidden=[CFG["vault_dir"], str(STATE_DIR)])
+    except (ValueError, RecurrenceError, TimeoutError) as e:
+        return _text(f"Couldn't set it up: {e}", error=True)
+    verb = "Set up" if created else "Already had it"
+    return _text(f"{verb}: routine {_routine_line(r, now)}.")
+
+
+@tool("list_routines", "Every routine: what triggers it, how it runs, whether it's paused, and its last run.",
+      {}, annotations=ToolAnnotations(readOnlyHint=True))
+async def list_routines(args):
+    now = clock.now(TZ)
+    items = ROUTINES.all()
+    if not items:
+        return _text("No routines set up.")
+    off = "" if load().get("routines", True) else "\n(All routines are switched off in Settings.)"
+    return _text("\n".join(_routine_line(r, now) for r in items) + off)
+
+
+@tool("pause_routine", "Pause a routine, or resume a paused one, by its number.",
+      {"type": "object", "properties": {"id": {"type": "integer"},
+                                        "resume": {"type": "boolean", "description": "true to resume"}},
+       "required": ["id"]})
+async def pause_routine(args):
+    try:
+        r = ROUTINES.set_enabled(int(args.get("id")), bool(args.get("resume")), clock.now(TZ))
+    except (TypeError, ValueError, TimeoutError) as e:
+        return _text(f"Couldn't change it: {e}", error=True)
+    if r is None:
+        return _text("No routine with that number (or a one-off whose time passed while it was paused, "
+                     "now removed).", error=True)
+    return _text(f"{'Resumed' if r.enabled else 'Paused'} #{r.id} '{r.name}'.")
+
+
+@tool("cancel_routine", "Delete a routine by its number.",
+      {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]})
+async def cancel_routine(args):
+    try:
+        gone = ROUTINES.remove(int(args.get("id")))
+    except (TypeError, ValueError, TimeoutError) as e:
+        return _text(f"Couldn't cancel: {e}", error=True)
+    if not gone:
+        return _text("No routine with that number.", error=True)
+    return _text(f"Cancelled routine #{gone.id} '{gone.name}'.")
+
+
+@tool("run_routine",
+      "Run a routine now, in this turn, because the person asked. Returns its instruction; then carry it "
+      "out yourself. Every step is asked as usual (nothing is pre-approved because it's a routine).",
+      {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def run_routine(args):
+    try:
+        r = ROUTINES.get(int(args.get("id")))
+    except (TypeError, ValueError) as e:
+        return _text(f"Couldn't find it: {e}", error=True)
+    if r is None:
+        return _text("No routine with that number.", error=True)
+    return _text(f"Routine #{r.id} '{r.name}'. Carry this out now, in this turn:\n\n"
+                 + routines.instruction_text(r, CFG.get("user_name") or ""))
 
 
 def post_to_face(path: str, payload: dict, timeout: float = 3.0) -> bool:
@@ -315,11 +446,13 @@ async def click(args):
 
 
 ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
+             create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
-# never reach the gate. Everything else in ALL_TOOLS is judged by risk.py.
+# never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
+# (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
-              list_windows]
+              list_routines, pause_routine, cancel_routine, run_routine, list_windows]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 

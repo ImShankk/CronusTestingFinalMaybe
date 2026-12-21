@@ -3,6 +3,8 @@ reads included). Everything stays on this machine.
 
   GET  /api/history      recent conversation turns
   GET  /api/reminders    upcoming reminders       POST /api/reminders/cancel {id}
+  GET  /api/routines     routines + held results  POST /api/routines/pause {id, paused}
+                                                  POST /api/routines/delete {id}
   GET  /api/memory/tree  vault notes              GET  /api/memory/file?path=
                                                   POST /api/memory/file {path, text}
   GET  /api/settings     editable settings        POST /api/settings {key, value}
@@ -21,7 +23,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import activity, clock, history, memory
+from chronos import activity, clock, history, memory, routines
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -48,11 +50,14 @@ SETTINGS = {
     "computer_control": ("bool", None, "Let Chronos work windows, apps, the keyboard and mouse", "live"),
     "screen_access": ("bool", None, "Let Chronos look at the screen when asked", "live"),
     "chrome_browser": ("bool", None, "Let Chronos use your Chrome (Claude in Chrome extension)", "restart"),
+    "routines": ("bool", None, "Run routines (off pauses all of them)", "live"),
+    "follow_ups": ("bool", None, "Let Chronos set follow-ups on things you said you'd do", "live"),
+    "away_detection": ("bool", None, "Hold routine results and follow-ups until you're at the computer", "live"),
 }
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
-             "media and volume keys."},
+             "media and volume keys, pausing or deleting a routine."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
              "reading your connected accounts, opening apps, pages and files, closing a window, "
@@ -60,7 +65,8 @@ TIERS = [
     {"tier": "high", "asks": "always, in every mode",
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
              "credentials, Chronos's own code and permission rules, running a program file, typing, "
-             "pressing keys or clicking in another app, and clicking, typing or running code on a website."},
+             "pressing keys or clicking in another app, clicking, typing or running code on a website, and "
+             "setting up a routine (it acts later on its own)."},
 ]
 KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 TRY_LINE = "Morning. You've got a couple of things coming up today. Want me to run through them?"
@@ -132,6 +138,10 @@ class DesktopApi:
             return {"turns": history.recent(min(int(q.get("limit", 200)), 1000))}
         if path == "/api/reminders":
             return {"reminders": [self._reminder(r) for r in self.app.store.all()]}
+        if path == "/api/routines":
+            return {"routines": [self._routine(r) for r in self.app.routines.all()],
+                    "held": [{k: n.get(k) for k in ("id", "t", "name", "text")} for n in self.app.routines.notices()],
+                    "on": bool(self.app.cfg.get("routines", True))}
         if path == "/api/memory/tree":
             return {"notes": self._tree()}
         if path == "/api/memory/file":
@@ -178,6 +188,20 @@ class DesktopApi:
             if r is None:
                 raise ApiError(404, "no such reminder")
             return {"cancelled": r.id}       # the reminder loop republishes within 2 s
+        if path == "/api/routines/pause":
+            # pausing is always safe; resuming restores one you approved when it was set up
+            paused = bool(data.get("paused", True))
+            r = app.routines.set_enabled(int(data.get("id", 0)), not paused, app.now())
+            if r is None:
+                raise ApiError(404, "no such routine (a one-off whose time passed while paused is removed)")
+            activity.record("routine", event="paused" if paused else "resumed", id=r.id, name=r.name, by="app")
+            return {"id": r.id, "enabled": r.enabled}
+        if path == "/api/routines/delete":
+            r = app.routines.remove(int(data.get("id", 0)))
+            if r is None:
+                raise ApiError(404, "no such routine")
+            activity.record("routine", event="deleted", id=r.id, name=r.name, by="app")
+            return {"deleted": r.id}
         if path == "/api/memory/file":
             p = vault_path(self.vault, data.get("path", ""))
             text = str(data.get("text", ""))
@@ -226,7 +250,8 @@ class DesktopApi:
                 return False
             app.loop.call_soon_threadsafe(app.set_mic_mode, value)
             return True
-        if key in ("thinking_tick", "checkpoint_idle_minutes"):
+        if key in ("thinking_tick", "checkpoint_idle_minutes", "routines", "follow_ups", "away_detection",
+                   "computer_control", "screen_access"):
             return True                  # read fresh from cfg each time
         return False
 
@@ -247,6 +272,16 @@ class DesktopApi:
             d["when"] = clock.spoken_when(due, self.app.now())
         except Exception:
             pass
+        return d
+
+    def _routine(self, r: routines.Routine) -> dict:
+        d = r.public()
+        now = self.app.now()
+        d["trigger_words"] = routines.describe_trigger(r, self.app.tz, now)
+        d["mode"] = "with you" if r.attended else "on its own"
+        d["does"] = routines.TEMPLATES[r.template][0] if r.template in routines.TEMPLATES else ""
+        if r.at_dt:
+            d["next_local"] = clock.spoken_when(r.at_dt.astimezone(self.app.tz), now)
         return d
 
     def _tree(self):
@@ -283,7 +318,7 @@ class DesktopApi:
                       "device": getattr(app.ears, "device", None) if app.ears else None},
              "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
              "permissions": app.cfg.get("permission_mode", "ask"),
-             "reminders": len(app.store.all())}
+             "reminders": len(app.store.all()), "routines": len(app.routines.all())}
         try:
             h["memory"] = self.index.stats()
         except Exception as e:

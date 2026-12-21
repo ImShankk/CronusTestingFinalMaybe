@@ -88,6 +88,8 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
     if tool in ("Task", "Agent"):
         d = str(ti.get("description") or "a task")
         return f"send a helper agent to {d}", str(ti.get("prompt", ""))[:1500]
+    if tool == "mcp__chronos__create_routine":
+        return _routine_phrase(ti)
     if tool.startswith("mcp__chronos__"):
         said = _computer_phrase(tool.split("__")[-1], ti)
         if said:
@@ -137,6 +139,46 @@ def _browser_phrase(name: str, ti: dict) -> str:
 def _short(text: str, n: int = 50) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "\u2026"
+
+
+def _routine_phrase(ti: dict) -> tuple[str, str]:
+    """Setting up a routine: say what, when, how it runs, and any standing
+    permission it would carry, so the yes is an informed one."""
+    from chronos import clock, routines
+    from chronos.config import load
+    template = str(ti.get("template") or "")
+    name = _short(ti.get("name") or routines.TEMPLATES.get(template, ("a routine",))[0], 40)
+    folder, pattern = str(ti.get("folder") or ""), str(ti.get("pattern") or "")
+    try:
+        repeat = routines.parse_recurrence(ti.get("repeat") or None)
+    except routines.RecurrenceError:
+        repeat = None
+    if folder:
+        trig = f"whenever a new {routines.describe_pattern(pattern)} lands in {_name(folder)}"
+    else:
+        try:
+            tz = clock.zone(load().get("timezone"))
+            now = clock.now(tz)
+            at = clock.parse_when(str(ti.get("when") or ""), now)
+            if not repeat:
+                trig = clock.spoken_when(at, now)
+            elif repeat in ("daily", "weekdays") or repeat.startswith("weekly:"):
+                trig = f"{routines.describe_repeat(repeat)} at {clock.spoken_time(at)}"
+            else:
+                trig = f"{routines.describe_repeat(repeat)}, starting {clock.spoken_when(at, now)}"
+        except ValueError:
+            trig = "on a schedule"
+    mode = "with you there" if ti.get("attended") else "on its own"
+    grant = (", and it may read your connected accounts, like your calendar and email, without asking"
+             if ti.get("read_accounts") else "")
+    said = f"set up a routine, \u201c{name}\u201d, that runs {trig}, {mode}{grant}"
+    what = routines.TEMPLATES[template][0] + " (standard)" if template in routines.TEMPLATES else ""
+    detail = "\n".join(x for x in (
+        f"Routine: {name}", f"Runs: {trig}, {mode}",
+        "May read your connected accounts without asking" if ti.get("read_accounts") else
+        "Can't do anything that needs your yes; it will ask you instead",
+        f"Does: {what}" if what else "", str(ti.get("instruction") or "").strip()) if x)
+    return said, detail[:1500]
 
 
 def _computer_phrase(name: str, ti: dict) -> tuple[str, str] | None:

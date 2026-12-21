@@ -114,6 +114,18 @@ Some apps block screen capture (protected video, some games and graphics apps). 
 
 The switch applies at the next start. Chrome needs the Claude in Chrome extension installed, signed in to the same Claude account, and Chrome running. Check from a terminal with `claude --chrome`, then `/chrome`. Chronos works in the extension's own tab group, never your tabs, and asks before opening or reading a page (medium risk) and always before clicking, typing or filling in forms (high).
 
+## A routine didn't run, or its result was never spoken
+
+Routines only run while Chronos is running, and only when it's free (not mid-conversation, and 15 seconds after you last spoke). A run missed by more than 12 hours is skipped, not run late; the **Routines** page shows each one's last run and the Activity page's **Routines** filter shows every run, skip and refusal. Check that **Run routines** is on in Settings and that the routine isn't paused.
+
+A routine that runs on its own holds its result until you're at the computer, judged by Windows' idle time (no key or mouse input for two minutes means you're away). Results waiting for you are listed at the top of the Routines page. If you use Chronos by voice from across the room without touching the computer, switch off **Hold routine results** in Settings and they're spoken as soon as they're ready. A routine that found nothing worth saying holds nothing; that's on purpose.
+
+If a routine said it couldn't do something, that's the rule for routines on their own: they can read, search, use memory and set reminders (plus read your accounts if you allowed that), and anything else becomes a question for you. Say yes when you hear it, or set the routine up to run "with you there".
+
+## A folder routine didn't fire
+
+It reacts to new files directly in that folder (not subfolders), once a file's size has stopped changing for about 10 seconds. Files that were already there when the routine was set up don't count, and neither do half-finished downloads (`.crdownload`, `.part`, `.tmp`). Check the pattern on the Routines page (`*.pdf` won't match `.PDF.lnk` shortcuts). Watching the vault or Chronos's own `state` folder is refused, since its own notes would set it off.
+
 ## Moved the folder
 
 Run `setup.bat` again (fast when everything is installed); it re-registers the tools (Claude Code's `.mcp.json` and Codex's `.codex/config.toml`) and re-points the Desktop shortcut at the new path. The Python environment lives in `%USERPROFILE%\.chronos\venv` and doesn't move. A conversation from before the move starts fresh (Claude Code files sessions by folder); the vault carries everything that matters.

@@ -58,9 +58,12 @@ def main() -> int:
         for name in ("mcp__chronos__current_time", "mcp__chronos__list_reminders",
                      "mcp__chronos__set_reminder", "mcp__chronos__cancel_reminder",
                      "mcp__chronos__show_on_screen", "mcp__chronos__memory_search",
-                     "mcp__chronos__list_windows"):
+                     "mcp__chronos__list_windows", "mcp__chronos__list_routines",
+                     "mcp__chronos__pause_routine", "mcp__chronos__cancel_routine",
+                     "mcp__chronos__run_routine"):
             # only tools that look or touch Chronos's own state; the hands on
-            # the computer (window, open_app, type_text, click...) stay asked
+            # the computer (window, open_app, type_text, click...) and setting
+            # up a routine stay asked
             if name not in allow:
                 allow.append(name)
 

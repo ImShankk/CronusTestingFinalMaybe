@@ -513,6 +513,11 @@ def run(background: bool = False) -> int:
                 return 0
         except Exception as e:
             log(f"[desktop] update check failed: {e!r}")
+    try:
+        from chronos import update
+        update.ensure_requirements()     # new packages, however the code arrived
+    except Exception as e:
+        log(f"[desktop] installing requirements failed: {e!r}")
     shell = Shell(background=background)
     inst.on_show(lambda: (shell.show_companion(), shell.show_main()))
     return shell.run()

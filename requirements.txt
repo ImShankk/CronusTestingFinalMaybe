@@ -20,5 +20,8 @@ num2words>=0.5
 pywebview>=6.0; sys_platform == "win32"
 pystray>=0.19; sys_platform == "win32"
 pillow>=10.0; sys_platform == "win32"
+# Notifications: trust Windows' certificate store when reaching Apple's push service
+truststore>=0.9; sys_platform == "win32"
+certifi>=2024.2
 # Tests
 pytest>=8.0

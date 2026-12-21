@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import ssl
 import struct
 import time
 import urllib.error
@@ -118,6 +119,22 @@ def allowed(endpoint: str) -> bool:
     return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
 
 
+def _tls() -> ssl.SSLContext:
+    """Verify push services against Windows' own certificate store: Python's
+    bundled store can't complete Apple's chain on some PCs
+    (CERTIFICATE_VERIFY_FAILED), and then no notification ever leaves."""
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        pass
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def send(keys: Keys, subscription: dict, message: dict, ttl: int = 6 * 3600,
          urgency: str = "high", timeout: float = 10.0) -> int:
     """Send one notification. Returns the push service's HTTP status
@@ -140,7 +157,8 @@ def send_detailed(keys: Keys, subscription: dict, message: dict, ttl: int = 6 * 
         "TTL": str(ttl), "Urgency": urgency,
         "Authorization": f"vapid t={keys.jwt(f'{u.scheme}://{u.netloc}')}, k={keys.public()}"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        ctx = _tls() if u.scheme == "https" else None
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
             return r.status, ""
     except urllib.error.HTTPError as e:
         try:

@@ -12,12 +12,13 @@ Switch it off with "auto_update": false in chronos.json.
 """
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from chronos.config import ROOT
+from chronos.config import ROOT, STATE_DIR
 from chronos.log import log
 
 CHECK_EVERY_S = 20 * 60
@@ -96,12 +97,33 @@ def install_requirements(root: Path = ROOT) -> bool:
     return p.returncode == 0
 
 
+def ensure_requirements(root: Path = ROOT, stamp: Path | None = None) -> bool | None:
+    """Install requirements.txt if it changed since the last install here
+    (however it changed: an update, or a `git pull` by hand). None: nothing
+    to do."""
+    stamp = stamp or STATE_DIR / "requirements.sha256"
+    try:
+        digest = hashlib.sha256((root / "requirements.txt").read_bytes()).hexdigest()
+    except OSError:
+        return None
+    try:
+        if stamp.read_text(encoding="utf-8").strip() == digest:
+            return None
+    except OSError:
+        pass
+    log("[update] requirements changed; installing")
+    ok = install_requirements(root)
+    if ok:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(digest, encoding="utf-8")
+    return ok
+
+
 def apply(result: dict, root: Path = ROOT) -> dict:
     """After an update: install packages if they changed. Adds "shell": True
     when the desktop shell itself must restart to pick it up."""
     files = result.get("files") or []
     if "requirements.txt" in files:
-        log("[update] requirements changed; installing")
-        install_requirements(root)
+        ensure_requirements(root)
     result["shell"] = any(f in SHELL_FILES for f in files)
     return result

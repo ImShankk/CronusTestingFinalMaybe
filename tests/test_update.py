@@ -66,3 +66,14 @@ def test_local_commits_are_never_rewritten(repos):
 
 def test_not_a_checkout(tmp_path):
     assert update.check_and_pull(tmp_path)["why"] == "not a git checkout"
+
+
+def test_requirements_install_only_when_they_change(tmp_path, monkeypatch):
+    runs = []
+    monkeypatch.setattr(update, "install_requirements", lambda root: runs.append(root) or True)
+    (tmp_path / "requirements.txt").write_text("numpy\n")
+    stamp = tmp_path / "stamp"
+    assert update.ensure_requirements(tmp_path, stamp) is True
+    assert update.ensure_requirements(tmp_path, stamp) is None          # unchanged: nothing to do
+    (tmp_path / "requirements.txt").write_text("numpy\ntruststore\n")
+    assert update.ensure_requirements(tmp_path, stamp) is True and len(runs) == 2

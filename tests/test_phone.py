@@ -698,8 +698,9 @@ def test_a_phone_reminder_is_spoken_in_the_open_app(tmp_path, monkeypatch):
     monkeypatch.setattr(presence, "idle_seconds", lambda: 5.0)
     a.phone_here(True)
     _run(a, lambda: _one_reminder_pass(a))
-    assert [t for t, _ in said] == ["phone", "phone"] and notes.sent == []     # all of it on the phone
+    assert [t for t, _ in said] == ["phone", "phone"]                         # all of it on the phone
     assert said[-1] == ("phone", "Reminder: stretch.")
+    assert notes.sent == [("reminder", "Reminder: stretch.")]               # and a real notification too
 
 
 def test_a_turn_from_the_phone_tells_the_tools(tmp_path, monkeypatch):

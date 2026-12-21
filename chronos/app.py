@@ -857,10 +857,15 @@ class Chronos:
                 kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
                 how = to
                 if rem.origin == "phone" and rem.kind != FOLLOW_UP:
-                    # set on the phone: it rings on the phone
+                    # set on the phone: it rings on the phone, as a real
+                    # notification (banner, sound, lock screen) even with the
+                    # app open, and spoken there too if it is
                     if self._on_phone():
                         self.speak(line, to="phone")
-                        how = "phone"
+                        if phone_push:
+                            self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
+                                        only=self._push_target(rem.device))
+                        how = "phone" + (" + notified" if phone_push else "")
                     elif phone_push:
                         at_pc = where == "pc"
                         self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",

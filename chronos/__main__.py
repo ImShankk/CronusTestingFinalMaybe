@@ -200,6 +200,51 @@ def live_claude_check(cfg) -> bool | str:
     return True
 
 
+def cmd_phone(args) -> int:
+    """Phone access from the command line: status, setup, pair."""
+    from chronos import qr, tailscale
+    from chronos.config import STATE_DIR, load, save_key
+    from chronos.phone import Devices
+    cfg = load()
+    port = int(cfg.get("face_port") or 8790)
+    ts = tailscale.status()
+    devices = Devices(STATE_DIR / "phone.json")
+    if args.action == "setup":
+        r = tailscale.serve(port)
+        if r.get("ok"):
+            save_key("phone_host", r["host"])
+            print(f"Phone access is on: {r['url']}")
+            print("Now run: chronos.bat phone pair")
+            return 0
+        print(r.get("error", "Couldn't turn phone access on."))
+        if r.get("enable_url"):
+            print(f"Open this once to switch on HTTPS and Serve for your Tailscale network:\n  {r['enable_url']}")
+            print("Then run chronos.bat phone setup again.")
+        if r.get("download"):
+            print(f"Install Tailscale (free): {r['download']}")
+        return 1
+    if args.action == "pair":
+        host = cfg.get("phone_host") or ""
+        code = devices.start_pairing()
+        url = (f"https://{host}/m/" if host else f"http://127.0.0.1:{port}/m/") + f"#pair={code}"
+        print(qr.terminal(url))
+        print(f"\nScan with the iPhone camera, or open {url}")
+        print(f"Code: {code[:4]} {code[4:]}  (works for 10 minutes)")
+        if not host:
+            print("Phone access isn't on yet (chronos.bat phone setup), so this only works on this PC.")
+        return 0
+    print(f"Tailscale: {'not installed (' + tailscale.DOWNLOAD + ')' if not ts['installed'] else ts['state']}"
+          + (f", this PC is {ts['host']}" if ts.get("host") else ""))
+    host = cfg.get("phone_host") or ""
+    on = tailscale.serving(port) if ts["running"] else None
+    print(f"Phone access: {'on, https://' + host + '/m/' if host and on else 'off' if not host else 'set up, but tailscale serve is not running'}")
+    for d in devices.all():
+        print(f"  #{d['id']} {d['name']}: notifications {'on' if d.get('push') else 'off'}")
+    if not devices.all():
+        print("  no phones paired (chronos.bat phone pair)")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     from chronos import clock
     from chronos.config import CONFIG_PATH, ROOT, load
@@ -302,6 +347,8 @@ def main() -> int:
     mem.add_argument("action", choices=["search", "stats", "reindex", "dupes"])
     mem.add_argument("words", nargs="*")
     mem.add_argument("--limit", type=int, default=8)
+    ph = sub.add_parser("phone", help="phone access: status, setup, pair")
+    ph.add_argument("action", nargs="?", default="status", choices=["status", "setup", "pair"])
     d = sub.add_parser("doctor")
     d.add_argument("--offline", action="store_true", help="skip the live Claude check")
     args = p.parse_args()
@@ -336,7 +383,7 @@ def main() -> int:
         from chronos import desktop
         return desktop.run(background=args.background)
     return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices, "memory": cmd_memory,
-            "doctor": cmd_doctor}.get(args.cmd, cmd_talk)(args)
+            "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
 
 
 if __name__ == "__main__":

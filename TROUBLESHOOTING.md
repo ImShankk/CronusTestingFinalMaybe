@@ -126,6 +126,20 @@ If a routine said it couldn't do something, that's the rule for routines on thei
 
 It reacts to new files directly in that folder (not subfolders), once a file's size has stopped changing for about 10 seconds. Files that were already there when the routine was set up don't count, and neither do half-finished downloads (`.crdownload`, `.part`, `.tmp`). Check the pattern on the Routines page (`*.pdf` won't match `.PDF.lnk` shortcuts). Watching the vault or Chronos's own `state` folder is refused, since its own notes would set it off.
 
+## The phone app says it can't reach your PC
+
+Chronos runs on the PC; the phone only talks to it. Check, in order: the PC is on and awake (a sleeping PC drops off the network; Windows Settings › System › Power › Sleep, "Never" when plugged in, if you need it reachable all day); Chronos is running; Tailscale is connected on both (on the iPhone, the Tailscale app's switch is on); phone access is on (`chronos.bat phone` says "on"). Run `chronos.bat phone` for all of it at once. School or work Wi-Fi occasionally blocks Tailscale; mobile data is the quick test.
+
+## Pairing fails
+
+The code is 8 digits, lasts 10 minutes, pairs up to three times and stops after five wrong tries: press **Pair a phone** again for a fresh one. If Safari paired but the Home Screen app asks for a code, that's iPhone keeping the two separate; type the code still showing on the PC. Make sure the link starts with `https://` and your PC's Tailscale name; the `127.0.0.1` link only works on the PC itself (it's shown while phone access is off).
+
+## No microphone, sound or notifications on the phone
+
+- **Microphone**: iPhone only allows it on an `https://` page, which Tailscale provides. If you said no once, allow it in iPhone Settings › Apps › Safari › Microphone (or for the Chronos app). iPhone may ask again after the app has been closed for a while.
+- **Sound**: the speaker button in the app's top bar turns Chronos's voice on and off. Tap anywhere in the app once after opening it; iPhone only lets a page play sound after a tap.
+- **Notifications**: they only work from the Home Screen app, on iOS 16.4 or newer. In the app, ⋯ › Notifications › Turn on, then Test. Also check iPhone Settings › Notifications › Chronos, and Focus modes. On the PC, Phone shows which phones have them on and the Activity page (filter: Phone) shows each one sent and what Apple's push service answered.
+
 ## Moved the folder
 
 Run `setup.bat` again (fast when everything is installed); it re-registers the tools (Claude Code's `.mcp.json` and Codex's `.codex/config.toml`) and re-points the Desktop shortcut at the new path. The Python environment lives in `%USERPROFILE%\.chronos\venv` and doesn't move. A conversation from before the move starts fresh (Claude Code files sessions by folder); the vault carries everything that matters.

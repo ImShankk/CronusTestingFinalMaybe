@@ -15,6 +15,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - **Works your PC.** Opens apps, files, folders, pages and Settings pages; brings windows forward, snaps, minimizes and closes them; plays, pauses and skips music and sets the volume; types, presses shortcuts and clicks in other apps. It looks at your screen (or one window) only when you ask, and a red "looking at your screen" sign lights each time. With the Chrome switch on, it can also work in your real Chrome through the Claude in Chrome extension.
 - **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"), and instant answers to "what time is it".
 - **Works on its own.** Routines run on a schedule or when a new file lands in a folder: a morning briefing (weather, calendar, email, reminders, what's open, one idea), a muse that brings you one idea, question or connection about what you're working on, or anything you describe ("every Friday at 5, sum up my week"). Setting one up is always asked. What a routine finds waits until you're at the computer, then it's spoken. Chronos also follows up on things you said you'd do ("Did you call the landlord?").
+- **On your phone.** A home-screen app for your iPhone (no App Store): type or hold to talk, hear replies in the same voice, answer its questions with a tap, and get reminders, follow-ups and routine results as notifications. It works anywhere with internet (school, work, mobile data) through Tailscale, a free private network between your own devices. The PC stays on, running Chronos.
 - **Shows things.** The face displays captions, upcoming reminders, cards with links or code it would rather not read aloud, and Allow/Deny buttons. Long answers get a short spoken headline with the detail on screen.
 - **Lives on the desktop.** A tray icon, a small floating companion (the astrolabe, the last line, a text box), and a full window with your conversation history, reminders, memory browser and editor, voice picker, settings, activity log and health.
 - **Says things properly.** Times, dates, money, units and abbreviations are turned into spoken form before the voice sees them ("17:45" is "five forty-five p.m.").
@@ -84,6 +85,7 @@ If the engine (the part that listens, thinks and speaks) crashes, the app restar
 | `chronos.bat console` | Start with a console showing the conversation and accepting typed input |
 | `chronos.bat chat` | A typed Claude Code session as Chronos (same memory and tools, no voice) |
 | `chronos.bat text` | Spoken replies and the face, typing instead of the mic |
+| `chronos.bat phone` | Phone access: status; `phone setup` turns it on, `phone pair` prints a pairing QR code |
 | `chronos.bat doctor` | Check every part, including a live Claude request (`doctor --offline` skips that) |
 | `chronos.bat voices` | Hear each voice to pick one |
 | `chronos.bat face` | The face alone, acting out a demo |
@@ -154,6 +156,7 @@ These exact phrases control the session itself and never reach the model:
 | `routines` | `true` | run routines; `false` pauses every one of them |
 | `follow_ups` | `true` | let memory checkpoints set follow-ups on things you said you'd do |
 | `away_detection` | `true` | hold routine results and follow-ups until you're at the computer (Windows idle time); `false` speaks them at once |
+| `phone_host` | `""` | this PC's Tailscale name, set when you turn on phone access; blank means the phone can't reach Chronos |
 | `resume_last_session` / `resume_within_hours` | `true` / `12` | pick a recent conversation back up |
 | `thinking_tick` | `true` | soft clock tick while it thinks |
 | `face_port` | `8790` | the face's local port |
@@ -198,13 +201,40 @@ Changes apply at the next start; spoken controls apply immediately.
 
 | Path | What lives there |
 |---|---|
-| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk` and `gate` (permissions), `activity` (the action log), `memory` (search), `checkpoint`, `computer` (windows, apps, keyboard, mouse, screen), `routines`, `presence`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk` and `gate` (permissions), `activity` (the action log), `memory` (search), `checkpoint`, `computer` (windows, apps, keyboard, mouse, screen), `routines`, `presence`, `phone` (pairing, the phone's voice and requests), `webpush` (encrypted notifications), `qr`, `tailscale`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
 | `face/` | the face and companion (`index.html`), the full window (`app.html`), and the icon |
 | `voicelab/` | the voice lab: engine runners, installer, audition page builder |
 | `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |
 | `scripts/` | tool registration, shortcuts, voice benchmark, icon |
 | `tests/` | `pytest`: logic tests plus a full simulated voice session |
 | `state/` | runtime files: log, reminders, session id, conversation history, action log, memory index, checkpoint marker, window positions, voice lab output (private, not committed) |
+
+## Chronos on your iPhone
+
+Once, about five minutes:
+
+1. Install **Tailscale** on this PC ([tailscale.com/download](https://tailscale.com/download)) and on the iPhone (App Store), and sign in to both with the same account. It's free for personal use.
+2. In the Chronos window, open **Phone** and press **Turn on phone access** (or run `chronos.bat phone setup`). The first time, Tailscale may show a link to switch on HTTPS and Serve for your network; open it, switch them on, and press the button again.
+3. Press **Pair a phone** and point the iPhone camera at the QR code. Safari opens Chronos and pairs. Then tap **Share › Add to Home Screen** and open Chronos from there (if it asks for the code again, type the 8 digits still on the PC).
+4. In the app, **⋯ › Notifications › Turn on**.
+
+Day to day: type, or hold the microphone button while you talk (it's only on while you hold it). Replies appear and are spoken on the phone in Chronos's voice; the speaker button switches to words only. Questions Chronos asks before acting show **Allow** and **Don't**. Things coming up are listed at the top, and the square button stops it mid-reply.
+
+Where things go:
+
+| You are | Your questions | Reminders | Follow-ups and routine results |
+|---|---|---|---|
+| at the PC | answered on the PC | spoken on the PC | spoken on the PC |
+| in the phone app | answered on the phone | spoken on the phone | spoken on the phone |
+| neither | (a reply you didn't wait for comes as a notification) | a notification, and also said out loud on the PC | a notification (or held until you're back, with notifications off) |
+
+How it's kept private:
+
+- Chronos still listens only on 127.0.0.1. `tailscale serve` passes on requests that come over your own Tailscale network; nobody else can reach it. Never use `tailscale funnel` for Chronos (that would put it on the open internet).
+- Over Tailscale, only the phone app and its requests answer; the PC's own window, settings and memory pages are refused there.
+- Pairing needs an 8-digit code shown on the PC: it lasts 10 minutes, pairs at most three times (Safari and the Home Screen app each count), and dies after five wrong tries. The phone gets a long random sign-in in a cookie that scripts can't read; the PC keeps only a hash of it. Every change the phone makes also carries a header no other website can send.
+- A paired phone can do what you can do in the Chronos window, including answering its questions, so unpair a phone you lose (Phone › Unpair, or ⋯ › Unpair on the phone).
+- What you say into the phone is recorded only while you hold the button, sent to your PC and turned into words there; nothing is kept. Notifications go through Apple's push service, encrypted so only your phone can read them (Apple sees only that one was sent).
 
 ## Performance
 
@@ -223,7 +253,7 @@ The rest of the wait is Claude writing its first words: measured at 1.35 to 1.65
 
 ## Privacy
 
-Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history, the action log and the memory index are kept only on this PC, in `state/`. Memory checkpoints are written by Claude in a normal turn, so the turns they summarize go to Claude the same way the conversation did. A picture of the screen goes to Claude only when Chronos looks, which it does only on request, with the sign lit; window titles go to Claude when it lists windows. Neither is stored. Switch either off in Settings (`screen_access`, `computer_control`). A routine sends Claude its instruction and, for a folder routine, the new files' names (it may then read them); one approved to read your accounts reads them the way a spoken request would. Away detection reads only Windows' idle time, which stays on this PC.
+Never committed (see `.gitignore`): the vault, `CLAUDE.md`/`AGENTS.md`, `chronos.json`, `state/` (including conversation history), generated audio, and machine-specific tool registrations. Speech recognition and the voice are local; your words go to Claude through Claude Code, under your Claude account's terms. Conversation history, the action log and the memory index are kept only on this PC, in `state/`. Memory checkpoints are written by Claude in a normal turn, so the turns they summarize go to Claude the same way the conversation did. A picture of the screen goes to Claude only when Chronos looks, which it does only on request, with the sign lit; window titles go to Claude when it lists windows. Neither is stored. Switch either off in Settings (`screen_access`, `computer_control`). A routine sends Claude its instruction and, for a folder routine, the new files' names (it may then read them); one approved to read your accounts reads them the way a spoken request would. Away detection reads only Windows' idle time, which stays on this PC. The phone app is covered under "Chronos on your iPhone" above; its pairings and notification key are kept in `state/` (never committed).
 
 ## Tests
 

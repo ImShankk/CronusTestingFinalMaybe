@@ -38,6 +38,7 @@ from chronos.speech import for_speech
 
 RATE = 24000
 BLOCK = 960            # 40ms at 24kHz
+SYNTH_LOCK = threading.Lock()   # one voice model; the phone's voice takes turns with this one
 IDLE_BLOCK = 240       # 10ms of silence while idle: new speech waits at most this long
 
 
@@ -293,11 +294,12 @@ class Mouth:
             engine = self.warm()
             try:
                 if engine is not None:
-                    for audio in engine.synth(text):
-                        if gen != self._gen:
-                            break
-                        self._audio_q.put((gen, audio, on_start))
-                        on_start = None
+                    with SYNTH_LOCK:
+                        for audio in engine.synth(text):
+                            if gen != self._gen:
+                                break
+                            self._audio_q.put((gen, audio, on_start))
+                            on_start = None
             except Exception as e:
                 log(f"[mouth] synth failed for {text[:60]!r}: {e!r}")
             self._audio_q.put((gen, None, on_start))   # end of this utterance

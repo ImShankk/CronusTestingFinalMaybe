@@ -23,7 +23,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import activity, clock, history, memory, routines
+from chronos import activity, clock, history, memory, qr, routines, tailscale
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -169,6 +169,8 @@ class DesktopApi:
             return {"events": activity.recent(min(int(q.get("limit", 400)), 3000))}
         if path == "/api/voices":
             return self._voices()
+        if path == "/api/phone":
+            return self._phone()
         if path == "/api/health":
             return self._health()
         if path == "/api/activity":
@@ -183,6 +185,8 @@ class DesktopApi:
     # ---- changes ---------------------------------------------------------------
     def post(self, path: str, data: dict):
         app = self.app
+        if path.startswith("/api/phone/"):
+            return self._phone_post(path, data)
         if path == "/api/reminders/cancel":
             r = app.store.cancel(int(data.get("id", 0)))
             if r is None:
@@ -232,6 +236,60 @@ class DesktopApi:
             app.mouth.stop()
             app.mouth.say(TRY_LINE)
             return {"trying": voice}
+        raise ApiError(404, "not found")
+
+    # ---- the phone ------------------------------------------------------------------
+    def _phone_url(self) -> str:
+        host = self.app.cfg.get("phone_host") or ""
+        return f"https://{host}/m/" if host else f"http://127.0.0.1:{self.app.server.port}/m/"
+
+    def _phone(self) -> dict:
+        app = self.app
+        ts = tailscale.status()
+        port = app.server.port
+        serving = tailscale.serving(port) if ts["running"] else None
+        return {"tailscale": ts, "serving": serving, "host": app.cfg.get("phone_host") or "",
+                "url": self._phone_url(), "download": tailscale.DOWNLOAD,
+                "devices": [app.devices.public(d) for d in app.devices.all()],
+                "pairing": app.devices.pairing(), "on_phone": app._on_phone()}
+
+    def _phone_post(self, path: str, data: dict) -> dict:
+        app = self.app
+        if path == "/api/phone/setup":
+            r = tailscale.serve(app.server.port)
+            if r.get("ok"):
+                save_key("phone_host", r["host"])
+                app.cfg["phone_host"] = r["host"]
+                activity.record("phone", event="access on", host=r["host"], by="app")
+            return r
+        if path == "/api/phone/off":
+            r = tailscale.stop_serving(app.server.port)
+            save_key("phone_host", "")
+            app.cfg["phone_host"] = ""
+            activity.record("phone", event="access off", by="app")
+            return r
+        if path == "/api/phone/pair":
+            code = app.devices.start_pairing()
+            url = f"{self._phone_url()}#pair={code}"
+            activity.record("phone", event="pairing code made", by="app")
+            return {"code": code, "url": url, "qr": qr.svg(url, module=6), "expires_in": 600,
+                    "remote": bool(app.cfg.get("phone_host"))}
+        if path == "/api/phone/pair/cancel":
+            app.devices.cancel_pairing()
+            return {"ok": True}
+        if path == "/api/phone/remove":
+            dev_id = int(data.get("id", 0))
+            if not app.devices.remove(dev_id):
+                raise ApiError(404, "no such phone")
+            activity.record("phone", event="unpaired", id=dev_id, by="app")
+            return {"removed": dev_id}
+        if path == "/api/phone/test":
+            dev_id = int(data.get("id", 0))
+            dev = next((d for d in app.devices.all() if d["id"] == dev_id), None)
+            if dev is None or not dev.get("push"):
+                raise ApiError(409, "that phone hasn't switched notifications on")
+            app.notify("test", app.name, "Notifications from your PC work.", only=dev_id)
+            return {"sent": dev_id}
         raise ApiError(404, "not found")
 
     # ---- helpers -----------------------------------------------------------------

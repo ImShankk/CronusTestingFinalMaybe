@@ -9,8 +9,13 @@
   POST /dismiss     {"seq"}: close a card
   GET  /app         the full desktop app page
   GET|POST /api/... the full app's data (chronos/api.py); token required for reads too
+  GET  /m/...       the phone app (face/phone/); GET|POST /phone/... its requests
+                    (chronos/phone.py), signed in by a paired device's cookie
 
-Bound to 127.0.0.1 only. The POSTs can make the agent act, so each needs a
+Bound to 127.0.0.1 only. The phone reaches it through `tailscale serve`,
+which passes requests on from this PC's private Tailscale address; those
+arrive with that name (phone_host) as their Host and may only use the
+phone's pages and requests, nothing else. The POSTs can make the agent act, so each needs a
 random per-launch token that only the served page (and the local MCP tool,
 via state/face.json) can know: a web page in some other tab can't read it,
 and a custom header forces a CORS preflight that this server never grants.
@@ -29,6 +34,13 @@ from chronos.config import FACE_DIR, STATE_DIR
 from chronos.log import log
 
 FACE_FILE = STATE_DIR / "face.json"
+PHONE_DIR = FACE_DIR / "phone"
+PHONE_FILES = {"": ("index.html", "text/html; charset=utf-8"),
+               "sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+               "manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+               "icon-180.png": ("icon-180.png", "image/png"),
+               "icon-192.png": ("icon-192.png", "image/png"),
+               "icon-512.png": ("icon-512.png", "image/png")}
 
 
 class FaceServer:
@@ -43,6 +55,8 @@ class FaceServer:
         self.token = os.environ.get("CHRONOS_FACE_TOKEN") or secrets.token_urlsafe(24)
         self._httpd: ThreadingHTTPServer | None = None
         self.api = None                  # chronos.api.DesktopApi, set by the app
+        self.phone = None                # chronos.phone.PhoneApi, set by the app
+        self.phone_host = lambda: ""     # this PC's Tailscale name, once phone access is on
 
     @property
     def url(self) -> str:
@@ -63,8 +77,44 @@ class FaceServer:
                 host = (self.headers.get("Host") or "").lower()
                 return host in (f"127.0.0.1:{server.port}", f"localhost:{server.port}")
 
-            def _send(self, body: bytes, ctype: str, code: int = 200):
+            def _remote(self) -> bool:
+                """Came from the phone through Tailscale (exactly this PC's name)."""
+                want = (server.phone_host() or "").lower()
+                host = (self.headers.get("Host") or "").lower()
+                return bool(want) and host in (want, f"{want}:443")
+
+            def _phone_path(self, path: str) -> bool:
+                return path == "/m" or path.startswith("/m/") or path.startswith("/phone/")
+
+            def _phone(self, method: str, path: str):
+                if path == "/m":
+                    self.send_response(302)
+                    self.send_header("Location", "/m/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+                if path.startswith("/m/"):
+                    item = PHONE_FILES.get(path[3:])
+                    if method != "GET" or item is None or not (PHONE_DIR / item[0]).is_file():
+                        return self._send(b"not found", "text/plain", 404)
+                    return self._send((PHONE_DIR / item[0]).read_bytes(), item[1])
+                if server.phone is None:
+                    return self._send(b'{"error":"not available"}', "application/json", 503)
+                body = b""
+                if method == "POST":
+                    from chronos.phone import MAX_AUDIO
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > MAX_AUDIO:
+                        return self._send(b'{"error":"too big"}', "application/json", 413)
+                    body = self.rfile.read(n) if n else b""
+                secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+                code, ctype, out, extra = server.phone.handle(method, self.path, self.headers, body, secure)
+                return self._send(out, ctype, code, extra)
+
+            def _send(self, body: bytes, ctype: str, code: int = 200, extra: dict | None = None):
                 self.send_response(code)
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
@@ -74,9 +124,14 @@ class FaceServer:
 
             def do_GET(self):
                 try:
-                    if not self._host_ok():
-                        return self._send(b"forbidden", "text/plain", 403)
                     path = self.path.split("?")[0]
+                    remote = not self._host_ok()
+                    if remote and not self._remote():
+                        return self._send(b"forbidden", "text/plain", 403)
+                    if self._phone_path(path):
+                        return self._phone("GET", path)
+                    if remote:                 # over Tailscale: the phone's pages only
+                        return self._send(b"forbidden", "text/plain", 403)
                     if path in ("/", "/index.html", "/app"):
                         page = "app.html" if path == "/app" else "index.html"
                         html = (FACE_DIR / page).read_text(encoding="utf-8")
@@ -131,6 +186,9 @@ class FaceServer:
 
             def do_POST(self):
                 try:
+                    path = self.path.split("?")[0]
+                    if self._phone_path(path) and (self._host_ok() or self._remote()):
+                        return self._phone("POST", path)
                     if not self._host_ok() or not secrets.compare_digest(
                             self.headers.get("X-Chronos-Token", ""), server.token):
                         return self._send(b"forbidden", "text/plain", 403)

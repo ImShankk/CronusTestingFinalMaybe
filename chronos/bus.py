@@ -42,6 +42,8 @@ def spectrum(block: np.ndarray) -> np.ndarray:
 class Bus:
     def __init__(self, info: dict | None = None):
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
+        self.version = 0              # bumped on every change a phone would show
         self._seq = itertools.count(1)
         self.state = "idle"
         self.activity = ""
@@ -60,10 +62,27 @@ class Bus:
         self.info: dict = dict(info or {})
 
     # ---- state -------------------------------------------------------------
+    def _bump(self) -> None:
+        """Call with the lock held."""
+        self.version += 1
+        self._changed.notify_all()
+
+    def bump(self) -> None:
+        with self._lock:
+            self._bump()
+
+    def wait_change(self, version: int, timeout: float) -> int:
+        """Block until something changes after `version` (or the timeout);
+        the phone's long poll."""
+        with self._lock:
+            self._changed.wait_for(lambda: self.version != version, timeout)
+            return self.version
+
     def set_state(self, state: str, activity: str | None = None) -> None:
         if state not in STATES:
             return
         with self._lock:
+            self._bump()
             self.state = state
             if activity is not None:
                 self.activity = activity
@@ -72,10 +91,13 @@ class Bus:
 
     def set_activity(self, text: str) -> None:
         with self._lock:
+            if text != self.activity:
+                self._bump()
             self.activity = text
 
     def set_info(self, **kw) -> None:
         with self._lock:
+            self._bump()
             self.info.update(kw)
 
     # ---- audio -------------------------------------------------------------
@@ -96,6 +118,8 @@ class Bus:
 
     def set_voice(self, on: bool) -> None:
         with self._lock:
+            if bool(on) != self.voice:
+                self._bump()
             self.voice = bool(on)
             if on:
                 self._wave_ts = max(self._wave_ts, time.time() - _WAVE_STALE_S)
@@ -114,6 +138,7 @@ class Bus:
     # ---- conversation --------------------------------------------------------
     def caption(self, who: str, text: str, final: bool = True) -> int:
         with self._lock:
+            self._bump()
             seq = next(self._seq)
             self.captions.append({"seq": seq, "who": who, "text": text,
                                   "final": final, "ts": time.time()})
@@ -121,6 +146,7 @@ class Bus:
 
     def update_caption(self, seq: int, text: str, final: bool = False) -> None:
         with self._lock:
+            self._bump()
             for c in self.captions:
                 if c["seq"] == seq:
                     c["text"], c["final"] = text, final
@@ -128,6 +154,7 @@ class Bus:
 
     def card(self, title: str, text: str) -> int:
         with self._lock:
+            self._bump()
             seq = next(self._seq)
             self.cards.append({"seq": seq, "title": title[:120],
                                "text": text[:6000], "ts": time.time()})
@@ -135,28 +162,35 @@ class Bus:
 
     def dismiss_card(self, seq: int) -> None:
         with self._lock:
+            self._bump()
             self.cards = deque((c for c in self.cards if c["seq"] != seq),
                                maxlen=self.cards.maxlen)
 
     def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "") -> None:
         with self._lock:
+            self._bump()
             self.pending = {"id": pid, "what": what, "detail": detail[:1500], "tier": tier, "reason": reason}
 
     def clear_pending(self) -> None:
         with self._lock:
+            self._bump()
             self.pending = None
 
     def set_reminders(self, items: list[dict]) -> None:
         with self._lock:
+            if items[:5] != self.reminders:
+                self._bump()
             self.reminders = items[:5]
 
     def looked(self) -> None:
         """A picture of the screen is being taken: the face shows it."""
         with self._lock:
+            self._bump()
             self.screen_at = time.time()
 
     def set_alert(self, text: str) -> None:
         with self._lock:
+            self._bump()
             self.alert = text
 
     # ---- read side -----------------------------------------------------------
@@ -183,4 +217,5 @@ class Bus:
                 "screen_at": self.screen_at,
                 "info": dict(self.info),
                 "ts": now,
+                "version": self.version,
             }

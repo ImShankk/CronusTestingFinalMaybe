@@ -57,6 +57,9 @@ DEFAULTS: dict = {
     # Windows' idle time (seconds since the last key or mouse input; nothing
     # else is read or kept). False: speak them as soon as they're ready.
     "away_detection": True,
+    # The phone app: this PC's Tailscale name, set by Phone > Turn on phone
+    # access (or `chronos.bat phone setup`). Blank = the phone can't reach it.
+    "phone_host": "",
     # "ptt": mic is closed unless the talk key is held (recommended).
     # "wake": always listening, but only acts when it hears its name
     #         ("Hey Chronos, ..."), then stays attentive for follow-ups.

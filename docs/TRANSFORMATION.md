@@ -78,7 +78,7 @@ Decisions:
       clicks go by coordinates in a screen picture.)
 - [x] 7. Automation and proactive help: workflows (time and file triggers),
       morning briefing, follow-ups, and a muse (one idea at a time).
-- [ ] 8. Chronos on the iPhone: a home-screen web app served by the engine,
+- [x] 8. Chronos on the iPhone: a home-screen web app served by the engine,
       reached from anywhere over Tailscale (free; private network, nothing
       open to the internet), with voice in and out, asks and reminders. The
       PC stays on running Chronos.
@@ -211,4 +211,44 @@ Decisions:
   - Not verified: the held-until-you're-back path on the real machine (you
     were at the computer during every live run; covered by tests); a
     routine running "with you" live; a real morning at 7 AM.
-- Next: Phase 8, Chronos on the iPhone, unless the voice pick comes first.
+- 2026-12-20: Phase 8 (Chronos on the iPhone).
+  - `face/phone/`: a home-screen web app (manifest, icons, service worker
+    for an offline page and notifications). Type or hold to talk, replies
+    spoken in Chronos's own voice, Allow/Don't for asks, cards, coming up,
+    stop, sound toggle, notifications, unpair.
+  - `chronos/phone.py`: paired devices (8-digit code, 10 min, 3 uses, 5
+    wrong tries; token kept as a hash, HttpOnly SameSite=Strict cookie,
+    custom header on every change), `PhoneVoice` (Kokoro sentences encoded
+    to MP3, fetched by the phone), `VoiceRouter` (the mouth: PC or phone),
+    `PhoneApi` (/phone/...: hello, pair, state long poll, history, audio,
+    ask, permit, interrupt, listen, push, test, hidden, unpair).
+  - `chronos/webpush.py`: Web Push with no service or account: VAPID key in
+    state/, RFC 8291 encryption, only known push services contacted.
+  - `chronos/qr.py`: a dependency-free QR encoder for the pairing link.
+  - `chronos/tailscale.py`: status, `tailscale serve` (never funnel), and
+    the one-time enable link. `chronos.bat phone [setup|pair]`.
+  - Server: over Tailscale (Host = phone_host exactly) only /m/ and /phone/
+    answer. Bus: a change counter for the phone's long poll.
+  - Delivery: answered where asked; reminders, follow-ups and routine
+    results go to the PC if you're there, the phone if its app is open,
+    otherwise a notification. A phone turn whose reply lands after the phone
+    was put away, and an ask it's waiting on, also notify.
+  - App: Phone page (Tailscale status, turn access on/off, pair with QR,
+    paired phones with test and unpair), "on the phone" tags, Activity
+    filter "Phone".
+  - Tests: 268 pass (29 new), including an independent QR reader, the
+    phone's side of the push encryption, and every request over HTTP with
+    the Tailscale host. Live with the real model in a phone-sized browser:
+    pairing from the link, a reply streamed and its voice clips fetched and
+    played, an ask answered with Allow on the phone (logged "click on the
+    phone"), a spoken AAC/MP4 recording transcribed exactly by Whisper on
+    the PC (2.2 s round trip) and answered, a test notification and a
+    reply notification received by a stand-in push service and decrypted.
+  - Not verified: anything on a real iPhone (Tailscale isn't installed
+    yet): Apple's push service accepting the notifications, the Home Screen
+    app, the microphone in iOS Safari, the service worker (the in-app test
+    browser doesn't allow service workers at all, checked with a bare test
+    page), and the QR code scanned by a camera (it reads back exactly with
+    an independent decoder in the tests).
+- Next: install Tailscale on the PC and iPhone, pair, and check the four
+  unverified items on the phone itself.

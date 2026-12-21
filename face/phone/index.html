@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chronos">
+<meta name="theme-color" content="#040507">
+<link rel="manifest" href="/m/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/m/icon-180.png">
+<link rel="icon" href="/m/icon-192.png">
+<title>Chronos</title>
+<style>
+  :root {
+    --bg0: #040507; --bg1: #090b0f; --bg2: #0e1117; --bg3: #141821;
+    --line: #1c212b; --line2: #262c38;
+    --ink: #e4e8ee; --ink2: #b9c0cc; --muted: #8b94a3; --faint: #5a6170;
+    --accent: #6fc3df; --accent-dim: rgba(111,195,223,.14); --accent-line: rgba(111,195,223,.32);
+    --warn: #f0a73a; --bad: #e0867a; --good: #7fcfa0;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --vh: 100dvh;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg0); color: var(--ink); font: 16px/1.45 var(--ui); }
+  body { height: var(--vh); overflow: hidden; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .hidden { display: none !important; }
+
+  /* top */
+  header { padding: calc(env(safe-area-inset-top) + 8px) 14px 8px; display: flex; align-items: center; gap: 10px;
+           border-bottom: 1px solid var(--line); background: var(--bg1); }
+  .dial { width: 34px; height: 34px; flex: none; }
+  .dial .ring { fill: none; stroke: var(--accent-line); stroke-width: 2; transition: stroke .2s; }
+  body[data-state="listening"] .dial .ring { stroke: var(--good); }
+  body[data-state="thinking"] .dial .ring { stroke: var(--warn); }
+  body[data-state="speaking"] .dial .ring { stroke: var(--accent); }
+  .title { flex: 1; min-width: 0; }
+  .title b { display: block; font-weight: 600; letter-spacing: .02em; }
+  .title span { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iconbtn { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--ink2); }
+  .iconbtn:active { background: var(--bg3); }
+  .iconbtn svg { width: 22px; height: 22px; }
+  .looking { margin: 8px 14px 0; padding: 6px 10px; border-radius: 8px; background: rgba(224,134,122,.14);
+             color: var(--bad); font-size: 13px; }
+  .offline { margin: 8px 14px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg2); color: var(--ink2); font-size: 13px; border: 1px solid var(--line2); }
+
+  /* coming up */
+  .coming { display: flex; gap: 8px; overflow-x: auto; padding: 8px 14px 0; scrollbar-width: none; }
+  .coming::-webkit-scrollbar { display: none; }
+  .chip { flex: none; font-size: 12.5px; color: var(--ink2); background: var(--bg2); border: 1px solid var(--line);
+          border-radius: 999px; padding: 4px 10px; white-space: nowrap; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; }
+  .chip i { font-style: normal; color: var(--accent); margin-right: 6px; }
+
+  /* conversation */
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 10px;
+         -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .msg { max-width: 86%; padding: 9px 12px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.you { align-self: flex-end; background: var(--accent-dim); border: 1px solid var(--accent-line); border-bottom-right-radius: 5px; }
+  .msg.chronos { align-self: flex-start; background: var(--bg2); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+  .msg.note { align-self: center; background: none; color: var(--muted); font-size: 13px; padding: 2px 8px; text-align: center; }
+  .msg .tag { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+  .day { align-self: center; font-size: 12px; color: var(--faint); margin-top: 6px; }
+  .card { align-self: stretch; background: var(--bg1); border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; }
+  .card .head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); }
+  .card .head b { flex: 1; font-weight: 600; font-size: 14px; }
+  .card .head button { color: var(--muted); font-size: 13px; padding: 4px 6px; }
+  .card pre { margin: 0; padding: 10px 12px; font: 13px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); max-height: 50vh; overflow-y: auto; }
+  .empty { margin: auto; text-align: center; color: var(--muted); padding: 30px 20px; }
+  .empty b { display: block; color: var(--ink2); font-weight: 600; margin-bottom: 4px; }
+
+  /* a permission ask */
+  .ask { margin: 0 10px 8px; padding: 12px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--accent-line); }
+  .ask.high { border-color: rgba(240,167,58,.55); }
+  .ask .why { font-size: 12.5px; color: var(--muted); }
+  .ask .what { margin: 3px 0 8px; font-weight: 600; }
+  .ask details { font-size: 13px; color: var(--ink2); margin-bottom: 10px; }
+  .ask details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.4 var(--mono); max-height: 30vh; overflow-y: auto; margin: 6px 0 0; }
+  .ask .row { display: flex; gap: 10px; }
+  .ask .row button { flex: 1; padding: 12px; border-radius: 12px; font-weight: 600; }
+  .deny { background: var(--bg3); border: 1px solid var(--line2) !important; }
+  .allow { background: var(--accent); color: #031016 !important; }
+  .ask.high .allow { background: var(--warn); }
+
+  /* bottom */
+  footer { padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); border-top: 1px solid var(--line); background: var(--bg1);
+           display: flex; align-items: flex-end; gap: 8px; }
+  textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; padding: 11px 14px; border-radius: 22px;
+             background: var(--bg2); border: 1px solid var(--line2); color: var(--ink); font: 16px/1.35 var(--ui); outline: none; }
+  textarea:focus { border-color: var(--accent-line); }
+  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .round svg { width: 22px; height: 22px; }
+  #send { background: var(--accent); color: #031016; }
+  #send:disabled { background: var(--bg3); color: var(--faint); }
+  #stop { background: var(--bg3); border: 1px solid var(--line2); }
+  #mic { width: 56px; height: 56px; background: var(--bg3); border: 1px solid var(--accent-line); color: var(--accent);
+         -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #mic.on { background: var(--good); border-color: var(--good); color: #04140b; transform: scale(1.08); }
+  #mic svg { width: 26px; height: 26px; pointer-events: none; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 86px); transform: translateX(-50%);
+           background: var(--bg3); border: 1px solid var(--line2); color: var(--ink); padding: 8px 14px; border-radius: 10px;
+           font-size: 14px; max-width: 90vw; text-align: center; z-index: 30; }
+
+  /* sheets */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--bg1); border-top: 1px solid var(--line2);
+           border-radius: 18px 18px 0 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px); max-height: 85vh; overflow-y: auto; }
+  .sheet h3 { margin: 4px 0 12px; font-size: 17px; }
+  .sheet .item { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .sheet .item:last-child { border-bottom: 0; }
+  .sheet .item div { flex: 1; }
+  .sheet .item small { display: block; color: var(--muted); font-size: 13px; }
+  .pill { padding: 8px 14px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line2) !important; font-size: 14px; }
+  .pill.go { background: var(--accent); color: #031016; border-color: var(--accent) !important; font-weight: 600; }
+  .pill.bad { color: var(--bad); }
+  .switch { width: 50px; height: 30px; border-radius: 15px; background: var(--bg3); border: 1px solid var(--line2) !important; position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { left: 23px; background: #031016; }
+
+  /* pairing */
+  .pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px 26px; text-align: center; gap: 12px; }
+  .pair .big { width: 84px; height: 84px; }
+  .pair h1 { margin: 6px 0 0; font-size: 22px; font-weight: 600; }
+  .pair p { margin: 0; color: var(--ink2); max-width: 340px; }
+  .pair input { width: 220px; text-align: center; font: 26px/1 var(--mono); letter-spacing: .12em; padding: 12px; border-radius: 12px;
+                background: var(--bg2); border: 1px solid var(--line2); color: var(--ink); outline: none; }
+  .pair input:focus { border-color: var(--accent-line); }
+  .pair .err { color: var(--bad); min-height: 22px; font-size: 14px; }
+  .tip { margin: 8px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-dim); border: 1px solid var(--accent-line); font-size: 14px; color: var(--ink2); display: flex; gap: 10px; align-items: flex-start; }
+  .tip div { flex: 1; }
+</style>
+</head>
+<body data-state="idle">
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="dial" viewBox="0 0 40 40">
+    <circle class="ring" cx="20" cy="20" r="17"/>
+    <g stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round">
+      <line x1="20" y1="5.5" x2="20" y2="8.5"/><line x1="34.5" y1="20" x2="31.5" y2="20"/>
+      <line x1="20" y1="34.5" x2="20" y2="31.5"/><line x1="5.5" y1="20" x2="8.5" y2="20"/>
+    </g>
+    <g stroke="var(--ink)" stroke-width="2" stroke-linecap="round">
+      <line id="hh" x1="20" y1="20" x2="20" y2="12"/><line id="mh" x1="20" y1="20" x2="20" y2="8.5" stroke-width="1.4"/>
+    </g>
+    <circle cx="20" cy="20" r="1.8" fill="var(--warn)"/>
+  </symbol>
+</svg>
+
+<!-- pairing -->
+<section class="pair hidden" id="pairing">
+  <svg class="big"><use href="#dial"/></svg>
+  <h1>Pair this phone</h1>
+  <p>On your PC, open Chronos, go to <b>Phone</b> and press <b>Pair a phone</b>. Then enter the 8-digit code it shows.</p>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000">
+  <button class="pill go" id="pairBtn">Pair</button>
+  <div class="err" id="pairErr"></div>
+  <p style="font-size:13px;color:var(--muted)">Chronos runs on your PC and this phone reaches it over Tailscale, your own private network. Nothing is stored on this phone except a sign-in that only your PC accepts.</p>
+</section>
+
+<!-- the app -->
+<header class="hidden" id="top">
+  <svg class="dial"><use href="#dial"/></svg>
+  <div class="title"><b id="name">Chronos</b><span id="status">connecting…</span></div>
+  <button class="iconbtn" id="soundBtn" aria-label="Sound">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path id="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path id="mute" class="hidden" d="M16 9l5 6M21 9l-5 6"/></svg>
+  </button>
+  <button class="iconbtn" id="menuBtn" aria-label="Menu">
+    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+  </button>
+</header>
+<div class="offline hidden" id="offline">Can't reach your PC. Chronos runs there: check the PC is on, Chronos is running, and Tailscale is connected on both. Trying again…</div>
+<div class="looking hidden" id="looking">● Looking at your PC's screen</div>
+<div class="tip hidden" id="installTip"><div>Add Chronos to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from there; notifications only work that way.</div><button class="pill" id="tipClose">OK</button></div>
+<div class="coming hidden" id="coming"></div>
+<main class="hidden" id="feed"></main>
+<div class="ask hidden" id="ask">
+  <div class="why" id="askWhy"></div>
+  <div class="what" id="askWhat"></div>
+  <details id="askMore"><summary>Details</summary><pre id="askDetail"></pre></details>
+  <div class="row"><button class="deny" id="denyBtn">Don't</button><button class="allow" id="allowBtn">Allow</button></div>
+</div>
+<footer class="hidden" id="bar">
+  <textarea id="text" rows="1" placeholder="Ask Chronos…" enterkeyhint="send"></textarea>
+  <button class="round" id="send" aria-label="Send" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
+  <button class="round hidden" id="stop" aria-label="Stop">
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+  </button>
+  <button class="round" id="mic" aria-label="Hold to talk">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+  </button>
+</footer>
+
+<div class="sheet-bg hidden" id="sheetBg"></div>
+<div class="sheet hidden" id="sheet">
+  <h3>Chronos on this phone</h3>
+  <div class="item"><div>Speak replies here<small>Chronos's voice, sent from your PC. Off: words only.</small></div><button class="switch" id="soundSwitch" aria-label="Speak replies"></button></div>
+  <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups and routine results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
+  <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
+  <div class="item"><div>Microphone<small>Hold the microphone button to talk; it's only on while you hold it. What you say is turned into words on your PC.</small></div></div>
+  <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
+  <div class="item"><div><small>Chronos runs on your PC. When it's off or Chronos isn't running, this app can't reach it.</small></div></div>
+</div>
+<div class="toast hidden" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const H = { "X-Chronos-Phone": "1", "Content-Type": "application/json" };
+const standalone = !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+let me = null, pushKey = "", version = -1, lastClip = 0, firstState = true, histUpTo = 0, polling = null;
+let soundOn = localStorage.getItem("sound") !== "0";
+let busy = false, phoneTurn = false;
+const seenCaps = new Map(), seenCards = new Set();
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: H, body: JSON.stringify(body || {}), credentials: "same-origin" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `error ${r.status}`);
+  return j;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let toastTimer;
+function toast(msg, ms = 2600) {
+  const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+// keep the layout above the keyboard
+function fitViewport() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty("--vh", h + "px");
+}
+if (window.visualViewport) visualViewport.addEventListener("resize", fitViewport);
+fitViewport();
+
+// the dial shows the real time
+function tickDial() {
+  const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60, h = (d.getHours() % 12) + m / 60;
+  const set = (id, deg, len) => document.querySelectorAll("#" + id).forEach(el => {
+    const a = deg * Math.PI / 180; el.setAttribute("x2", 20 + len * Math.sin(a)); el.setAttribute("y2", 20 - len * Math.cos(a));
+  });
+  set("hh", h * 30, 8); set("mh", m * 6, 11.5);
+}
+setInterval(tickDial, 20000); tickDial();
+
+// ---- pairing ----------------------------------------------------------------
+function showPairing(msg) {
+  ["#top", "#feed", "#bar", "#coming", "#ask", "#offline", "#looking"].forEach(s => $(s).classList.add("hidden"));
+  $("#pairing").classList.remove("hidden");
+  $("#pairErr").textContent = msg || "";
+}
+async function pair(code) {
+  $("#pairErr").textContent = "";
+  try {
+    await post("/phone/pair", { code });
+    history.replaceState(null, "", "/m/");
+    if (!standalone) $("#installTip").classList.remove("hidden");
+    await start();
+  } catch (e) { $("#pairErr").textContent = e.message; }
+}
+$("#pairBtn").onclick = () => pair($("#code").value);
+$("#code").addEventListener("keydown", e => { if (e.key === "Enter") pair($("#code").value); });
+$("#tipClose").onclick = () => $("#installTip").classList.add("hidden");
+
+// ---- audio: Chronos's voice, a sentence at a time ---------------------------------
+let ctx = null, playHead = 0, sources = [], chain = Promise.resolve();
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback";   // plays with the silent switch on
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume();
+  } catch (_) {}
+}
+document.addEventListener("touchend", unlockAudio, { passive: true });
+document.addEventListener("click", unlockAudio);
+async function playClip(seq) {
+  if (!ctx || !soundOn) return;
+  try {
+    const r = await fetch(`/phone/audio?seq=${seq}`, { credentials: "same-origin" });
+    if (!r.ok) return;
+    const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+    const d = buf.getChannelData(0), lim = Math.min(d.length, buf.sampleRate * 0.15);
+    let i = 0; while (i < lim && Math.abs(d[i]) < 0.004) i++;          // the encoder's lead-in silence
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    const at = Math.max(ctx.currentTime + 0.03, playHead), off = i / buf.sampleRate;
+    src.start(at, off);
+    playHead = at + buf.duration - off;
+    sources.push(src);
+    src.onended = () => { sources = sources.filter(s => s !== src); render(); };
+  } catch (_) {}
+}
+function stopAudio() {
+  sources.forEach(s => { try { s.stop(); } catch (_) {} });
+  sources = []; playHead = 0; chain = Promise.resolve();
+}
+const playing = () => sources.length > 0;
+
+function setSound(on) {
+  soundOn = on; localStorage.setItem("sound", on ? "1" : "0");
+  $("#soundSwitch").classList.toggle("on", on);
+  $("#waves").classList.toggle("hidden", !on); $("#mute").classList.toggle("hidden", on);
+  if (!on) stopAudio(); else unlockAudio();
+  restartPoll();
+}
+$("#soundBtn").onclick = () => { setSound(!soundOn); toast(soundOn ? "Replies will be spoken here" : "Words only"); };
+$("#soundSwitch").onclick = () => setSound(!soundOn);
+
+// ---- conversation -------------------------------------------------------------------
+function atBottom() { const f = $("#feed"); return f.scrollHeight - f.scrollTop - f.clientHeight < 80; }
+function scrollDown(force) { const f = $("#feed"); if (force || atBottom()) requestAnimationFrame(() => f.scrollTop = f.scrollHeight); }
+function bubble(who, text, tag) {
+  const el = document.createElement("div");
+  el.className = "msg " + who;
+  if (tag) { const t = document.createElement("span"); t.className = "tag"; t.textContent = tag; el.appendChild(t); }
+  el.appendChild(document.createTextNode(text));
+  $("#feed").appendChild(el);
+  return el;
+}
+function setBubble(el, text) { el.lastChild.nodeValue = text; }
+let lastDay = "";
+function dayLine(t) {
+  const d = new Date(t * 1000), label = d.toDateString() === new Date().toDateString() ? "Today"
+    : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+  if (label !== lastDay) { lastDay = label; const el = document.createElement("div"); el.className = "day"; el.textContent = label; $("#feed").appendChild(el); }
+}
+async function loadHistory() {
+  $("#feed").innerHTML = ""; lastDay = "";
+  try {
+    const r = await fetch("/phone/history?limit=40", { credentials: "same-origin" });
+    const turns = (await r.json()).turns || [];
+    for (const t of turns) {
+      dayLine(t.t);
+      const routine = (t.you || "").startsWith("(routine) ");
+      if (t.you && !routine) bubble("you", t.you, t.source === "phone" ? "" : "on the PC");
+      if (t.chronos) bubble("chronos", t.chronos, routine ? t.you.slice(10) : "");
+      histUpTo = Math.max(histUpTo, t.t || 0);
+    }
+    if (!turns.length) {
+      const e = document.createElement("div"); e.className = "empty"; e.id = "emptyNote";
+      e.innerHTML = "<b>Chronos is listening.</b>Type, or hold the microphone and talk.";
+      $("#feed").appendChild(e);
+    }
+  } catch (_) {}
+  scrollDown(true);
+}
+function addCard(c) {
+  if (seenCards.has(c.seq)) return; seenCards.add(c.seq);
+  const el = document.createElement("div"); el.className = "card"; el.dataset.seq = c.seq;
+  const head = document.createElement("div"); head.className = "head";
+  const b = document.createElement("b"); b.textContent = c.title || "On screen";
+  const x = document.createElement("button"); x.textContent = "Close";
+  x.onclick = () => { el.remove(); post("/phone/dismiss", { seq: c.seq }).catch(() => {}); };
+  const pre = document.createElement("pre"); pre.textContent = c.text || "";
+  head.append(b, x); el.append(head, pre); $("#feed").appendChild(el);
+}
+
+const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
+let last = null;
+function render(s) {
+  s = s || last; if (!s) return; last = s;
+  const empty = $("#emptyNote");
+  for (const c of s.captions || []) {
+    if (c.ts < histUpTo) continue;                   // already in the history above
+    const known = seenCaps.get(c.seq);
+    if (known) { if (known.text !== c.text) { setBubble(known.el, c.text); known.text = c.text; scrollDown(); } continue; }
+    if (empty) empty.remove();
+    dayLine(c.ts);
+    seenCaps.set(c.seq, { el: bubble(c.who === "you" ? "you" : "chronos", c.text), text: c.text });
+    scrollDown(c.who === "you");
+  }
+  for (const c of s.cards || []) if (c.ts >= histUpTo || !firstState) addCard(c);
+  const shown = new Set((s.cards || []).map(c => c.seq));
+  document.querySelectorAll(".card").forEach(el => { if (!shown.has(+el.dataset.seq)) el.remove(); });
+
+  phoneTurn = s.phone_turn;
+  const state = playing() ? "speaking" : s.state;
+  document.body.dataset.state = state;
+  busy = state === "thinking" || state === "speaking" || playing();
+  let status = !s.brain ? "brain not connected" : (LABEL[state] || state) + (s.activity ? " · " + s.activity : "");
+  if (s.state === "speaking" && !phoneTurn && !playing()) status = "speaking on the PC";
+  $("#status").textContent = status;
+  $("#looking").classList.toggle("hidden", !s.looking);
+
+  const coming = s.coming || [];
+  $("#coming").classList.toggle("hidden", !coming.length);
+  $("#coming").replaceChildren(...coming.map(i => {
+    const c = document.createElement("span"); c.className = "chip";
+    const w = document.createElement("i"); w.textContent = i.when; c.append(w, document.createTextNode(i.text)); return c;
+  }));
+
+  const p = s.pending;
+  $("#ask").classList.toggle("hidden", !p);
+  if (p && $("#ask").dataset.id !== p.id) {
+    $("#ask").dataset.id = p.id;
+    $("#ask").classList.toggle("high", p.tier === "high");
+    $("#askWhy").textContent = p.reason ? `Chronos asks first: it ${p.reason}` : "Chronos asks first";
+    $("#askWhat").textContent = p.what.charAt(0).toUpperCase() + p.what.slice(1) + "?";
+    $("#askDetail").textContent = p.detail || "";
+    $("#askMore").classList.toggle("hidden", !p.detail); $("#askMore").open = false;
+    if (navigator.vibrate) navigator.vibrate(40);
+  }
+  updateButtons();
+}
+function updateButtons() {
+  const hasText = $("#text").value.trim().length > 0;
+  $("#send").disabled = !hasText;
+  const showStop = busy && !hasText;
+  $("#stop").classList.toggle("hidden", !showStop);
+  $("#send").classList.toggle("hidden", showStop);
+}
+async function answer(allow) {
+  const id = $("#ask").dataset.id; if (!id) return;
+  $("#ask").classList.add("hidden");
+  try { await post("/phone/permit", { id, allow }); } catch (e) { toast(e.message); }
+}
+$("#allowBtn").onclick = () => answer(true);
+$("#denyBtn").onclick = () => answer(false);
+
+// ---- the long poll ------------------------------------------------------------------------
+function restartPoll() { if (polling) polling.abort(); }
+async function poll() {
+  while (true) {
+    if (document.hidden) { await sleep(500); continue; }
+    polling = new AbortController();
+    try {
+      const r = await fetch(`/phone/state?v=${version}&clip=${lastClip}&voice=${soundOn ? 1 : 0}`,
+                            { credentials: "same-origin", cache: "no-store", signal: polling.signal });
+      if (r.status === 401) { showPairing("This phone isn't paired any more."); return; }
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json();
+      $("#offline").classList.add("hidden");
+      version = s.version;
+      for (const c of s.clips || []) {
+        if (c.seq <= lastClip) continue;
+        lastClip = c.seq;
+        if (!firstState && soundOn && s.phone_turn !== undefined) chain = chain.then(() => playClip(c.seq));
+      }
+      render(s);
+      firstState = false;
+    } catch (e) {
+      if (e.name === "AbortError") { version = -1; continue; }
+      $("#offline").classList.remove("hidden");
+      $("#status").textContent = "offline";
+      await sleep(3000);
+    }
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    fetch("/phone/hidden", { method: "POST", headers: H, body: "{}", keepalive: true, credentials: "same-origin" }).catch(() => {});
+    restartPoll();
+  } else { version = -1; restartPoll(); }
+});
+
+// ---- typing --------------------------------------------------------------------------------
+const ta = $("#text");
+function grow() { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 140) + "px"; updateButtons(); }
+ta.addEventListener("input", grow);
+ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+async function send() {
+  const text = ta.value.trim(); if (!text) return;
+  unlockAudio(); stopAudio();
+  ta.value = ""; grow();
+  try { await post("/phone/ask", { text }); } catch (e) { toast(e.message); ta.value = text; grow(); }
+}
+$("#send").onclick = send;
+$("#stop").onclick = async () => { stopAudio(); try { await post("/phone/interrupt"); } catch (_) {} };
+
+// ---- hold to talk -------------------------------------------------------------------------------
+let rec = null, stream = null, chunks = [], recAt = 0, holding = false;
+async function micDown(e) {
+  e.preventDefault();
+  if (holding) return;
+  holding = true; unlockAudio();
+  if (!navigator.mediaDevices || !window.MediaRecorder) { holding = false; toast("This browser can't record here. Open Chronos from your Home Screen."); return; }
+  $("#mic").classList.add("on");
+  if (playing() || (busy && !(last && last.pending))) { stopAudio(); post("/phone/interrupt").catch(() => {}); }
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (_) {
+    holding = false; $("#mic").classList.remove("on");
+    toast("Microphone not allowed. Settings › Safari (or this app) › Microphone.");
+    return;
+  }
+  if (!holding) { stopStream(); return; }               // let go before the mic was ready
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  chunks = []; rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+  rec.start(); recAt = Date.now();
+  $("#status").textContent = "listening";
+  document.body.dataset.state = "listening";
+}
+function stopStream() {
+  if (stream) stream.getTracks().forEach(t => t.stop());          // the mic is off the moment you let go
+  stream = null;
+  if (navigator.audioSession) navigator.audioSession.type = "playback";
+}
+async function micUp(e) {
+  if (e) e.preventDefault();
+  if (!holding) return;
+  holding = false; $("#mic").classList.remove("on");
+  const r = rec; rec = null;
+  if (!r) return;
+  await new Promise(res => { r.onstop = res; r.stop(); });
+  stopStream();
+  if (Date.now() - recAt < 400) { toast("Hold the button while you talk"); render(); return; }
+  const blob = new Blob(chunks, { type: r.mimeType || "audio/mp4" });
+  $("#status").textContent = "transcribing";
+  document.body.dataset.state = "thinking";
+  try {
+    const resp = await fetch("/phone/listen", { method: "POST", credentials: "same-origin",
+      headers: { "X-Chronos-Phone": "1", "Content-Type": blob.type || "application/octet-stream" }, body: blob });
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok) toast(j.error || "Couldn't send that");
+    else if (!j.text) toast("Sorry, I didn't catch that");
+  } catch (_) { toast("Couldn't reach your PC"); }
+  render();
+}
+const mic = $("#mic");
+mic.addEventListener("pointerdown", micDown);
+["pointerup", "pointercancel", "pointerleave"].forEach(n => mic.addEventListener(n, micUp));
+mic.addEventListener("contextmenu", e => e.preventDefault());
+
+// ---- menu, notifications, unpair ------------------------------------------------------------------
+function openSheet(on) { $("#sheet").classList.toggle("hidden", !on); $("#sheetBg").classList.toggle("hidden", !on); if (on) refreshPush(); }
+$("#menuBtn").onclick = () => openSheet(true);
+$("#sheetBg").onclick = () => openSheet(false);
+function u8(b64) {
+  const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function currentSub() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return undefined;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+async function refreshPush() {
+  const sub = await currentSub().catch(() => undefined);
+  const btn = $("#pushBtn");
+  if (sub === undefined) {
+    $("#pushNote").textContent = standalone ? "This phone's browser can't receive them."
+      : "Add Chronos to your Home Screen first (Share › Add to Home Screen); they work from there.";
+    btn.classList.add("hidden"); $("#pushTestRow").classList.add("hidden"); return;
+  }
+  btn.classList.remove("hidden");
+  const on = !!sub && me && me.notifications;
+  btn.textContent = on ? "Turn off" : "Turn on";
+  btn.classList.toggle("go", !on);
+  $("#pushNote").textContent = on ? "On: reminders, follow-ups, routine results and questions reach you here when the app is closed."
+    : "Reminders, follow-ups and routine results when the app is closed.";
+  $("#pushTestRow").classList.toggle("hidden", !on);
+}
+$("#pushBtn").onclick = async () => {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && me.notifications) {
+      await sub.unsubscribe(); await post("/phone/push", { subscription: null }); me.notifications = false;
+      toast("Notifications off");
+    } else {
+      if ((await Notification.requestPermission()) !== "granted") { toast("Notifications weren't allowed. Settings › Notifications › Chronos."); return; }
+      sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(pushKey) });
+      await post("/phone/push", { subscription: sub.toJSON() }); me.notifications = true;
+      toast("Notifications on");
+    }
+  } catch (e) { toast(e.message || "Couldn't change notifications"); }
+  refreshPush();
+};
+$("#pushTest").onclick = async () => { try { await post("/phone/test"); toast("Sent. It should arrive in a moment."); } catch (e) { toast(e.message); } };
+$("#unpairBtn").onclick = async () => {
+  if ($("#unpairBtn").dataset.armed !== "1") { $("#unpairBtn").dataset.armed = "1"; $("#unpairBtn").textContent = "Tap again"; return; }
+  try { const sub = await currentSub(); if (sub) await sub.unsubscribe(); } catch (_) {}
+  try { await post("/phone/unpair"); } catch (_) {}
+  openSheet(false); showPairing("Unpaired. Pair again with a new code from your PC.");
+};
+
+// ---- start -----------------------------------------------------------------------------------------------
+async function start() {
+  let hello;
+  try {
+    const r = await fetch("/phone/hello", { credentials: "same-origin", cache: "no-store" });
+    hello = await r.json();
+  } catch (_) {
+    $("#pairing").classList.add("hidden");
+    ["#top", "#offline"].forEach(s => $(s).classList.remove("hidden"));
+    $("#status").textContent = "offline";
+    await sleep(4000); return start();
+  }
+  if (!hello.paired) {
+    const m = location.hash.match(/pair=(\d{8})/);
+    if (m) { $("#code").value = m[1]; return pair(m[1]); }
+    return showPairing();
+  }
+  me = hello.device; pushKey = hello.push_key;
+  $("#name").textContent = hello.name || "Chronos";
+  $("#devName").textContent = `${me.name}, paired ${new Date(me.created * 1000).toLocaleDateString()}`;
+  $("#pairing").classList.add("hidden");
+  ["#top", "#feed", "#bar"].forEach(s => $(s).classList.remove("hidden"));
+  setSound(soundOn);
+  await loadHistory();
+  poll();
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => {});
+start();
+</script>
+</body>
+</html>

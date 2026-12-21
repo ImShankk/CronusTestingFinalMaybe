@@ -37,6 +37,7 @@ if /i "%~1"=="face"    ( "%PY%" -m chronos face --demo & goto :done )
 if /i "%~1"=="bench"   ( "%PY%" scripts\bench_voice.py %2 %3 & goto :done )
 if /i "%~1"=="voicelab" ( "%PY%" voicelab\run.py %2 %3 %4 %5 & goto :done )
 if /i "%~1"=="memory"  ( "%PY%" -m chronos memory %2 %3 %4 %5 %6 %7 %8 %9 & goto :done )
+if /i "%~1"=="phone"   ( "%PY%" -m chronos phone %2 & goto :done )
 "%PY%" -m chronos talk --app %*
 goto :done
 

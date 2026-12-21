@@ -82,3 +82,32 @@ def test_a_yes_is_remembered_but_high_risk_is_always_asked(tmp_path, monkeypatch
         a.mouth.shutdown()
     ev = [e for e in activity.recent(20) if e["kind"] == "permission"]
     assert ("allowed", "remembered") in [(e["decision"], e["by"]) for e in ev]
+
+
+def test_two_asks_at_once_become_one(tmp_path, monkeypatch):
+    """Two emails read side by side: one question, and the yes covers both."""
+    from chronos import app as app_mod
+    from chronos.config import load
+    from test_flow import FakeEngine, until
+    monkeypatch.setattr(app_mod, "STATE_DIR", tmp_path)
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    cfg = load()
+    cfg.update(face_port=port, permission_mode="ask", vault_dir=str(tmp_path / "vault"))
+    a = app_mod.Chronos(cfg, text_only=True, mute=True, open_browser=False)
+    a.mouth.engine = FakeEngine()
+
+    async def go():
+        a.loop = asyncio.get_running_loop()
+        t1 = asyncio.create_task(a._gate("mcp__claude_ai_Gmail__get_message", {"id": "1"}, None))
+        t2 = asyncio.create_task(a._gate("mcp__claude_ai_Gmail__get_message", {"id": "2"}, None))
+        await until(lambda: a.pending is not None)
+        assert a.pending["what"].startswith("read your Gmail")
+        a._answer_pending(True)
+        assert (await t1).behavior == "allow" and (await t2).behavior == "allow"
+
+    try:
+        asyncio.run(go())
+    finally:
+        a.mouth.shutdown()
+    ev = [(e["decision"], e["by"]) for e in activity.recent(20) if e["kind"] == "permission"]
+    assert ev[-2:] == [("approved", "click"), ("allowed", "remembered")]

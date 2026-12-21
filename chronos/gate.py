@@ -10,6 +10,7 @@ are asked even after "stop asking for permission".
 from __future__ import annotations
 
 import os
+import re
 from urllib.parse import urlparse
 
 from chronos import risk as risk_mod
@@ -99,7 +100,10 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
     if tool.startswith("mcp__"):
         parts = tool.split("__")
         server, name = (parts[1], parts[-1]) if len(parts) >= 3 else ("", tool)
-        return f"use {name.replace('_', ' ')} from {server}", repr(ti)[:1500]
+        account = re.sub(r"^claude_ai_", "", server).replace("_", " ")
+        if risk_mod.classify_mcp(tool, ti).reason == risk_mod.ACCOUNT_READ:
+            return f"read your {account} ({name.replace('_', ' ')})", repr(ti)[:1500]
+        return f"use {name.replace('_', ' ')} on your {account}", repr(ti)[:1500]
     return f"use the {tool} tool", repr(ti)[:1500]
 
 

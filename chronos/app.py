@@ -168,6 +168,7 @@ class Chronos:
         self.server.api = DesktopApi(self)
         self.devices = phone.Devices(STATE_DIR / "phone.json")
         self.approvals = approvals.Approvals(STATE_DIR / "approvals.json")
+        self._ask_lock = None
         self.push_keys = webpush.Keys(STATE_DIR / "push_key.pem")
         self.server.phone = phone.PhoneApi(self)
         self.server.phone_host = lambda: self.cfg.get("phone_host") or ""
@@ -279,13 +280,26 @@ class Chronos:
             return PermissionResultDeny(
                 message="This is a background memory checkpoint with nobody here to ask, so only "
                         "memory writes and reads are allowed. Skip this step.", interrupt=False)
+        # one question at a time: Chronos often reaches for the same thing twice
+        # at once (two emails read side by side), and once you've said yes to
+        # the first, the second shouldn't ask
+        if self._ask_lock is None:
+            self._ask_lock = asyncio.Lock()
+        async with self._ask_lock:
+            if self.approvals.has(key):
+                log(f"[perm] {r.tier} risk, allowed: approved just now ({key}): {what}")
+                activity.record("permission", decision="allowed", by="remembered", **entry)
+                return PermissionResultAllow()
+            return await self._ask(r, what, detail, entry, key)
+
+    async def _ask(self, r, what, detail, entry, key):
         log(f"[perm] {r.tier} risk ({r.reason}), asking: {what} | {detail[:400]}")
         pid = secrets.token_hex(4)
         self.pending = {"id": pid, "fut": self.loop.create_future(),
                         "asked_at": time.monotonic(), "what": what}
         self.bus.set_pending(pid, what, detail, tier=r.tier, reason=r.reason)
         self.mouth.set_ticking(False)
-        self.speak(gate.ask_line(what, r))
+        self.speak(gate.ask_line(what, r) + (" A yes covers next time too." if key else ""))
         if self.mouth.target == "phone" and not self._on_phone():
             self.notify("ask", f"{self.name} needs a yes", f"Okay to {what}?", tag="ask")
         answer, approved = None, False

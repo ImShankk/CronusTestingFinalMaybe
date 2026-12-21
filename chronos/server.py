@@ -40,7 +40,9 @@ PHONE_FILES = {"": ("index.html", "text/html; charset=utf-8"),
                "manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
                "icon-180.png": ("icon-180.png", "image/png"),
                "icon-192.png": ("icon-192.png", "image/png"),
-               "icon-512.png": ("icon-512.png", "image/png")}
+               "icon-512.png": ("icon-512.png", "image/png"),
+               # Chronos's voice on screen (Newsreader, SIL Open Font License)
+               "newsreader.woff2": ("newsreader.woff2", "font/woff2")}
 
 
 class FaceServer:
@@ -97,7 +99,8 @@ class FaceServer:
                     item = PHONE_FILES.get(path[3:])
                     if method != "GET" or item is None or not (PHONE_DIR / item[0]).is_file():
                         return self._send(b"not found", "text/plain", 404)
-                    return self._send((PHONE_DIR / item[0]).read_bytes(), item[1])
+                    keep = {"Cache-Control": "max-age=2592000"} if item[1].startswith("font/") else None
+                    return self._send((PHONE_DIR / item[0]).read_bytes(), item[1], extra=keep)
                 if server.phone is None:
                     return self._send(b'{"error":"not available"}', "application/json", 503)
                 body = b""
@@ -116,7 +119,8 @@ class FaceServer:
                 for k, v in (extra or {}).items():
                     self.send_header(k, v)
                 self.send_header("Content-Type", ctype)
-                self.send_header("Cache-Control", "no-store")
+                if "Cache-Control" not in (extra or {}):
+                    self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

@@ -1,8 +1,8 @@
 // Chronos phone app: keeps the app's own page for when the PC can't be
 // reached (it then says so), and shows notifications. Conversations and
 // everything under /phone/ always come live from the PC, never from here.
-const SHELL = "chronos-shell-v1";
-const FILES = ["/m/", "/m/manifest.webmanifest", "/m/icon-180.png", "/m/icon-192.png"];
+const SHELL = "chronos-shell-v2";
+const FILES = ["/m/", "/m/manifest.webmanifest", "/m/icon-180.png", "/m/icon-192.png", "/m/newsreader.woff2"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).catch(() => {}));

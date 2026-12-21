@@ -7,146 +7,272 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Chronos">
-<meta name="theme-color" content="#040507">
+<meta name="theme-color" content="#0b0a09">
 <link rel="manifest" href="/m/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/m/icon-180.png">
 <link rel="icon" href="/m/icon-192.png">
+<link rel="preload" href="/m/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <title>Chronos</title>
 <style>
+  /* Chronos on the phone: a brass instrument in a dark study.
+     Warm night surfaces, one brass accent, ivory ink. Chronos's own words are
+     set in a book face (Newsreader); everything you touch stays the system
+     face, so it still feels like an iPhone. */
+  @font-face { font-family: "Newsreader"; src: url("/m/newsreader.woff2") format("woff2");
+               font-weight: 200 800; font-style: normal; font-display: swap; }
   :root {
-    --bg0: #040507; --bg1: #090b0f; --bg2: #0e1117; --bg3: #141821;
-    --line: #1c212b; --line2: #262c38;
-    --ink: #e4e8ee; --ink2: #b9c0cc; --muted: #8b94a3; --faint: #5a6170;
-    --accent: #6fc3df; --accent-dim: rgba(111,195,223,.14); --accent-line: rgba(111,195,223,.32);
-    --warn: #f0a73a; --bad: #e0867a; --good: #7fcfa0;
+    --night0: #0b0a09; --night1: #131210; --night2: #1b1916; --night3: #25221e; --night4: #302c27;
+    --rule: rgba(240,226,200,.07); --rule2: rgba(240,226,200,.12); --rule3: rgba(240,226,200,.2);
+    --ink: #f1ebe0; --ink2: rgba(241,235,224,.74); --muted: rgba(241,235,224,.54); --faint: rgba(241,235,224,.34);
+    --brass: #d8ae62; --brass-hi: #ecc77f; --brass-ink: #1e1407;
+    --brass-soft: rgba(216,174,98,.13); --brass-line: rgba(216,174,98,.34);
+    --patina: #86c7a8; --patina-soft: rgba(134,199,168,.16);
+    --amber: #eda04f; --amber-soft: rgba(237,160,79,.14); --amber-line: rgba(237,160,79,.45);
+    --oxide: #e48b74; --oxide-soft: rgba(228,139,116,.13);
+    /* the old names, still used by a few inline styles */
+    --accent: var(--brass); --accent-dim: var(--brass-soft); --accent-line: var(--brass-line);
+    --warn: var(--amber); --bad: var(--oxide); --good: var(--patina); --ink2-old: var(--ink2);
+    --voice: "Newsreader", "Iowan Old Style", Georgia, serif;
     --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --gutter: 20px;
+    --ease: cubic-bezier(.16, 1, .3, 1);
     --vh: 100dvh;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg0); color: var(--ink); font: 16px/1.45 var(--ui); }
-  body { height: var(--vh); overflow: hidden; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; background: var(--night0); color: var(--ink); font: 16px/1.45 var(--ui); }
+  body { height: var(--vh); overflow: hidden; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased;
+         caret-color: var(--brass); }
+  ::selection { background: rgba(216,174,98,.32); color: var(--ink); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--brass); outline-offset: 2px; }
+  textarea:focus-visible, .pair input:focus-visible { outline: none; }     /* their field's border shows focus */
   .hidden { display: none !important; }
+  svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7;
+          stroke-linecap: round; stroke-linejoin: round; }
 
-  /* top */
-  header { padding: calc(env(safe-area-inset-top) + 8px) 14px 8px; display: flex; align-items: center; gap: 10px;
-           border-bottom: 1px solid var(--line); background: var(--bg1); }
-  .dial { width: 34px; height: 34px; flex: none; }
-  .dial .ring { fill: none; stroke: var(--accent-line); stroke-width: 2; transition: stroke .2s; }
-  body[data-state="listening"] .dial .ring { stroke: var(--good); }
-  body[data-state="thinking"] .dial .ring { stroke: var(--warn); }
-  body[data-state="speaking"] .dial .ring { stroke: var(--accent); }
+  /* ---- top -------------------------------------------------------------------------- */
+  header { padding: calc(env(safe-area-inset-top) + 6px) 12px 10px var(--gutter); display: flex; align-items: center; gap: 12px;
+           background: var(--night0); position: relative; z-index: 2; }
+  .dial { width: 40px; height: 40px; flex: none; overflow: visible; }
   .title { flex: 1; min-width: 0; }
-  .title b { display: block; font-weight: 600; letter-spacing: .02em; }
-  .title span { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .iconbtn { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--ink2); }
-  .iconbtn:active { background: var(--bg3); }
+  .title b { display: block; font: 500 22px/1.1 var(--voice); letter-spacing: -.01em; }
+  .title span { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: var(--muted);
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none;
+                        transition: background .3s; }
+  body[data-state="idle"] .title span::before { background: var(--brass); }
+  body[data-state="listening"] .title span::before { background: var(--patina); }
+  body[data-state="thinking"] .title span::before { background: var(--brass-hi); animation: blink 1.2s ease-in-out infinite; }
+  body[data-state="speaking"] .title span::before { background: var(--brass-hi); }
+  .iconbtn { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--ink2); }
+  .iconbtn:active { background: var(--night2); }
   .iconbtn svg { width: 22px; height: 22px; }
-  .looking { margin: 8px 14px 0; padding: 6px 10px; border-radius: 8px; background: rgba(224,134,122,.14);
-             color: var(--bad); font-size: 13px; }
-  .offline { margin: 8px 14px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg2); color: var(--ink2); font-size: 13px; border: 1px solid var(--line2); }
 
-  /* coming up */
-  .coming { display: flex; gap: 8px; overflow-x: auto; padding: 8px 14px 0; scrollbar-width: none; }
+  /* the dial: a live clock whose halo shows what Chronos is doing */
+  .dial .face { fill: var(--night1); stroke: var(--rule3); stroke-width: 1; }
+  .dial .halo { fill: none; stroke: var(--brass-line); stroke-width: 1.6; transform-origin: 20px 20px;
+                transition: stroke .3s, opacity .3s; }
+  body[data-state="listening"] .dial .halo { stroke: var(--patina); animation: breathe 1.6s ease-in-out infinite; }
+  body[data-state="thinking"] .dial .halo { stroke: var(--brass-hi); stroke-dasharray: 26 92; animation: sweep 1.1s linear infinite; }
+  body[data-state="speaking"] .dial .halo { stroke: var(--brass-hi); animation: breathe .9s ease-in-out infinite; }
+  @keyframes sweep { to { transform: rotate(360deg); } }
+  @keyframes breathe { 50% { opacity: .35; } }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  .banner { margin: 0 var(--gutter) 10px; padding: 10px 12px; border-radius: 14px; font-size: 14px; line-height: 1.4;
+            display: flex; gap: 10px; align-items: flex-start; }
+  .banner svg { margin-top: 1px; }
+  .offline { background: var(--night2); color: var(--ink2); border: 1px solid var(--rule2); }
+  .offline svg { color: var(--oxide); }
+  .looking { background: var(--oxide-soft); color: var(--oxide); border: 1px solid rgba(228,139,116,.3); font-weight: 500;
+             align-items: center; }
+  .looking::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--oxide); flex: none;
+                     animation: blink 1.4s ease-in-out infinite; }
+
+  /* ---- coming up ------------------------------------------------------------------------ */
+  .coming { display: flex; gap: 8px; overflow-x: auto; padding: 0 var(--gutter) 10px; scrollbar-width: none; flex: none;
+            scroll-padding: 0 var(--gutter); }
   .coming::-webkit-scrollbar { display: none; }
-  .chip { flex: none; font-size: 12.5px; color: var(--ink2); background: var(--bg2); border: 1px solid var(--line);
-          border-radius: 999px; padding: 4px 10px; white-space: nowrap; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; }
-  .chip i { font-style: normal; color: var(--accent); margin-right: 6px; }
+  .chip { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px 9px; border-radius: 14px;
+          background: var(--night1); border: 1px solid var(--rule2); max-width: 72vw; }
+  .chip i { font: 600 12px/1.2 var(--ui); font-style: normal; color: var(--brass); font-variant-numeric: tabular-nums;
+            display: flex; align-items: center; gap: 5px; }
+  .chip i svg { width: 12px; height: 12px; stroke-width: 2; }
+  .chip span { font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* conversation */
-  main { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 10px;
-         -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-  .msg { max-width: 86%; padding: 9px 12px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .msg.you { align-self: flex-end; background: var(--accent-dim); border: 1px solid var(--accent-line); border-bottom-right-radius: 5px; }
-  .msg.chronos { align-self: flex-start; background: var(--bg2); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
-  .msg.note { align-self: center; background: none; color: var(--muted); font-size: 13px; padding: 2px 8px; text-align: center; }
-  .msg .tag { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
-  .day { align-self: center; font-size: 12px; color: var(--faint); margin-top: 6px; }
-  .card { align-self: stretch; background: var(--bg1); border: 1px solid var(--line2); border-radius: 12px; overflow: hidden; }
-  .card .head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); }
-  .card .head b { flex: 1; font-weight: 600; font-size: 14px; }
-  .card .head button { color: var(--muted); font-size: 13px; padding: 4px 6px; }
-  .card pre { margin: 0; padding: 10px 12px; font: 13px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); max-height: 50vh; overflow-y: auto; }
-  .empty { margin: auto; text-align: center; color: var(--muted); padding: 30px 20px; }
-  .empty b { display: block; color: var(--ink2); font-weight: 600; margin-bottom: 4px; }
+  /* ---- conversation --------------------------------------------------------------------- */
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px var(--gutter) 24px; display: flex; flex-direction: column;
+         -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+         -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+                 mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+  main > * { flex-shrink: 0; }      /* a scrolling column: nothing in it may be squeezed */
+  .msg { overflow-wrap: anywhere; white-space: pre-wrap; animation: rise .42s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .msg .tag { display: flex; align-items: center; gap: 6px; font: 500 12px/1.3 var(--ui); color: var(--muted); white-space: normal; }
+  /* what you said: a compact bubble, right */
+  .msg.you { align-self: flex-end; max-width: 84%; margin-top: 22px; padding: 10px 15px; border-radius: 20px 20px 6px 20px;
+             background: var(--night3); color: var(--ink); font-size: 16px; line-height: 1.4; }
+  .msg.you .tag { margin-bottom: 3px; color: var(--faint); }
+  /* what Chronos said: its voice, set as prose */
+  .msg.chronos { align-self: flex-start; max-width: 96%; margin-top: 14px; font: 400 18.5px/1.48 var(--voice); color: var(--ink);
+                 letter-spacing: -.003em; }
+  .msg.you + .msg.chronos { margin-top: 12px; }
+  .msg.chronos .tag { margin-bottom: 4px; color: var(--brass); }
+  .msg.chronos .tag svg { width: 14px; height: 14px; }
+  /* a reminder going off */
+  .msg.chronos.remind { align-self: stretch; max-width: none; margin-top: 16px; padding: 12px 14px 13px; border-radius: 16px;
+                        background: var(--brass-soft); border: 1px solid var(--brass-line); font-size: 18px; }
+  .msg.note { align-self: center; color: var(--muted); font-size: 13px; padding: 2px 8px; text-align: center; margin-top: 10px; }
+  .day { align-self: stretch; display: flex; align-items: center; gap: 12px; margin: 28px 0 4px; font: 600 11px/1 var(--ui);
+         letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
+  .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  main > .day:first-child { margin-top: 6px; }
+  .card { align-self: stretch; margin-top: 14px; background: var(--night1); border: 1px solid var(--rule2); border-radius: 16px;
+          overflow: hidden; animation: rise .42s var(--ease) both; }
+  .card .head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--rule); }
+  .card .head b { flex: 1; font: 500 17px/1.3 var(--voice); }
+  .card .head button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+  .card .head button:active { background: var(--night3); }
+  .card pre { margin: 0; padding: 12px 14px 14px; font: 13.5px/1.55 var(--mono); font-variant-numeric: tabular-nums;
+              white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); max-height: 50vh; overflow-y: auto; }
+  .empty { margin: auto; text-align: center; padding: 24px 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .empty svg { width: 76px; height: 76px; margin-bottom: 10px; }
+  .empty b { display: block; font: 400 28px/1.2 var(--voice); letter-spacing: -.01em; color: var(--ink); }
+  .empty span { color: var(--muted); font-size: 15px; }
 
-  /* a permission ask */
-  .ask { margin: 0 10px 8px; padding: 12px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--accent-line); }
-  .ask.high { border-color: rgba(240,167,58,.55); }
-  .ask .why { font-size: 12.5px; color: var(--muted); }
-  .ask .what { margin: 3px 0 8px; font-weight: 600; }
-  .ask details { font-size: 13px; color: var(--ink2); margin-bottom: 10px; }
-  .ask details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.4 var(--mono); max-height: 30vh; overflow-y: auto; margin: 6px 0 0; }
+  /* ---- a permission ask ------------------------------------------------------------------ */
+  .ask { margin: 0 12px 10px; padding: 16px 16px 14px; border-radius: 22px; background: var(--night2); border: 1px solid var(--brass-line);
+         box-shadow: 0 12px 32px -8px rgba(0,0,0,.6); animation: rise .38s var(--ease) both; flex: none; }
+  .ask.high { border-color: var(--amber-line); }
+  .ask .why { display: flex; align-items: center; gap: 7px; font: 500 13px/1.3 var(--ui); color: var(--brass); }
+  .ask.high .why { color: var(--amber); }
+  .ask .why svg { width: 16px; height: 16px; }
+  .ask .what { margin: 8px 0 10px; font: 400 21px/1.3 var(--voice); color: var(--ink); }
+  .ask details { font-size: 14px; color: var(--muted); margin-bottom: 14px; }
+  .ask summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+  .ask summary::-webkit-details-marker { display: none; }
+  .ask summary::after { content: "›"; transition: transform .2s; display: inline-block; }
+  .ask details[open] summary::after { transform: rotate(90deg); }
+  .ask details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono); max-height: 30vh; overflow-y: auto;
+                     margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--night0); color: var(--ink2); }
   .ask .row { display: flex; gap: 10px; }
-  .ask .row button { flex: 1; padding: 12px; border-radius: 12px; font-weight: 600; }
-  .deny { background: var(--bg3); border: 1px solid var(--line2) !important; }
-  .allow { background: var(--accent); color: #031016 !important; }
-  .ask.high .allow { background: var(--warn); }
+  .ask .row button { flex: 1; min-height: 50px; border-radius: 15px; font-weight: 600; font-size: 16px; }
+  .deny { background: var(--night3); color: var(--ink); }
+  .deny:active { background: var(--night4); }
+  .allow { background: var(--brass); color: var(--brass-ink) !important; }
+  .allow:active { background: var(--brass-hi); }
+  .ask.high .allow { background: var(--amber); }
 
-  /* bottom */
-  footer { padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); border-top: 1px solid var(--line); background: var(--bg1);
-           display: flex; align-items: flex-end; gap: 8px; }
-  textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; padding: 11px 14px; border-radius: 22px;
-             background: var(--bg2); border: 1px solid var(--line2); color: var(--ink); font: 16px/1.35 var(--ui); outline: none; }
-  textarea:focus { border-color: var(--accent-line); }
-  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; }
-  .round svg { width: 22px; height: 22px; }
-  #send { background: var(--accent); color: #031016; }
-  #send:disabled { background: var(--bg3); color: var(--faint); }
-  #stop { background: var(--bg3); border: 1px solid var(--line2); }
-  #mic { width: 56px; height: 56px; background: var(--bg3); border: 1px solid var(--accent-line); color: var(--accent);
+  /* ---- bottom: type, or hold to talk ----------------------------------------------------- */
+  footer { padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px) 14px; background: var(--night0);
+           display: flex; align-items: flex-end; gap: 10px; flex: none; }
+  .field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; padding: 4px 4px 4px 16px; border-radius: 26px;
+           background: var(--night2); border: 1px solid var(--rule2); transition: border-color .2s; }
+  .field:focus-within { border-color: var(--brass-line); }
+  textarea { flex: 1; min-width: 0; resize: none; min-height: 44px; max-height: 140px; padding: 11px 0; border: 0; background: none;
+             color: var(--ink); font: 17px/1.3 var(--ui); outline: none; }
+  textarea::placeholder { color: var(--faint); }
+  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none;
+           transition: transform .2s var(--ease), background .2s; }
+  .round:active { transform: scale(.92); }
+  .round svg { width: 20px; height: 20px; }
+  #send { width: 38px; height: 38px; margin: 3px; background: var(--brass); color: var(--brass-ink); }
+  #send:disabled { background: transparent; color: var(--faint); }
+  #stop { width: 38px; height: 38px; margin: 3px; background: var(--night4); color: var(--ink); }
+  #mic { position: relative; width: 56px; height: 56px; background: var(--brass); color: var(--brass-ink);
+         box-shadow: 0 6px 18px -6px rgba(216,174,98,.55), inset 0 1px 0 rgba(255,255,255,.28);
          -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
-  #mic.on { background: var(--good); border-color: var(--good); color: #04140b; transform: scale(1.08); }
-  #mic svg { width: 26px; height: 26px; pointer-events: none; }
-  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 86px); transform: translateX(-50%);
-           background: var(--bg3); border: 1px solid var(--line2); color: var(--ink); padding: 8px 14px; border-radius: 10px;
-           font-size: 14px; max-width: 90vw; text-align: center; z-index: 30; }
+  #mic svg { width: 26px; height: 26px; pointer-events: none; position: relative; }
+  #mic::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid transparent; pointer-events: none;
+                 transition: border-color .25s; }
+  body[data-state="thinking"] #mic::before { border-color: var(--brass-line); border-top-color: var(--brass-hi);
+                                             animation: sweep 1s linear infinite; }
+  body[data-state="speaking"] #mic::before { border-color: var(--brass-line); animation: breathe .9s ease-in-out infinite; }
+  #mic.on { background: var(--patina); color: #08180f; transform: scale(1.1);
+            box-shadow: 0 0 0 10px var(--patina-soft), 0 0 0 22px rgba(134,199,168,.07); }
+  #mic.on::before { border-color: transparent; animation: none; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 90px); transform: translateX(-50%);
+           background: var(--night3); border: 1px solid var(--rule2); color: var(--ink); padding: 10px 16px; border-radius: 14px;
+           font-size: 14px; line-height: 1.4; width: max-content; max-width: calc(100vw - 32px); text-align: center; z-index: 30;
+           box-shadow: 0 10px 30px -10px rgba(0,0,0,.7); animation: rise .3s var(--ease) both; }
 
-  /* sheets */
-  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; }
-  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--bg1); border-top: 1px solid var(--line2);
-           border-radius: 18px 18px 0 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px); max-height: 85vh; overflow-y: auto; }
-  .sheet h3 { margin: 4px 0 12px; font-size: 17px; }
-  .sheet .item { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
-  .sheet .item:last-child { border-bottom: 0; }
-  .sheet .item div { flex: 1; }
-  .sheet .item small { display: block; color: var(--muted); font-size: 13px; }
-  .pill { padding: 8px 14px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line2) !important; font-size: 14px; }
-  .pill.go { background: var(--accent); color: #031016; border-color: var(--accent) !important; font-weight: 600; }
-  .pill.bad { color: var(--bad); }
-  .switch { width: 50px; height: 30px; border-radius: 15px; background: var(--bg3); border: 1px solid var(--line2) !important; position: relative; flex: none; }
-  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: left .15s; }
-  .switch.on { background: var(--accent); }
-  .switch.on::after { left: 23px; background: #031016; }
+  /* ---- the menu: an inset grouped list ---------------------------------------------------- */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(5,4,3,.62); z-index: 20; animation: fade .25s ease-out both; }
+  @keyframes fade { from { opacity: 0; } }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--night1); border-top: 1px solid var(--rule2);
+           border-radius: 24px 24px 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 18px); max-height: 88vh; overflow-y: auto;
+           animation: up .42s var(--ease) both; }
+  @keyframes up { from { transform: translateY(40px); opacity: 0; } }
+  .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--rule3); margin: 0 auto 14px; }
+  .sheet h3 { margin: 0 4px 16px; font: 400 26px/1.2 var(--voice); letter-spacing: -.01em; }
+  .sheet .group { background: var(--night2); border-radius: 16px; margin-bottom: 14px; overflow: hidden; }
+  .sheet .item { min-height: 56px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; position: relative; }
+  .sheet .item + .item::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--rule); }
+  .sheet .item > div { flex: 1; min-width: 0; font-size: 16px; }
+  .sheet .item small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
+  .sheet .foot { color: var(--faint); font-size: 13px; line-height: 1.45; padding: 0 6px; }
+  .pill { min-height: 36px; padding: 8px 15px; border-radius: 12px; background: var(--night4); color: var(--ink); font-size: 15px;
+          font-weight: 500; flex: none; white-space: nowrap; }
+  .pill:active { filter: brightness(1.15); }
+  .pill.go { background: var(--brass); color: var(--brass-ink); font-weight: 600; }
+  .pill.bad { color: var(--oxide); }
+  .switch { width: 51px; height: 31px; border-radius: 16px; background: var(--night4); position: relative; flex: none; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #f4efe6;
+                   box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: left .25s var(--ease); }
+  .switch.on { background: var(--brass); }
+  .switch.on::after { left: 22px; }
 
-  /* pairing */
-  .pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px 26px; text-align: center; gap: 12px; }
-  .pair .big { width: 84px; height: 84px; }
-  .pair h1 { margin: 6px 0 0; font-size: 22px; font-weight: 600; }
-  .pair p { margin: 0; color: var(--ink2); max-width: 340px; }
-  .pair input { width: 220px; text-align: center; font: 26px/1 var(--mono); letter-spacing: .12em; padding: 12px; border-radius: 12px;
-                background: var(--bg2); border: 1px solid var(--line2); color: var(--ink); outline: none; }
-  .pair input:focus { border-color: var(--accent-line); }
-  .pair .err { color: var(--bad); min-height: 22px; font-size: 14px; }
-  .tip { margin: 8px 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-dim); border: 1px solid var(--accent-line); font-size: 14px; color: var(--ink2); display: flex; gap: 10px; align-items: flex-start; }
-  .tip div { flex: 1; }
+  /* ---- pairing ------------------------------------------------------------------------------ */
+  .pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+          padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px); gap: 14px; }
+  .pair .big { width: 104px; height: 104px; margin-bottom: 8px; }
+  .pair h1 { margin: 0; font: 400 34px/1.1 var(--voice); letter-spacing: -.015em; }
+  .pair p { margin: 0; color: var(--ink2); max-width: 340px; line-height: 1.5; }
+  .pair input { width: 100%; max-width: 300px; margin-top: 10px; text-align: center; font: 500 30px/1 var(--ui);
+                font-variant-numeric: tabular-nums; letter-spacing: .14em; padding: 16px; border-radius: 16px;
+                background: var(--night2); border: 1px solid var(--rule2); color: var(--ink); outline: none; }
+  .pair input::placeholder { color: var(--faint); }
+  .pair input:focus { border-color: var(--brass-line); }
+  .pair #pairBtn { width: 100%; max-width: 300px; min-height: 52px; border-radius: 16px; font-size: 17px; }
+  .pair .err { color: var(--oxide); min-height: 22px; font-size: 14px; }
+  .pair .small { font-size: 13px; color: var(--faint); max-width: 320px; }
+  .tip { margin: 0 var(--gutter) 10px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--brass-soft);
+         border: 1px solid var(--brass-line); font-size: 14px; line-height: 1.4; color: var(--ink); display: flex; gap: 10px;
+         align-items: center; flex-wrap: wrap; flex: none; }
+  .tip > svg { color: var(--brass); }
+  .tip div { flex: 1; min-width: 180px; }
+  .tip .acts { display: flex; gap: 8px; flex: none; min-width: 0; margin-left: auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body data-state="idle">
 
-<svg width="0" height="0" style="position:absolute">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="dial" viewBox="0 0 40 40">
-    <circle class="ring" cx="20" cy="20" r="17"/>
-    <g stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round">
-      <line x1="20" y1="5.5" x2="20" y2="8.5"/><line x1="34.5" y1="20" x2="31.5" y2="20"/>
-      <line x1="20" y1="34.5" x2="20" y2="31.5"/><line x1="5.5" y1="20" x2="8.5" y2="20"/>
+    <circle class="face" cx="20" cy="20" r="16"/>
+    <circle class="halo" cx="20" cy="20" r="19"/>
+    <g stroke="var(--brass)" stroke-width="1.5" stroke-linecap="round">
+      <line x1="20" y1="6.5" x2="20" y2="9"/><line x1="33.5" y1="20" x2="31" y2="20"/>
+      <line x1="20" y1="33.5" x2="20" y2="31"/><line x1="6.5" y1="20" x2="9" y2="20"/>
     </g>
-    <g stroke="var(--ink)" stroke-width="2" stroke-linecap="round">
-      <line id="hh" x1="20" y1="20" x2="20" y2="12"/><line id="mh" x1="20" y1="20" x2="20" y2="8.5" stroke-width="1.4"/>
+    <g stroke="var(--ink)" stroke-linecap="round">
+      <line id="hh" x1="20" y1="20" x2="20" y2="13" stroke-width="2"/><line id="mh" x1="20" y1="20" x2="20" y2="9.5" stroke-width="1.3"/>
     </g>
-    <circle cx="20" cy="20" r="1.8" fill="var(--warn)"/>
+    <circle cx="20" cy="20" r="1.7" fill="var(--brass)"/>
   </symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 7.6 7 9.5 4-1.9 7-5.2 7-9.5V6z"/><path d="M9.5 12l1.8 1.8 3.6-3.6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17.2v.1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-desk" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/></symbol>
 </svg>
 
 <!-- pairing -->
@@ -154,10 +280,10 @@
   <svg class="big"><use href="#dial"/></svg>
   <h1>Pair this phone</h1>
   <p>On your PC, open Chronos, go to <b>Phone</b> and press <b>Pair a phone</b>. Then enter the 8-digit code it shows.</p>
-  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000">
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000" aria-label="Pairing code">
   <button class="pill go" id="pairBtn">Pair</button>
   <div class="err" id="pairErr"></div>
-  <p style="font-size:13px;color:var(--muted)">Chronos runs on your PC and this phone reaches it over Tailscale, your own private network. Nothing is stored on this phone except a sign-in that only your PC accepts.</p>
+  <p class="small">Chronos runs on your PC and this phone reaches it over Tailscale, your own private network. Nothing is stored on this phone except a sign-in that only your PC accepts.</p>
 </section>
 
 <!-- the app -->
@@ -171,42 +297,49 @@
     <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
   </button>
 </header>
-<div class="offline hidden" id="offline">Can't reach your PC. Chronos runs there: check the PC is on, Chronos is running, and Tailscale is connected on both. Trying again…</div>
-<div class="looking hidden" id="looking">● Looking at your PC's screen</div>
-<div class="tip hidden" id="installTip"><div>Add Chronos to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from there; notifications only work that way.</div><button class="pill" id="tipClose">OK</button></div>
-<div class="tip hidden" id="notifTip"><div>Turn on notifications so reminders you set here pop up on this phone, even when Chronos is closed.</div><button class="pill go" id="notifOn">Turn on</button><button class="pill" id="notifLater">Later</button></div>
-<div class="coming hidden" id="coming"></div>
-<main class="hidden" id="feed"></main>
-<div class="ask hidden" id="ask">
-  <div class="why" id="askWhy"></div>
+<div class="banner offline hidden" id="offline"><svg class="i"><use href="#i-plug"/></svg><div>Can't reach your PC. Chronos runs there: check the PC is on, Chronos is running, and Tailscale is connected on both. Trying again…</div></div>
+<div class="banner looking hidden" id="looking">Looking at your PC's screen</div>
+<div class="tip hidden" id="installTip"><svg class="i"><use href="#i-bell"/></svg><div>Add Chronos to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from there; notifications only work that way.</div><div class="acts"><button class="pill" id="tipClose">OK</button></div></div>
+<div class="tip hidden" id="notifTip"><svg class="i"><use href="#i-bell"/></svg><div>Turn on notifications so reminders you set here pop up on this phone, even when Chronos is closed.</div><div class="acts"><button class="pill" id="notifLater">Later</button><button class="pill go" id="notifOn">Turn on</button></div></div>
+<div class="coming hidden" id="coming" aria-label="Coming up"></div>
+<main class="hidden" id="feed" aria-live="polite"></main>
+<div class="ask hidden" id="ask" role="alertdialog" aria-labelledby="askWhat">
+  <div class="why"><svg class="i" id="askIcon"><use href="#i-shield"/></svg><span id="askWhy"></span></div>
   <div class="what" id="askWhat"></div>
   <details id="askMore"><summary>Details</summary><pre id="askDetail"></pre></details>
   <div class="row"><button class="deny" id="denyBtn">Don't</button><button class="allow" id="allowBtn">Allow</button></div>
 </div>
 <footer class="hidden" id="bar">
-  <textarea id="text" rows="1" placeholder="Ask Chronos…" enterkeyhint="send"></textarea>
-  <button class="round" id="send" aria-label="Send" disabled>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-  </button>
-  <button class="round hidden" id="stop" aria-label="Stop">
-    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
-  </button>
+  <div class="field">
+    <textarea id="text" rows="1" placeholder="Ask Chronos…" enterkeyhint="send" aria-label="Message"></textarea>
+    <button class="round" id="send" aria-label="Send" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+    </button>
+    <button class="round hidden" id="stop" aria-label="Stop">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>
+    </button>
+  </div>
   <button class="round" id="mic" aria-label="Hold to talk">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
   </button>
 </footer>
 
 <div class="sheet-bg hidden" id="sheetBg"></div>
-<div class="sheet hidden" id="sheet">
+<div class="sheet hidden" id="sheet" role="dialog" aria-label="Chronos on this phone">
+  <div class="grab"></div>
   <h3>Chronos on this phone</h3>
-  <div class="item"><div>Speak replies here<small>Chronos's voice, sent from your PC. Off: words only.</small></div><button class="switch" id="soundSwitch" aria-label="Speak replies"></button></div>
-  <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups and routine results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
-  <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
-  <div class="item"><div>Microphone<small>Hold the microphone button to talk; it's only on while you hold it. What you say is turned into words on your PC.</small></div></div>
-  <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
-  <div class="item"><div><small>Chronos runs on your PC. When it's off or Chronos isn't running, this app can't reach it.</small></div></div>
+  <div class="group">
+    <div class="item"><div>Speak replies here<small>Chronos's voice, sent from your PC. Off: words only.</small></div><button class="switch" id="soundSwitch" aria-label="Speak replies"></button></div>
+    <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups and routine results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
+    <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
+  </div>
+  <div class="group">
+    <div class="item"><div>Microphone<small>Hold the microphone button to talk; it's only on while you hold it. What you say is turned into words on your PC.</small></div></div>
+    <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
+  </div>
+  <p class="foot">Chronos runs on your PC. When it's off or Chronos isn't running, this app can't reach it.</p>
 </div>
-<div class="toast hidden" id="toast"></div>
+<div class="toast hidden" id="toast" role="status"></div>
 
 <script>
 "use strict";
@@ -215,7 +348,7 @@ const H = { "X-Chronos-Phone": "1", "Content-Type": "application/json" };
 const standalone = !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
 let me = null, pushKey = "", version = -1, lastClip = 0, firstState = true, histUpTo = 0, polling = null;
 let soundOn = localStorage.getItem("sound") !== "0";
-let busy = false, phoneTurn = false;
+let busy = false, phoneTurn = false, userName = "";
 const seenCaps = new Map(), seenCards = new Set();
 
 async function post(path, body) {
@@ -245,7 +378,7 @@ function tickDial() {
   const set = (id, deg, len) => document.querySelectorAll("#" + id).forEach(el => {
     const a = deg * Math.PI / 180; el.setAttribute("x2", 20 + len * Math.sin(a)); el.setAttribute("y2", 20 - len * Math.cos(a));
   });
-  set("hh", h * 30, 8); set("mh", m * 6, 11.5);
+  set("hh", h * 30, 7); set("mh", m * 6, 10.5);
 }
 setInterval(tickDial, 20000); tickDial();
 
@@ -314,10 +447,28 @@ $("#soundSwitch").onclick = () => setSound(!soundOn);
 // ---- conversation -------------------------------------------------------------------
 function atBottom() { const f = $("#feed"); return f.scrollHeight - f.scrollTop - f.clientHeight < 80; }
 function scrollDown(force) { const f = $("#feed"); if (force || atBottom()) requestAnimationFrame(() => f.scrollTop = f.scrollHeight); }
-function bubble(who, text, tag) {
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "i");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#i-" + name); svg.appendChild(use); return svg;
+}
+const REMINDER = /^(Reminder( from [^:]+)?|Following up):\s*/;
+function bubble(who, text, tag, tagIcon) {
   const el = document.createElement("div");
   el.className = "msg " + who;
-  if (tag) { const t = document.createElement("span"); t.className = "tag"; t.textContent = tag; el.appendChild(t); }
+  const rm = who === "chronos" && REMINDER.exec(text);
+  if (rm) {                                         // a reminder going off reads as one, not as chat
+    el.classList.add("remind");
+    tag = rm[1].startsWith("Following") ? "Following up" : rm[1]; tagIcon = "bell";
+    text = text.slice(rm[0].length);
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+  }
+  if (tag) {
+    const t = document.createElement("span"); t.className = "tag";
+    if (tagIcon) t.appendChild(icon(tagIcon));
+    t.appendChild(document.createTextNode(tag)); el.appendChild(t);
+  }
   el.appendChild(document.createTextNode(text));
   $("#feed").appendChild(el);
   return el;
@@ -337,27 +488,33 @@ async function loadHistory() {
     for (const t of turns) {
       dayLine(t.t);
       const routine = (t.you || "").startsWith("(routine) ");
-      if (t.you && !routine) bubble("you", t.you, t.source === "phone" ? "" : "on the PC");
-      if (t.chronos) bubble("chronos", t.chronos, routine ? t.you.slice(10) : "");
+      if (t.you && !routine) bubble("you", t.you, t.source === "phone" ? "" : "on the PC", t.source === "phone" ? "" : "desk");
+      if (t.chronos) bubble("chronos", t.chronos, routine ? t.you.slice(10) : "", routine ? "sun" : "");
       histUpTo = Math.max(histUpTo, t.t || 0);
     }
     if (!turns.length) {
       const e = document.createElement("div"); e.className = "empty"; e.id = "emptyNote";
-      e.innerHTML = "<b>Chronos is listening.</b>Type, or hold the microphone and talk.";
+      const h = new Date().getHours(), part = h < 5 ? "Still up" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+      e.innerHTML = '<svg><use href="#dial"/></svg><b></b><span>Type, or hold the microphone and talk.</span>';
+      e.querySelector("b").textContent = part + (userName ? ", " + userName : "") + ".";
       $("#feed").appendChild(e);
     }
   } catch (_) {}
   scrollDown(true);
+  // the book face can arrive after the first layout and make it taller
+  if (document.fonts) document.fonts.ready.then(() => scrollDown(true));
+  setTimeout(() => scrollDown(true), 450);
 }
 function addCard(c) {
   if (seenCards.has(c.seq)) return; seenCards.add(c.seq);
   const el = document.createElement("div"); el.className = "card"; el.dataset.seq = c.seq;
   const head = document.createElement("div"); head.className = "head";
   const b = document.createElement("b"); b.textContent = c.title || "On screen";
-  const x = document.createElement("button"); x.textContent = "Close";
+  const x = document.createElement("button"); x.setAttribute("aria-label", "Close"); x.appendChild(icon("x"));
   x.onclick = () => { el.remove(); post("/phone/dismiss", { seq: c.seq }).catch(() => {}); };
   const pre = document.createElement("pre"); pre.textContent = c.text || "";
   head.append(b, x); el.append(head, pre); $("#feed").appendChild(el);
+  scrollDown(true);
 }
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
@@ -390,8 +547,11 @@ function render(s) {
   const coming = s.coming || [];
   $("#coming").classList.toggle("hidden", !coming.length);
   $("#coming").replaceChildren(...coming.map(i => {
-    const c = document.createElement("span"); c.className = "chip";
-    const w = document.createElement("i"); w.textContent = i.when; c.append(w, document.createTextNode(i.text)); return c;
+    const c = document.createElement("div"); c.className = "chip";
+    const w = document.createElement("i"); w.append(icon(i.kind === "routine" ? "sun" : i.kind === "follow_up" ? "clock" : "bell"),
+                                                     document.createTextNode(i.when));
+    const t = document.createElement("span"); t.textContent = i.text.replace(/^(Routine|Follow-up): /, "");
+    c.append(w, t); return c;
   }));
 
   const p = s.pending;
@@ -399,7 +559,9 @@ function render(s) {
   if (p && $("#ask").dataset.id !== p.id) {
     $("#ask").dataset.id = p.id;
     $("#ask").classList.toggle("high", p.tier === "high");
-    $("#askWhy").textContent = p.reason ? `Chronos asks first: it ${p.reason}` : "Chronos asks first";
+    $("#askWhy").textContent = p.tier === "high" ? (p.reason ? `Always asked: this ${p.reason}` : "Always asked")
+                                                 : (p.reason ? `Asking first: this ${p.reason}` : "Asking first");
+    $("#askIcon").firstElementChild.setAttribute("href", p.tier === "high" ? "#i-alert" : "#i-shield");
     $("#askWhat").textContent = p.what.charAt(0).toUpperCase() + p.what.slice(1) + "?";
     $("#askDetail").textContent = p.detail || "";
     $("#askMore").classList.toggle("hidden", !p.detail); $("#askMore").open = false;
@@ -610,7 +772,7 @@ async function start() {
     if (m) { $("#code").value = m[1]; return pair(m[1]); }
     return showPairing();
   }
-  me = hello.device; pushKey = hello.push_key;
+  me = hello.device; pushKey = hello.push_key; userName = hello.user || "";
   $("#name").textContent = hello.name || "Chronos";
   $("#devName").textContent = `${me.name}, paired ${new Date(me.created * 1000).toLocaleDateString()}`;
   $("#pairing").classList.add("hidden");

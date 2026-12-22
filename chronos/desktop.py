@@ -10,6 +10,10 @@ the desktop app and the browser face are one design.
 
 The engine gets this launch's face token from the shell (CHRONOS_FACE_TOKEN),
 so a restarted engine accepts the pages that are already open.
+
+The shell also looks after updates (update.py): it restarts the engine into a
+new version when you've been quiet a while, watches that it stays up, and
+goes back to the old version if it doesn't.
 """
 from __future__ import annotations
 
@@ -27,7 +31,8 @@ from pathlib import Path
 from chronos.config import FACE_DIR, ROOT, STATE_DIR, load
 from chronos.log import log
 
-FACE_FILE = STATE_DIR / "face.json"
+QUIET_FOR_S = 180                 # leave this much peace before restarting for an update
+COME_UP_S = 900                   # a new version may have to download a model first
 PREFS_FILE = STATE_DIR / "desktop.json"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_ID = "Chronos"
@@ -156,39 +161,63 @@ def _kill_on_close_job():
 class Engine:
     """Runs `chronos talk --no-browser` and keeps it running. A clean exit
     (exit code 0: "goodbye Chronos", or Quit) ends the app; a crash restarts
-    the engine, up to three times in two minutes."""
+    the engine, up to three times in two minutes. Restarts nobody asked for
+    are silent: no greeting out of nowhere at three in the morning."""
     def __init__(self, port: int, token: str, on_event):
         self.port = port
         self.token = token
         self.on_event = on_event        # ("ready"|"restarting"|"failed"|"exited", detail)
         self.proc: subprocess.Popen | None = None
-        self.attached = False           # an engine that was already running (not ours)
         self.stopping = False
         self._crashes: list[float] = []
+        # Engines stopped on purpose. Their exit is never news, however late
+        # the thread watching them wakes up: it used to be able to mistake a
+        # restart for "goodbye" and close the whole app.
+        self._dismissed: list[subprocess.Popen] = []
+        self._one_at_a_time = threading.RLock()
 
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/"
 
-    def alive(self) -> bool:
-        try:
-            with urllib.request.urlopen(self.url + "state", timeout=1.5) as r:
-                return r.status == 200
-        except Exception:
-            return False
+    def page(self, path: str = "") -> str:
+        """A page for one of the app's own windows, with the key to it. (What
+        follows a # stays in the window: it's never sent or logged.)"""
+        return f"{self.url}{path}#k={self.token}"
 
-    def start(self) -> None:
-        if self.alive():                 # started some other way: use it, don't own it
-            try:
-                info = json.loads(FACE_FILE.read_text(encoding="utf-8"))
-                self.token = info.get("token") or self.token
-            except (OSError, ValueError):
-                pass
-            self.attached = True
-            log("[desktop] attached to a running engine")
-            self.on_event("ready", "attached")
+    def state(self) -> dict | None:
+        try:
+            req = urllib.request.Request(self.url + "state", headers={"X-Chronos-Token": self.token})
+            with urllib.request.urlopen(req, timeout=1.5) as r:
+                return json.loads(r.read()) if r.status == 200 else None
+        except Exception:
+            return None
+
+    def alive(self) -> bool:
+        return self.state() is not None
+
+    def _take_over(self) -> bool:
+        """Chronos is already running some other way (chronos.bat console, an
+        older window). There's only ever one: ask that one to close."""
+        from chronos import window
+        log("[desktop] another Chronos is running; taking over from it")
+        window.ask_running("/quit", {"quiet": True})
+        for _ in range(80):
+            if not self.alive():
+                time.sleep(0.5)          # let it finish letting go of the microphone and the port
+                return True
+            time.sleep(0.25)
+        log("[desktop] the other Chronos didn't close")
+        return False
+
+    def start(self, quiet: bool = False) -> None:
+        if self.alive() and not self._take_over():
+            self.on_event("failed", "another Chronos is running and won't close")
             return
         env = dict(os.environ, CHRONOS_FACE_TOKEN=self.token, CHRONOS_DESKTOP="1")
+        env.pop("CHRONOS_QUIET_START", None)
+        if quiet:
+            env["CHRONOS_QUIET_START"] = "1"
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         extra = os.environ.get("CHRONOS_ENGINE_ARGS", "").split()      # testing: --mute --text
         self.proc = subprocess.Popen([pythonw(), "-m", "chronos", "talk", "--no-browser", *extra], cwd=str(ROOT),
@@ -207,8 +236,9 @@ class Engine:
 
     def _watch(self, proc) -> None:
         code = proc.wait()
-        if self.stopping or proc is not self.proc:
-            return
+        with self._one_at_a_time:        # a restart in progress finishes first
+            if self.stopping or proc is not self.proc or proc in self._dismissed:
+                return
         if code == 0:
             log("[desktop] engine exited cleanly; closing the app")
             self.on_event("exited", "")
@@ -222,8 +252,9 @@ class Engine:
         log(f"[desktop] engine exited with code {code}; restarting")
         self.on_event("restarting", f"exit code {code}")
         time.sleep(1.5 * len(self._crashes))
-        if not self.stopping:
-            self.start()
+        with self._one_at_a_time:
+            if not self.stopping and proc is self.proc:
+                self.start(quiet=True)
 
     def post(self, path: str, body: dict | None = None, timeout: float = 3) -> bool:
         req = urllib.request.Request(self.url + path.lstrip("/"), data=json.dumps(body or {}).encode(),
@@ -235,26 +266,27 @@ class Engine:
         except Exception:
             return False
 
-    def stop(self, timeout: float = 10) -> None:
+    def stop(self, timeout: float = 10, quiet: bool = False) -> None:
         self.stopping = True
-        if self.attached:
-            return                       # not ours to stop
         proc = self.proc
-        if proc is None or proc.poll() is not None:
+        if proc is None:
             return
-        self.post("/quit")
+        self._dismissed = [p for p in self._dismissed if p.poll() is None] + [proc]
+        if proc.poll() is not None:
+            return
+        self.post("/quit", {"quiet": quiet})
         try:
             proc.wait(timeout)
         except subprocess.TimeoutExpired:
             log("[desktop] engine didn't stop in time; terminating it")
             proc.terminate()
 
-    def restart(self) -> None:
-        self.stop()
-        self.stopping = False
-        self._crashes.clear()
-        self.attached = False
-        self.start()
+    def restart(self, quiet: bool = False) -> None:
+        with self._one_at_a_time:
+            self.stop(quiet=quiet)
+            self.stopping = False
+            self._crashes.clear()
+            self.start(quiet=quiet)
 
 
 # ---- the shell ---------------------------------------------------------------
@@ -271,6 +303,9 @@ class Shell:
         self.companion = None
         self.main = None
         self.icon = None
+        self.version = ""               # the version this app itself is running
+        self._probation = 0             # which new version is being watched (0: none)
+        self._probation_crashes = 0
 
     # pages call these through window.pywebview.api
     def api_for(self, role: str):
@@ -290,6 +325,9 @@ class Shell:
 
             def quit(self):
                 threading.Thread(target=shell.quit, daemon=True).start()
+
+            def key(self):               # only this app's own windows can ask
+                return shell.engine.token
 
             def info(self):
                 return {"desktop": True, "role": role, "on_top": shell.on_top,
@@ -335,12 +373,12 @@ class Shell:
         x, y = self._companion_pos()
         hidden = self.background
         self.companion = webview.create_window(
-            "Chronos", self.engine.url + "?view=companion", js_api=self.api_for("companion"),
+            "Chronos", self.engine.page("?view=companion"), js_api=self.api_for("companion"),
             width=self.COMPANION[0], height=self.COMPANION[1], x=x, y=y, frameless=True, easy_drag=False,
             resizable=False, on_top=self.on_top, hidden=hidden, background_color="#06080b", shadow=True)
         size = self.prefs.get("main_size") or [1240, 820]
         self.main = webview.create_window(
-            "Chronos", self.engine.url + "app", js_api=self.api_for("main"), width=size[0], height=size[1],
+            "Chronos", self.engine.page("app"), js_api=self.api_for("main"), width=size[0], height=size[1],
             min_size=(900, 600), hidden=True, background_color="#06080b")
         for w in (self.companion, self.main):
             w.events.closing += (lambda win=w: self._closing(win))
@@ -417,6 +455,11 @@ class Shell:
     # ---- engine events ----------------------------------------------------------
     def _engine_event(self, kind: str, detail: str) -> None:
         log(f"[desktop] engine {kind} {detail}")
+        if self._probation and kind in ("restarting", "failed"):
+            self._probation_crashes += 1
+            if self._probation_crashes >= 2 or kind == "failed":
+                threading.Thread(target=self._go_back, args=("the engine kept stopping",), daemon=True).start()
+                return
         if kind == "ready":
             if self.icon:
                 self.icon.title = "Chronos"
@@ -432,6 +475,11 @@ class Shell:
             return
         self.quitting = True
         log("[desktop] quitting")
+        try:
+            from chronos import update
+            update.closed_normally()
+        except Exception as e:
+            log(f"[desktop] {e!r}")
         if stop_engine:
             self.engine.stop()
         for w in (self.main, self.companion):
@@ -448,36 +496,86 @@ class Shell:
 
     # ---- updates ----------------------------------------------------------------
     def _engine_idle(self) -> bool:
-        try:
-            with urllib.request.urlopen(self.engine.url + "state", timeout=2) as r:
-                s = json.loads(r.read())
-        except Exception:
-            return False
-        return s.get("state") == "idle" and not s.get("pending") and not s.get("activity")
+        """Nothing going on, and nothing has been for a few minutes (a pause
+        between two things you say isn't the end of the conversation)."""
+        s = self.engine.state()
+        return bool(s and s.get("state") == "idle" and not s.get("pending") and not s.get("activity")
+                    and float(s.get("quiet_s") or 0) >= QUIET_FOR_S)
 
     def _update_loop(self) -> None:
-        """Every 20 minutes: anything new on GitHub? Take it, then restart
-        the engine at the next quiet moment."""
-        from chronos import update
         while not self.quitting:
-            time.sleep(update.CHECK_EVERY_S)
-            if self.quitting or not load().get("auto_update", True):
-                continue
-            r = update.check_and_pull()
-            if not r.get("updated"):
-                continue
-            update.apply(r)
-            while not self.quitting and not self._engine_idle():
-                time.sleep(10)
-            if self.quitting:
+            try:
+                self._update_once()
+            except Exception as e:           # one bad check must never end the checking
+                log(f"[desktop] update check failed: {e!r}")
+
+    def _update_once(self) -> None:
+        """Every 20 minutes: anything new on GitHub, and does it work? Then
+        restart the engine into it at the next quiet moment, without a sound."""
+        from chronos import update
+        self._sleep(update.CHECK_EVERY_S)
+        if self.quitting or self._probation or not load().get("auto_update", True):
+            return
+        r = update.check_and_pull()
+        if not r.get("updated"):
+            return
+        r = update.apply(r)
+        if not r.get("updated"):
+            if r.get("undone"):
+                self.notify("An update didn't pass its checks here, so I kept the version that works.")
+            return
+        while not self.quitting and not self._engine_idle():
+            self._sleep(10)
+        if self.quitting:
+            return
+        log(f"[desktop] updated to {r['to']}; restarting the engine")
+        self.watch_new_version()
+        self.engine.restart(quiet=True)
+        self.notify("Chronos updated. Quit and reopen it to finish the update." if r.get("shell") else
+                    "Chronos updated itself.")
+
+    def _sleep(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while not self.quitting and time.monotonic() < end:
+            time.sleep(min(1.0, max(0.0, end - time.monotonic())))
+
+    def watch_new_version(self) -> None:
+        """A version that hasn't proved itself is running: keep it once it has
+        come up and stayed up, or go back."""
+        from chronos import update
+        if update.record().get("status") != "trying":
+            return
+        self._probation += 1
+        self._probation_crashes = 0
+        threading.Thread(target=self._watch_new_version, args=(self._probation,), name="desktop-probation",
+                         daemon=True).start()
+
+    def _watch_new_version(self, this: int) -> None:
+        from chronos import update
+        started, up_since = time.monotonic(), None
+        while not self.quitting and self._probation == this:
+            self._sleep(2)
+            up = bool(((self.engine.state() or {}).get("info") or {}).get("up"))
+            up_since = (up_since or time.monotonic()) if up else None
+            if up_since and time.monotonic() - up_since >= update.PROBATION_S:
+                self._probation = 0
+                if not update.keep(self.version):
+                    log("[desktop] the engine's half of the update works; the app's half starts next time it opens")
                 return
-            log(f"[desktop] updated to {r['to']}; restarting the engine")
-            if r.get("shell"):
-                self.notify("Chronos updated. Quit and reopen it to finish the update.")
-            else:
-                self.notify("Chronos updated itself; back in a few seconds.")
-            if not self.engine.attached:
-                self.engine.restart()
+            if not up_since and time.monotonic() - started > COME_UP_S:
+                self._go_back("the engine never came up")
+                return
+
+    def _go_back(self, why: str) -> None:
+        from chronos import update
+        if not self._probation or self.quitting:
+            return
+        self._probation = 0
+        if update.undo(why):
+            self.engine.restart(quiet=True)
+            self.notify("An update didn't work, so I went back to the version before it.")
+        else:
+            self.notify("An update isn't working and I couldn't undo it. Run chronos.bat doctor.")
 
     # ---- run --------------------------------------------------------------------
     def run(self) -> int:
@@ -494,30 +592,48 @@ class Shell:
         return 0
 
 
+def _hand_over(background: bool) -> int:
+    """Start the app again on the new code, and stay long enough to see it
+    stand up. If it falls over straight away, go back and start the old one."""
+    from chronos import update
+    args = [pythonw(), "-m", "chronos", "desktop"] + (["--background"] if background else [])
+    env = dict(os.environ, CHRONOS_JUST_UPDATED="1")
+    proc = subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True)
+    try:
+        code = proc.wait(30)
+    except subprocess.TimeoutExpired:
+        return 0
+    if code != 0 and update.undo(f"the app closed straight away (exit code {code})"):
+        subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True)
+    return 0
+
+
 def run(background: bool = False) -> int:
     inst = SingleInstance()
     if not inst.first:
         inst.signal_show()               # already running: bring it up instead
         return 0
-    if load().get("auto_update", True) and not os.environ.get("CHRONOS_JUST_UPDATED"):
-        try:
-            from chronos import update
-            r = update.check_and_pull()
-            log(f"[desktop] update check: {r.get('why')}")
-            if r.get("updated") and update.apply(r).get("shell"):
-                # this very file changed: start the new version instead
-                inst.release()
-                args = [pythonw(), "-m", "chronos", "desktop"] + (["--background"] if background else [])
-                subprocess.Popen(args, cwd=str(ROOT), env=dict(os.environ, CHRONOS_JUST_UPDATED="1"),
-                                 close_fds=True)
-                return 0
-        except Exception as e:
-            log(f"[desktop] update check failed: {e!r}")
+    from chronos import update
     try:
-        from chronos import update
+        if update.starting():            # this version has had its chances
+            inst.release()
+            return _hand_over(background)
+        if load().get("auto_update", True) and not os.environ.get("CHRONOS_JUST_UPDATED"):
+            r = update.check_and_pull()
+            if r.get("updated"):
+                r = update.apply(r)
+            log(f"[desktop] update check: {r.get('why')}")
+            if r.get("updated") and r.get("shell"):
+                inst.release()           # this very file changed: start the new version instead
+                return _hand_over(background)
+    except Exception as e:
+        log(f"[desktop] update check failed: {e!r}")
+    try:
         update.ensure_requirements()     # new packages, however the code arrived
     except Exception as e:
         log(f"[desktop] installing requirements failed: {e!r}")
     shell = Shell(background=background)
+    shell.version = update.version()
     inst.on_show(lambda: (shell.show_companion(), shell.show_main()))
+    shell.watch_new_version()
     return shell.run()

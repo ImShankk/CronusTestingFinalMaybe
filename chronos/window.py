@@ -32,6 +32,21 @@ def open_face(url: str, app: bool = False) -> None:
     webbrowser.open(url)
 
 
+def ask_running(path: str, body: dict | None = None, timeout: float = 3) -> bool:
+    """Ask the Chronos that's already running to do one of the few things
+    face.json's token allows: show its face, or close."""
+    from chronos.config import STATE_DIR
+    try:
+        info = json.loads((STATE_DIR / "face.json").read_text(encoding="utf-8"))
+        req = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}{path}", method="POST",
+                                     data=json.dumps(body or {}).encode(),
+                                     headers={"Content-Type": "application/json", "X-Chronos-Token": info["token"]})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status == 200
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def is_chronos(url: str) -> bool:
     """Is the thing answering on this port a running Chronos?"""
     try:

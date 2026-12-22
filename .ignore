@@ -6,3 +6,7 @@
 !/CLAUDE.md
 !/AGENTS.md
 !/chronos.json
+# ...but not its keys: the open window's, the phones' and the notification key.
+/state/face.*
+/state/phone.*
+/state/push_key.*

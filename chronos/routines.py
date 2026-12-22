@@ -103,7 +103,11 @@ class Routine:
 
     @staticmethod
     def load(d: dict) -> "Routine":
-        return Routine(**{k: v for k, v in d.items() if k in Routine.__dataclass_fields__})
+        r = Routine(**{k: v for k, v in d.items() if k in Routine.__dataclass_fields__})
+        if not isinstance(r.id, int) or not isinstance(r.name, str) or (r.at_dt and r.at_dt.tzinfo is None):
+            raise ValueError("not a routine")
+        parse_recurrence(r.repeat)
+        return r
 
     @property
     def at_dt(self) -> datetime | None:
@@ -268,7 +272,7 @@ class RoutineStore(LockedJson):
         return {"next_id": 1, "items": [], "notices": []}
 
     def all(self) -> list[Routine]:
-        return [Routine.load(r) for r in self._read()["items"]]
+        return [r for r in (self._good(Routine.load, d) for d in self._read()["items"]) if r]
 
     def get(self, rid: int) -> Routine | None:
         return next((r for r in self.all() if r.id == rid), None)
@@ -314,7 +318,9 @@ class RoutineStore(LockedJson):
             for d in data["items"]:
                 if str(d.get("name", "")).lower() != name.lower():
                     continue
-                old = Routine.load(d)
+                old = self._good(Routine.load, d)
+                if old is None:
+                    continue
                 if (old.trigger, old.at, old.repeat, old.folder.lower(), old.pattern) == \
                         (trigger, at, repeat, folder.lower(), pattern) and old.instruction == instruction \
                         and old.template == template:

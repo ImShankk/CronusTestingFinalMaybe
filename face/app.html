@@ -359,7 +359,28 @@
 
 <script>
 "use strict";
-const TOKEN = "__CHRONOS_TOKEN__";
+/* The key to this Chronos. It comes after the # in the address, which is never
+   sent anywhere, so a program that only fetches this page gets nothing. The
+   desktop app's own windows can also ask the app for it. */
+let TOKEN = "";
+async function unlock() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  if (h.get("k")) TOKEN = h.get("k");
+  else if (h.get("t")) {
+    const r = await fetch("/unlock", { method: "POST", headers: { "Content-Type": "application/json" },
+                                       body: JSON.stringify({ ticket: h.get("t") }) }).catch(() => null);
+    if (r && r.ok) TOKEN = (await r.json()).token;
+  }
+  try {
+    if (TOKEN) sessionStorage.setItem("chronos", TOKEN);
+    else TOKEN = sessionStorage.getItem("chronos") || "";      // the page was reloaded
+  } catch (e) { /* no storage: a reload needs reopening */ }
+}
+async function askApp() {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.key) TOKEN = (await api.key()) || TOKEN;
+}
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const desk = () => (window.pywebview && window.pywebview.api) || null;
@@ -393,7 +414,8 @@ document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b
 let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "";
 async function poll() {
   try {
-    S = await (await fetch("/state", { cache: "no-store" })).json();
+    S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
+    if (S.locked) { const had = TOKEN; await askApp(); if (TOKEN !== had) show(view); }     // now load for real
     renderLive();
   } catch (e) { $("live").textContent = "Chronos is restarting…"; }
   setTimeout(poll, 250);
@@ -848,6 +870,9 @@ async function loadHealth() {
       ["Voice", `<span class="dot ${h.voice.engine ? "ok" : "warn"}"></span>${esc(h.voice.engine || "loading")}` + kv({ voice: h.voice.voice, device: h.voice.device })],
       ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device })],
     ];
+    const u = h.update || {}, went = u.status === "undone";
+    panels.push(["Updates", `<span class="dot ${went ? "warn" : "ok"}"></span>${esc(!u.on ? "switched off" : went ? "went back to the last good version" : u.status === "trying" ? "trying a new version" : "automatic")}` +
+      kv({ version: u.version || "-", checked: u.checked ? when(u.checked) : "not yet", last: u.why || "-" })]);
     if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
       kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
     panels.push(["Reminders and routines", kv({ reminders: h.reminders, routines: h.routines })]);
@@ -870,7 +895,7 @@ addEventListener("pywebviewready", deskReady); deskReady();
 function tick() { $("clock").textContent = new Date().toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
 setInterval(tick, 10000); tick();
 setInterval(() => { if (view === "chat") loadHistory(); else if (view === "health") loadHealth(); }, 5000);
-poll(); show("chat");
+unlock().then(() => { poll(); show("chat"); });
 </script>
 </body>
 </html>

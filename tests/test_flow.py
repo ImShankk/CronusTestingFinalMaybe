@@ -5,6 +5,7 @@ server guards its door, and goodbye hangs up."""
 import asyncio
 import json
 import socket
+import time
 import urllib.request
 from datetime import timedelta
 
@@ -82,6 +83,12 @@ async def until(pred, timeout=10.0):
             return True
         await asyncio.sleep(0.05)
     raise AssertionError("condition never became true")
+
+
+def log_text() -> str:
+    from chronos import log
+    log._file.flush()
+    return open(log._file.name, encoding="utf-8").read()
 
 
 def captions(app, who="chronos"):
@@ -190,6 +197,22 @@ def test_full_voice_line(chronos):
         app._from_thread("heard", "and one more thing", 0.0)          # no name needed right after a reply
         await until(lambda: len(app.brain.asked) == n + 2)
         await until(lambda: not app.mouth.speaking and not app._turn_running())
+
+        # a question while the mic is always on: the room can't answer it
+        n_dec = len(app.brain.decisions)
+        app._from_thread("typed", "please write the file")
+        await until(lambda: app.bus.snapshot()["pending"] is not None)
+        app._from_thread("heard", "so anyway the game was on", time.monotonic())
+        app._from_thread("heard", "okay", time.monotonic())
+        await until(lambda: any("say \u201cChronos, yes\u201d" in t for t in captions(app)))
+        assert app.bus.snapshot()["pending"] is not None and len(app.brain.decisions) == n_dec
+        assert not any("game was on" in t for t in captions(app, "you"))
+        app._from_thread("heard", "Chronos, yes", time.monotonic())
+        await until(lambda: len(app.brain.decisions) == n_dec + 1)
+        assert app.brain.decisions[-1].behavior == "allow"
+        await until(lambda: not app.mouth.speaking and not app._turn_running())
+        assert "game was on" not in log_text()               # what the room said is kept nowhere
+
         app.attentive_until = 0
         app._from_thread("heard", "Chronos.", 0.0)                    # just the name
         await until(lambda: "Yes?" in captions(app))
@@ -197,5 +220,30 @@ def test_full_voice_line(chronos):
         # the face's quit button hangs up cleanly
         app._from_thread("quit")
         assert await asyncio.wait_for(runner, 20) == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_restart_nobody_asked_for_makes_no_sound(chronos, monkeypatch):
+    """After an update or a crash, possibly in the middle of the night: no
+    greeting, no goodbye, but reminders are still spoken."""
+    app = chronos
+    monkeypatch.setenv("CHRONOS_QUIET_START", "1")
+    said = []
+    speak = app.speak
+    monkeypatch.setattr(app, "speak", lambda text, *a, **k: (said.append(text), speak(text, *a, **k)))
+
+    async def scenario():
+        runner = asyncio.create_task(app.run())
+        await until(lambda: app.bus.snapshot()["info"].get("up"))
+        await asyncio.sleep(0.3)
+        assert said == []
+        app.store.add("stretch", app.now() + timedelta(seconds=0), now=app.now())
+        await until(lambda: said == ["Reminder: stretch."])
+        app.store.path.write_text("{ damaged")             # and a damaged file is mended, and mentioned on screen
+        await until(lambda: any("was damaged" in c["text"] for c in app.bus.snapshot()["cards"]))
+        app._from_thread("quit", True)
+        assert await asyncio.wait_for(runner, 20) == 0
+        assert said == ["Reminder: stretch."]
 
     asyncio.run(scenario())

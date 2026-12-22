@@ -1,12 +1,16 @@
 """The face server: serves face/index.html and the live state on localhost.
 
-  GET  /            the face (with this launch's token baked in)
-  GET  /state       the bus snapshot, polled by the face ~14 times a second
+  GET  /            the face (an empty page until it's unlocked, below)
+  GET  /state       the bus snapshot, polled by the face; without the token,
+                    only whether Chronos is running and busy
+  POST /unlock      {"ticket"}: swap a one-time ticket for this launch's token
   POST /ask         {"text"}: type to Chronos from the face
   POST /permit      {"id", "allow"}: answer a permission ask by click
   POST /interrupt   stop talking / cancel the turn
   POST /card        {"title", "text"}: put something on screen (the MCP tool)
   POST /dismiss     {"seq"}: close a card
+  POST /show        open the face in a window (a second launch asks for this)
+  POST /quit        {"quiet"}: close Chronos
   GET  /app         the full desktop app page
   GET|POST /api/... the full app's data (chronos/api.py); token required for reads too
   GET  /m/...       the phone app (face/phone/); GET|POST /phone/... its requests
@@ -15,11 +19,22 @@
 Bound to 127.0.0.1 only. The phone reaches it through `tailscale serve`,
 which passes requests on from this PC's private Tailscale address; those
 arrive with that name (phone_host) as their Host and may only use the
-phone's pages and requests, nothing else. The POSTs can make the agent act, so each needs a
-random per-launch token that only the served page (and the local MCP tool,
-via state/face.json) can know: a web page in some other tab can't read it,
-and a custom header forces a CORS preflight that this server never grants.
-Host is checked too, which shuts the DNS-rebinding door.
+phone's pages and requests, nothing else.
+
+Whoever holds this launch's token can speak for you: ask, change settings,
+and answer Chronos's permission questions. So it is never in a served page,
+a file, or the environment Chronos's own commands run in, where any program
+on this PC (a script Chronos was talked into running, say) could pick it up.
+Chronos's windows get it after the # in their address, which a browser never
+sends anywhere; a window in an ordinary browser gets a ticket there instead,
+because its address shows up in the process list, and a ticket works once.
+
+state/face.json holds a lesser token, for the tool server of a typed session:
+it can put a card on screen, show the face or close Chronos, nothing more.
+
+A web page in another tab can't use either: the custom header forces a CORS
+preflight that this server never grants, and Host is checked, which shuts the
+DNS-rebinding door.
 """
 from __future__ import annotations
 
@@ -27,6 +42,7 @@ import json
 import os
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -43,6 +59,9 @@ PHONE_FILES = {"": ("index.html", "text/html; charset=utf-8"),
                "icon-512.png": ("icon-512.png", "image/png"),
                # Chronos's voice on screen (Newsreader, SIL Open Font License)
                "newsreader.woff2": ("newsreader.woff2", "font/woff2")}
+TICKET_S = 120
+LESSER = ("/card", "/dismiss", "/show", "/quit")      # all the token in face.json is good for
+REOPEN = ("Chronos needs reopening", "Quit Chronos from its icon by the clock, then open it again.")
 
 
 class FaceServer:
@@ -54,7 +73,10 @@ class FaceServer:
         self.publish = publish
         # The desktop app hands its engine a token, so the pages it has open
         # keep working when it restarts a crashed engine.
-        self.token = os.environ.get("CHRONOS_FACE_TOKEN") or secrets.token_urlsafe(24)
+        # Taken out of the environment at once: commands Chronos runs inherit it.
+        self.token = os.environ.pop("CHRONOS_FACE_TOKEN", "") or secrets.token_urlsafe(24)
+        self.lesser_token = secrets.token_urlsafe(24)
+        self._tickets: dict[str, float] = {}
         self._httpd: ThreadingHTTPServer | None = None
         self.api = None                  # chronos.api.DesktopApi, set by the app
         self.phone = None                # chronos.phone.PhoneApi, set by the app
@@ -63,6 +85,23 @@ class FaceServer:
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/"
+
+    def window_url(self) -> str:
+        """The face's address for a browser window: unlocks once, for two minutes."""
+        ticket = secrets.token_urlsafe(24)
+        self._tickets[ticket] = time.monotonic() + TICKET_S
+        return f"{self.url}#t={ticket}"
+
+    def _redeem(self, ticket: str) -> bool:
+        return time.monotonic() < self._tickets.pop(ticket, 0.0)
+
+    def _outline(self) -> dict:
+        """What anyone on this PC may know: it's running, and whether it's busy."""
+        s = self.bus.snapshot()
+        busy = bool(s["pending"] or s["activity"])
+        return dict(s, locked=True, state="thinking" if busy and s["state"] == "idle" else s["state"], activity="",
+                    captions=[], reminders=[], pending=None, alert="", info={"name": s["info"].get("name", "Chronos")},
+                    cards=[{"seq": 1, "title": REOPEN[0], "text": REOPEN[1], "ts": s["ts"]}])
 
     def start(self) -> None:
         """Raises OSError if the port is taken (another Chronos is running)."""
@@ -74,6 +113,11 @@ class FaceServer:
 
             def log_message(self, *a):
                 pass
+
+            def _may(self, path: str = "") -> bool:
+                sent = self.headers.get("X-Chronos-Token", "")
+                return (secrets.compare_digest(sent, server.token)
+                        or path in LESSER and secrets.compare_digest(sent, server.lesser_token))
 
             def _host_ok(self) -> bool:
                 host = (self.headers.get("Host") or "").lower()
@@ -138,16 +182,15 @@ class FaceServer:
                         return self._send(b"forbidden", "text/plain", 403)
                     if path in ("/", "/index.html", "/app"):
                         page = "app.html" if path == "/app" else "index.html"
-                        html = (FACE_DIR / page).read_text(encoding="utf-8")
-                        html = html.replace("__CHRONOS_TOKEN__", server.token)
-                        return self._send(html.encode("utf-8"), "text/html; charset=utf-8")
+                        return self._send((FACE_DIR / page).read_bytes(), "text/html; charset=utf-8")
                     if path.startswith("/api/"):
-                        if not secrets.compare_digest(self.headers.get("X-Chronos-Token", ""), server.token):
+                        if not self._may():
                             return self._send(b"forbidden", "text/plain", 403)
                         q = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
                         return self._api(server.api.get if server.api else None, path, q)
                     if path == "/state":
-                        return self._send(json.dumps(server.bus.snapshot()).encode(), "application/json")
+                        snap = server.bus.snapshot() if self._may() else server._outline()
+                        return self._send(json.dumps(snap).encode(), "application/json")
                     if path.startswith("/voicelab/"):          # the audition page and its samples
                         return self._lab(path[len("/voicelab/"):])
                     if path == "/favicon.ico":
@@ -193,8 +236,7 @@ class FaceServer:
                     path = self.path.split("?")[0]
                     if self._phone_path(path) and (self._host_ok() or self._remote()):
                         return self._phone("POST", path)
-                    if not self._host_ok() or not secrets.compare_digest(
-                            self.headers.get("X-Chronos-Token", ""), server.token):
+                    if not self._host_ok() or not (path == "/unlock" or self._may(path)):
                         return self._send(b"forbidden", "text/plain", 403)
                     cap = 2_100_000 if self.path.startswith("/api/") else 64_000   # notes can be long
                     n = min(int(self.headers.get("Content-Length") or 0), cap)
@@ -202,7 +244,12 @@ class FaceServer:
                         data = json.loads(self.rfile.read(n) or b"{}")
                     except ValueError:
                         return self._send(b"bad json", "text/plain", 400)
-                    path = self.path.split("?")[0]
+                    if not isinstance(data, dict):
+                        return self._send(b"bad json", "text/plain", 400)
+                    if path == "/unlock":
+                        if not server._redeem(str(data.get("ticket", ""))):
+                            return self._send(b"forbidden", "text/plain", 403)
+                        return self._send(json.dumps({"token": server.token}).encode(), "application/json")
                     if path.startswith("/api/"):
                         return self._api(server.api.post if server.api else None, path, data)
                     if path == "/card":
@@ -217,8 +264,10 @@ class FaceServer:
                         server.on_input("permit", str(data.get("id", "")), bool(data.get("allow")))
                     elif path == "/interrupt":
                         server.on_input("interrupt")
+                    elif path == "/show":
+                        server.on_input("show")
                     elif path == "/quit":
-                        server.on_input("quit")
+                        server.on_input("quit", bool(data.get("quiet")))
                     else:
                         return self._send(b"not found", "text/plain", 404)
                     return self._send(b'{"ok":true}', "application/json")
@@ -239,7 +288,7 @@ class FaceServer:
         if self.publish:
             try:
                 STATE_DIR.mkdir(parents=True, exist_ok=True)
-                FACE_FILE.write_text(json.dumps({"port": self.port, "token": self.token,
+                FACE_FILE.write_text(json.dumps({"port": self.port, "token": self.lesser_token,
                                                  "pid": os.getpid()}), encoding="utf-8")
             except OSError:
                 pass

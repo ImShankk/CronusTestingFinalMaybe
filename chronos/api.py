@@ -23,7 +23,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import activity, clock, history, memory, qr, routines, tailscale
+from chronos import activity, clock, history, memory, qr, routines, tailscale, update
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -57,14 +57,16 @@ SETTINGS = {
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
-             "media and volume keys, pausing or deleting a routine."},
+             "media and volume keys, pausing or deleting a routine. A web page only if a search found it, you named "
+             "the site, or it's a well-known reference site."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
              "reading your connected accounts, opening apps, pages and files, closing a window, "
-             "looking at the screen, opening or reading pages in your Chrome."},
+             "looking at the screen, opening or reading pages in your Chrome, a website it hasn't been to."},
     {"tier": "high", "asks": "always, in every mode",
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
-             "credentials, Chronos's own code and permission rules, running a program file, typing, "
+             "reading or changing passwords and keys, Chronos's own files and permission rules, running code "
+             "written on the spot, running a program file, typing, "
              "pressing keys or clicking in another app, clicking, typing or running code on a website, and "
              "setting up a routine (it acts later on its own)."},
 ]
@@ -123,6 +125,7 @@ def vault_path(vault: Path, rel: str) -> Path:
 class DesktopApi:
     def __init__(self, app):
         self.app = app
+        self._running: str | None = None
 
     @property
     def vault(self) -> Path:
@@ -365,6 +368,11 @@ class DesktopApi:
                 "engine": getattr(eng, "name", None), "kokoro": KOKORO_UK,
                 "lab": [r for r in lab if not r.get("error")], "lab_page": (STATE_DIR / "voicelab" / "audition.html").exists()}
 
+    def _version(self) -> str:
+        if self._running is None:            # the version this engine started as, asked once
+            self._running = update.version()[:7]
+        return self._running
+
     def _health(self):
         app = self.app
         eng = app.mouth.engine
@@ -377,6 +385,9 @@ class DesktopApi:
              "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
              "permissions": app.cfg.get("permission_mode", "ask"),
              "reminders": len(app.store.all()), "routines": len(app.routines.all())}
+        rec = update.record()
+        h["update"] = {"version": self._version(), "status": rec.get("status") or "", "why": rec.get("why") or "",
+                       "checked": rec.get("checked"), "on": bool(app.cfg.get("auto_update", True))}
         try:
             h["memory"] = self.index.stats()
         except Exception as e:

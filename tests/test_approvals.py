@@ -3,6 +3,8 @@ isn't asked again; high-risk things are asked every time."""
 import asyncio
 import socket
 
+import pytest
+
 from chronos import activity, approvals, risk
 
 
@@ -10,23 +12,57 @@ def R(tier, reason=""):
     return risk.Risk(tier, reason) if reason else risk.Risk(tier, "x")
 
 
-def test_the_program_a_command_runs():
-    assert approvals._program("git status") == "git"
-    assert approvals._program('"C:/Program Files/Git/bin/git.exe" log') == "git"
-    assert approvals._program("& python.exe -m pip list") == "python"
-    assert approvals._program("") == ""
+def _cmd(c):
+    return approvals.kind("PowerShell", {"command": c}, R(risk.MEDIUM))
+
+
+def test_only_plain_looking_commands_are_remembered():
+    assert _cmd("git status") == "cmd:git status" and _cmd("git status -s") == "cmd:git status"
+    assert _cmd('git commit -m "tidy the form"') == "cmd:git commit"
+    assert _cmd("Get-ChildItem C:\\Users\\me\\Downloads") == "cmd:get-childitem"
+    assert _cmd("dir") == "cmd:dir" and _cmd("tasklist.exe /v") == "cmd:tasklist"
+
+
+@pytest.mark.parametrize("c", [
+    # one yes to any of these would say nothing about what the next one does
+    "python script.py", 'python -c "print(1)"', "node x.js", "npm run build", "powershell -File a.ps1",
+    "cmd /c dir", "docker run x", "./tool", "C:\\evil\\dir.exe", "\"C:/evil/git.exe\" status", "robocopy a b",
+    "move a b", "Set-Content a.txt x", "ping example.com",
+    # a second command riding along with one that would be remembered
+    "git status\nnotepad", "git status & notepad", "dir && notepad", "dir; notepad", "dir | notepad", "dir > a.txt",
+    "echo $(notepad)", "echo (notepad)", "echo `notepad`", "echo {notepad}", "git status \u201d; notepad",
+    # git options that run a program or write a file
+    "git -c core.pager=calc log", "git log --output=a.txt", "git diff --ext-diff", "git -C /x status", "git",
+    "git fetch", "git checkout main",
+    "",
+])
+def test_everything_else_is_asked_every_time(c):
+    assert _cmd(c) is None
+
+
+def test_broad_approvals_from_before_are_dropped(tmp_path):
+    s = approvals.Approvals(tmp_path / "a.json")
+    for k in ("cmd:python", "cmd:git", "cmd:powershell", "tool:mcp__chronos__window",
+              "read:claude_ai_Gmail", "cmd:git status", "open:spotify", "edit:c:\\notes"):
+        s.add(k)
+    assert s.tidy() == 4 and s.tidy() == 0
+    assert set(s.all()) == {"read:claude_ai_Gmail", "cmd:git status", "open:spotify", "edit:c:\\notes"}
 
 
 def test_what_counts_as_the_same_thing(tmp_path):
     m = risk.MEDIUM
     gmail = "mcp__claude_ai_Gmail__search_threads"
     assert approvals.kind(gmail, {}, R(m, risk.ACCOUNT_READ)) == "read:claude_ai_Gmail"
-    assert approvals.kind("Bash", {"command": "git status"}, R(m)) == "cmd:git"
+    assert approvals.kind("Bash", {"command": "git status"}, R(m)) == "cmd:git status"
     assert approvals.kind("Bash", {"command": "git add . && git push"}, R(m)) is None
     assert approvals.kind("mcp__chronos__open_app", {"name": "Spotify"}, R(m)) == "open:spotify"
     assert approvals.kind("mcp__chronos__open", {"target": "https://www.youtube.com/watch?v=1"}, R(m)) \
         == "open:www.youtube.com"
     assert approvals.kind("Write", {"file_path": str(tmp_path / "a.txt")}, R(m)).startswith("edit:")
+    # a window, a website: that one only
+    assert approvals.kind("mcp__chronos__window", {"window": "Notepad", "action": "close"}, R(m)) == "close:notepad"
+    assert approvals.kind("mcp__claude-in-chrome__navigate", {"url": "news.example/x"}, R(m)) == "browse:news.example"
+    assert approvals.kind("WebFetch", {"url": "https://news.example/a?b=1"}, R(m)) == "web:news.example"
     # high and low risk are never remembered
     assert approvals.kind("Bash", {"command": "git push"}, R(risk.HIGH)) is None
     assert approvals.kind("Read", {}, R(risk.LOW)) is None

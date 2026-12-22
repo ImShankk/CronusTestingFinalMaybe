@@ -17,11 +17,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from chronos.log import log
 
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -110,16 +113,53 @@ class Reminder:
     @staticmethod
     def load(d: dict) -> "Reminder":
         known = {k: v for k, v in d.items() if k in Reminder.__dataclass_fields__}
-        return Reminder(**known)
+        r = Reminder(**known)
+        if not isinstance(r.id, int) or not isinstance(r.text, str) or r.due_dt.tzinfo is None:
+            raise ValueError("not a reminder")
+        parse_recurrence(r.repeat)
+        return r
+
+
+class Unreadable(OSError):
+    """The file is there but can't be read just now. Never the same as empty:
+    treating it as empty is how a list gets overwritten with nothing."""
+
+
+def _write_through(path: Path, text: str) -> None:
+    """Write a file and wait until it's really on the disk, so a power cut
+    leaves either the old file or the new one."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    for attempt in range(25):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            # Windows refuses to replace a file another process is
+            # reading at this instant (the voice line polls it)
+            if attempt == 24:
+                raise
+            time.sleep(0.02)
 
 
 class LockedJson:
     """A small JSON file shared by two processes (the voice engine and the
-    MCP tool server): every change is read-modify-replace under a lock file."""
+    MCP tool server): every change is read-modify-replace under a lock file.
+
+    Every write also keeps a second copy (reminders.bak). If the file is ever
+    damaged, it's put aside (reminders.damaged.json) and the copy takes its
+    place; restored() then says so, once."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lockfile = self.path.with_suffix(".lock")
+        self._backup = self.path.with_suffix(".bak")
+        self._holding = threading.local()
 
     def _empty(self) -> dict:
         return {"next_id": 1, "items": []}
@@ -145,50 +185,118 @@ class LockedJson:
                 if time.time() > deadline:
                     raise TimeoutError(f"{self.path.stem} store is busy")
                 time.sleep(0.02)
+        self._holding.yes = True
         try:
             yield
         finally:
+            self._holding.yes = False
             try:
                 os.remove(self._lockfile)
             except OSError:
                 pass
 
-    def _read(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("items"), list):
-                return data
-        except (FileNotFoundError, ValueError):
-            pass
-        except OSError:                 # mid-replace on Windows: try once more
-            time.sleep(0.05)
+    def _load(self, path: Path) -> dict | None:
+        """The file's contents, or None if they're damaged. A file that isn't
+        there is an empty list; one that can't be read raises."""
+        for attempt in range(20):
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and isinstance(data.get("items"), list):
-                    return data
-            except (OSError, ValueError):
-                pass
-        return self._empty()
+                raw = path.read_bytes()
+                break
+            except FileNotFoundError:
+                return self._empty()
+            except OSError as e:              # mid-replace on Windows, or a virus scan
+                if attempt == 19:
+                    raise Unreadable(f"can't read {path.name}: {e}") from e
+                time.sleep(0.05)
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list) \
+                or not all(isinstance(r, dict) for r in data["items"]):
+            return None
+        if not isinstance(data.get("next_id"), int):
+            data["next_id"] = max([r["id"] for r in data["items"] if isinstance(r.get("id"), int)], default=0) + 1
+        return data
+
+    def _read(self) -> dict:
+        data = self._load(self.path)
+        if data is not None:
+            return data
+        if getattr(self._holding, "yes", False):
+            return self._mend()
+        with self._locked():
+            return self._mend()
+
+    def _mend(self) -> dict:
+        """Called with the lock held, on a damaged file."""
+        time.sleep(0.2)                       # someone may be saving it by hand, halfway through
+        data = self._load(self.path)
+        if data is not None:
+            return data
+        aside = self.path.with_name(self.path.stem + ".damaged.json")
+        aside.write_bytes(self.path.read_bytes())      # if this fails, nothing is overwritten
+        saved = self._load(self._backup) if self._backup.exists() else None
+        data = saved if saved is not None else self._empty()
+        data["restored"] = {"t": time.time(), "from_backup": saved is not None}
+        self._write(data)
+        log(f"[store] {self.path.name} was damaged; " + ("restored it from its backup copy" if saved is not None
+            else "there was no backup copy, so it starts empty") + f" (the damaged file is {aside.name})")
+        return data
+
+    def restored(self) -> dict | None:
+        """If the file was damaged and mended since anyone last asked:
+        {"t", "from_backup"}. Tells once."""
+        if "restored" not in self._read():
+            return None
+        with self._locked():
+            data = self._read()
+            note = data.pop("restored", None)
+            if note is not None:
+                self._write(data)
+            return note
+
+    def back_up(self) -> None:
+        """Make the second copy if there isn't one yet (a file from before
+        Chronos kept them)."""
+        try:
+            if self.path.exists() and not self._backup.exists():
+                with self._locked():
+                    self._write(self._read())
+        except OSError as e:
+            log(f"[store] couldn't back up {self.path.name}: {e!r}")
 
     def _write(self, data: dict) -> None:
+        text = json.dumps(data, indent=2)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        for attempt in range(25):
-            try:
-                os.replace(tmp, self.path)
-                return
-            except PermissionError:
-                # Windows refuses to replace a file another process is
-                # reading at this instant (the voice line polls it)
-                if attempt == 24:
-                    raise
-                time.sleep(0.02)
+        _write_through(tmp, text)
+        _replace(tmp, self.path)
+        try:
+            _write_through(tmp, text)
+            _replace(tmp, self._backup)
+        except OSError as e:                  # the real one is saved; the copy can wait
+            log(f"[store] couldn't back up {self.path.name}: {e!r}")
+
+    def _good(self, load, r: dict):
+        """One entry, or None if it makes no sense (edited by hand, say). It's
+        skipped, not deleted, and never stops the others."""
+        try:
+            return load(r)
+        except (TypeError, ValueError, KeyError, AttributeError) as e:
+            key = (self.path.name, repr(r)[:200])
+            if key not in _GRUMBLED:
+                _GRUMBLED.add(key)
+                log(f"[store] skipping an entry in {self.path.name} that makes no sense: {e!r}")
+            return None
+
+
+_GRUMBLED: set = set()
 
 
 class ReminderStore(LockedJson):
     def all(self) -> list[Reminder]:
-        items = [Reminder.load(r) for r in self._read()["items"]]
-        return sorted(items, key=lambda r: r.due_dt)
+        items = [self._good(Reminder.load, r) for r in self._read()["items"]]
+        return sorted((r for r in items if r), key=lambda r: r.due_dt)
 
     def add(self, text: str, due: datetime, repeat: str | None = None,
             now: datetime | None = None, kind: str = "reminder",
@@ -207,11 +315,10 @@ class ReminderStore(LockedJson):
             raise ValueError("that time has already passed")
         with self._locked():
             data = self._read()
-            for r in data["items"]:
-                same_text = r["text"].lower() == text.lower()
-                same_time = abs((datetime.fromisoformat(r["due"]) - due).total_seconds()) < 60
-                if same_text and same_time and r.get("repeat") == repeat:
-                    return Reminder.load(r), False
+            for r in (self._good(Reminder.load, d) for d in data["items"]):
+                if r and r.text.lower() == text.lower() and r.repeat == repeat \
+                        and abs((r.due_dt - due).total_seconds()) < 60:
+                    return r, False
             rem = Reminder(id=data["next_id"], text=text,
                            due=due.isoformat(timespec="seconds"), repeat=repeat,
                            created=now.isoformat(timespec="seconds"),
@@ -228,7 +335,7 @@ class ReminderStore(LockedJson):
             data = self._read()
             keep, gone = [], None
             for r in data["items"]:
-                if r["id"] == rid and gone is None:
+                if r.get("id") == rid and gone is None and self._good(Reminder.load, r):
                     gone = Reminder.load(r)
                 else:
                     keep.append(r)
@@ -242,9 +349,9 @@ class ReminderStore(LockedJson):
         roll forward to their next future time (missed repeats fire once, not
         once per missed occurrence). Returns (reminder, when_it_was_due).
         hold_follow_ups leaves due follow-ups in place (you're away)."""
-        def ready(r: dict) -> bool:
-            return (datetime.fromisoformat(r["due"]) <= now
-                    and not (hold_follow_ups and r.get("kind") == FOLLOW_UP))
+        def ready(d: dict) -> bool:
+            r = self._good(Reminder.load, d)
+            return bool(r and r.due_dt <= now and not (hold_follow_ups and r.kind == FOLLOW_UP))
         try:
             data = self._read()
             if not any(ready(r) for r in data["items"]):
@@ -253,10 +360,10 @@ class ReminderStore(LockedJson):
                 data = self._read()
                 fired, keep = [], []
                 for r in data["items"]:
-                    due = datetime.fromisoformat(r["due"])
                     if not ready(r):
                         keep.append(r)
                         continue
+                    due = datetime.fromisoformat(r["due"])
                     fired.append((Reminder.load(r), due))
                     if r.get("repeat"):
                         r = dict(r, due=next_after(r["repeat"], due, now).isoformat(timespec="seconds"))
@@ -264,5 +371,5 @@ class ReminderStore(LockedJson):
                 data["items"] = keep
                 self._write(data)
                 return fired
-        except (TimeoutError, OSError, ValueError):
+        except TimeoutError:                 # the other process is busy with it: next time round
             return []

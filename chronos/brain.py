@@ -25,11 +25,12 @@ try:
 except ImportError:
     pass
 
-from chronos import activity, tools
+from chronos import activity, risk, tools
 from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
 from chronos.speech import SentenceStream
+from chronos.trail import Trail
 
 SESSION_FILE = STATE_DIR / "session.txt"
 
@@ -40,6 +41,7 @@ class Brain:
         self.model = cfg["model"]
         self.effort = cfg.get("effort") or None
         self._can_use_tool = can_use_tool
+        self.trail = Trail()             # where this conversation's web addresses came from
         self._client: ClaudeSDKClient | None = None
         self.session_id: str | None = None
         # True while a query's response hasn't been read through its
@@ -72,13 +74,22 @@ class Brain:
             mcp_servers={"chronos": tools.server_config()},
             # The action log sees every tool that actually ran, including the
             # pre-approved read-only ones that never reach the gate.
-            hooks={"PreToolUse": [HookMatcher(hooks=[_route])],
-                   "PostToolUse": [HookMatcher(hooks=[_ran])],
+            hooks={"PreToolUse": [HookMatcher(hooks=[self._route])],
+                   "PostToolUse": [HookMatcher(hooks=[_ran, self._searched])],
                    "PostToolUseFailure": [HookMatcher(hooks=[_ran])]},
             add_dirs=dirs,
             resume=resume,
             stderr=lambda line: log(f"[cli] {line.rstrip()}"),
         )
+
+    async def _route(self, data, tool_use_id, context) -> dict:
+        return await _route(data, tool_use_id, context, vault_dir=self.cfg["vault_dir"], trail=self.trail)
+
+    async def _searched(self, data, tool_use_id, context) -> dict:
+        """Hook: pages a web search returned can be opened without asking."""
+        if data.get("tool_name") == "WebSearch":
+            self.trail.searched(data.get("tool_input"), data.get("tool_response"))
+        return {}
 
     async def start(self, resume: str | None = None) -> bool:
         """Connect. Returns True if an earlier conversation was resumed."""
@@ -122,6 +133,7 @@ class Brain:
         self._dirty = False
         if fresh:
             self.session_id = None
+            self.trail.reset()
             try:
                 SESSION_FILE.unlink()
             except OSError:
@@ -265,14 +277,21 @@ def pre_allowed() -> set[str]:
     return set(READ_ONLY) | set(tools.TOOL_NAMES)
 
 
-async def _route(data, tool_use_id, context) -> dict:
+async def _route(data, tool_use_id, context, vault_dir: str = "", trail: Trail | None = None) -> dict:
     """Hook: Chronos's gate is the only judge. Claude Code approves a few
     tools on its own (the browser extension's tab housekeeping, for one);
     this sends every call that isn't on Chronos's pre-approved list to the
-    gate instead, where risk.py decides and the action log records it."""
+    gate instead, where risk.py decides and the action log records it. So
+    does a pre-approved tool about to read something private or open an
+    unfamiliar web address."""
     tool = str(data.get("tool_name", ""))
     if tool in pre_allowed():
-        return {}
+        try:
+            r = risk.classify(tool, data.get("tool_input"), vault_dir=vault_dir, trail=trail)
+            if r.tier == risk.LOW:
+                return {}
+        except Exception as e:           # can't tell: ask
+            log(f"[perm] couldn't judge {tool}: {e!r}")
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
                                    "permissionDecisionReason": "Chronos's permission gate decides"}}
 

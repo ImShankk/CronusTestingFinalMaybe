@@ -21,6 +21,7 @@ open, otherwise a notification on the phone (if you've switched those on).
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import subprocess
 import sys
@@ -168,6 +169,9 @@ class Chronos:
         self.server.api = DesktopApi(self)
         self.devices = phone.Devices(STATE_DIR / "phone.json")
         self.approvals = approvals.Approvals(STATE_DIR / "approvals.json")
+        dropped = self.approvals.tidy()
+        if dropped:
+            log(f"[perm] dropped {dropped} remembered approval(s) that covered too much; I'll ask again")
         self._ask_lock = None
         self.push_keys = webpush.Keys(STATE_DIR / "push_key.pem")
         self.server.phone = phone.PhoneApi(self)
@@ -180,6 +184,7 @@ class Chronos:
         self._phone_ears = None
         self.turn: asyncio.Task | None = None
         self.pending: dict | None = None
+        self.pending_heard = False      # the last answer came from the always-on microphone
         self.confirm: tuple[str, float] | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.inbox: asyncio.Queue | None = None
@@ -241,7 +246,7 @@ class Chronos:
     # ---- the spoken permission gate ------------------------------------------------
     async def _gate(self, tool, tool_input, ctx):
         tool_input = tool_input or {}
-        r = risk.classify(tool, tool_input, vault_dir=self.cfg["vault_dir"])
+        r = risk.classify(tool, tool_input, vault_dir=self.cfg["vault_dir"], trail=getattr(self.brain, "trail", None))
         verdict = risk.decide(r, auto=self.auto, background=self.background)
         # an unattended routine approved to read connected accounts may do
         # that one thing; nothing else is ever widened
@@ -272,6 +277,10 @@ class Chronos:
         if verdict == "deny":
             log(f"[perm] {r.tier} risk, refused in background work: {what}")
             activity.record("permission", decision="refused", by="background", **entry)
+            if tool == "WebFetch":
+                return PermissionResultDeny(
+                    message="With nobody here to ask, only pages from your web search results can be opened. "
+                            "Search for it and open a result exactly as listed, or go without it.", interrupt=False)
             if self.routine is not None:
                 return PermissionResultDeny(
                     message="This routine is running on its own with nobody here to approve that, so it "
@@ -296,13 +305,17 @@ class Chronos:
         log(f"[perm] {r.tier} risk ({r.reason}), asking: {what} | {detail[:400]}")
         pid = secrets.token_hex(4)
         self.pending = {"id": pid, "fut": self.loop.create_future(),
-                        "asked_at": time.monotonic(), "what": what}
+                        "asked_at": time.monotonic(), "what": what, "tier": r.tier}
+        listening = self.mic_mode in ("open", "wake") and self.mouth.target == "pc"
+        yes_words = f"{self.name}, yes"
         self.bus.set_pending(pid, what, detail, tier=r.tier, reason=r.reason)
         self.mouth.set_ticking(False)
-        self.speak(gate.ask_line(what, r) + (" A yes covers next time too." if key else ""))
+        self.speak(gate.ask_line(what, r, say=yes_words if listening else "")
+                   + (" A yes covers next time too." if key else ""))
         if self.mouth.target == "phone" and not self._on_phone():
             self.notify("ask", f"{self.name} needs a yes", f"Okay to {what}?", tag="ask")
         answer, approved = None, False
+        self.pending_heard = False
         try:
             deadline = self.loop.time() + PERMISSION_TIMEOUT_S
             while True:
@@ -323,7 +336,8 @@ class Chronos:
                     return PermissionResultDeny(message="Interrupted by the user.", interrupt=False)
                 if gate.wants_details(answer):
                     self.bus.card(f"Chronos wants to {what}", detail)
-                    self.speak("It's on screen. Okay?")
+                    self.speak(f"It's on screen. Say \u201c{yes_words}\u201d to allow it."
+                               if listening and r.tier == risk.HIGH else "It's on screen. Okay?")
                     self.pending["fut"] = self.loop.create_future()
                     self.pending["asked_at"] = time.monotonic()
                     deadline = self.loop.time() + PERMISSION_TIMEOUT_S
@@ -337,7 +351,8 @@ class Chronos:
         self.mouth.set_ticking(True)
         by = ("click" if isinstance(answer, bool) else "voice") + (" on the phone" if self.last_via == "phone" else "")
         activity.record("permission", decision="approved" if approved else "denied", by=by,
-                        answer=answer if isinstance(answer, str) else None, **entry)
+                        answer=answer if isinstance(answer, str) else None,
+                        mic="always on" if self.pending_heard else None, **entry)
         if approved:
             log("[perm] approved" + (f"; remembered ({key})" if key else ""))
             self.approvals.add(key, what)
@@ -347,6 +362,26 @@ class Chronos:
         reason = (f'Not approved. {who} said: "{answer[:400]}"' if isinstance(answer, str)
                   else "Not approved (declined on the face).")
         return PermissionResultDeny(message=reason, interrupt=False)
+
+    def _overheard(self, text: str) -> None:
+        """Something the always-on microphone picked up while a question is
+        waiting. The room isn't the person: only a clear answer counts."""
+        p = self.pending
+        verdict, words = gate.judge_overheard(text, p["tier"], self.name)
+        if verdict == "ignore":
+            log("[perm] heard talk that isn't an answer; still waiting")
+            return
+        if verdict == "unclear":
+            log("[perm] heard a yes that wasn't clearly meant for this; still waiting")
+            if not p.get("hinted"):
+                p["hinted"] = True
+                self.speak(f"If that was for me, say \u201c{self.name}, yes\u201d.")
+            return
+        self.bus.caption("you", text)
+        say(f"[you] {text}")
+        self.last_activity = time.monotonic()
+        self.pending_heard = True
+        self._answer_pending({"yes": "yes", "no": words, "details": "details"}[verdict])
 
     def _answer_pending(self, value) -> bool:
         p = self.pending
@@ -468,17 +503,24 @@ class Chronos:
     async def checkpoint_loop(self) -> None:
         while not self.stopping.is_set():
             await asyncio.sleep(20)
-            if not self._checkpoint_ready():
-                continue
-            since = checkpoint.last_done()
-            turns = await asyncio.to_thread(checkpoint.pending, since)
-            if not checkpoint.due(turns) or not self._checkpoint_ready():
-                continue
-            events = [e for e in await asyncio.to_thread(activity.recent, 3000)
-                      if float(e.get("t") or 0) > since]
-            prompt, n = checkpoint.build_prompt(turns, events, follow_ups=bool(self.cfg.get("follow_ups", True)),
-                                                user=self.cfg.get("user_name") or "")
-            self.turn = asyncio.create_task(self.run_background(prompt, float(turns[-1]["t"]), n))
+            try:
+                await self._checkpoint_tick()
+            except Exception as e:           # it can try again later
+                log(f"[checkpoint] tick failed: {e!r}")
+                self._ckpt_retry_at = time.monotonic() + 600
+
+    async def _checkpoint_tick(self) -> None:
+        if not self._checkpoint_ready():
+            return
+        since = checkpoint.last_done()
+        turns = await asyncio.to_thread(checkpoint.pending, since)
+        if not checkpoint.due(turns) or not self._checkpoint_ready():
+            return
+        events = [e for e in await asyncio.to_thread(activity.recent, 3000)
+                  if float(e.get("t") or 0) > since]
+        prompt, n = checkpoint.build_prompt(turns, events, follow_ups=bool(self.cfg.get("follow_ups", True)),
+                                            user=self.cfg.get("user_name") or "")
+        self.turn = asyncio.create_task(self.run_background(prompt, float(turns[-1]["t"]), n))
 
     # ---- routines and follow-ups ------------------------------------------------------
     def _present(self) -> bool:
@@ -794,6 +836,8 @@ class Chronos:
         if verb:
             return await self.run_console(verb)
         await self.cancel_turn()
+        if hasattr(self.brain, "trail"):
+            self.brain.trail.heard(text)            # sites you name can be opened without asking
         if not self.brain_ok:
             self.speak("My brain isn't connected, so right now I can only tell the time "
                        "and announce reminders you've already set.")
@@ -862,70 +906,100 @@ class Chronos:
         return True
 
     async def reminder_loop(self) -> None:
+        for store in (self.store, self.routines, self.devices):
+            await asyncio.to_thread(store.back_up)
         first = True
         while not self.stopping.is_set():
-            now = self.now()
-            where = self._where()
-            phone_push = await asyncio.to_thread(self._can_notify)
-            notify = where == "away" and phone_push
-            hold = where == "away" and not notify    # follow-ups wait until you're back
-            fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now, hold)
-            plain = [f for f in fired if f[0].kind != FOLLOW_UP]
-            to = "phone" if where == "phone" else "pc"
-            if first and plain:
-                head = ("phone" if self._on_phone() and all(r.origin == "phone" for r, _ in plain) else to)
-                self.speak("While you were away:" if len(plain) > 1 else "While you were away,", to=head)
-            for rem, due in fired:
-                late = (now - due).total_seconds() > 600
-                if rem.kind == FOLLOW_UP:
-                    line = f"Following up: {rem.text}"
-                    line += "" if line.endswith(("?", ".", "!")) else "."
-                else:
-                    line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
-                            if late else f"Reminder: {rem.text}.")
-                self.bus.set_alert(rem.text)
-                kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
-                how = to
-                if rem.origin == "phone" and rem.kind != FOLLOW_UP:
-                    # set on the phone: it rings on the phone, as a real
-                    # notification (banner, sound, lock screen) even with the
-                    # app open, and spoken there too if it is
-                    if self._on_phone():
-                        self.speak(line, to="phone")
-                        if phone_push:
-                            self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
-                                        only=self._push_target(rem.device))
-                        how = "phone" + (" + notified" if phone_push else "")
-                    elif phone_push:
-                        at_pc = where == "pc"
-                        self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
-                                    only=self._push_target(rem.device), fallback="" if at_pc else line)
-                        if at_pc:
-                            self.speak(line, to="pc")       # you're here too: say it here as well
-                        else:
-                            self.bus.caption("chronos", line)
-                        how = "notified"
-                    else:
-                        self.speak(line, to="pc")
-                        how = "pc (phone notifications off)"
-                elif notify:
-                    # away: a notification on the phone; a reminder is also said
-                    # out loud here, in case you're within earshot
-                    self.notify(kind, self.name, line, tag=f"reminder-{rem.id}")
-                    how = "notified"
-                    if rem.kind == FOLLOW_UP:
-                        self.bus.caption("chronos", line)
-                    else:
-                        self.speak(line)
-                else:
-                    self.speak(line, to=to)
-                log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
-            first = False
             try:
-                self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))
-            except Exception:
-                pass
+                await self._reminder_tick(first)
+                first = False
+            except Exception as e:           # one bad moment must never stop every later reminder
+                log(f"[reminder] tick failed: {e!r}")
+                await asyncio.sleep(10)
             await asyncio.sleep(2)
+
+    async def _reminder_tick(self, first: bool) -> None:
+        now = self.now()
+        where = self._where()
+        try:
+            phone_push = await asyncio.to_thread(self._can_notify)
+        except OSError as e:                 # the phone list can't be read: say it here instead
+            log(f"[reminder] can't tell which phones to notify: {e!r}")
+            phone_push = False
+        notify = where == "away" and phone_push
+        hold = where == "away" and not notify    # follow-ups wait until you're back
+        fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now, hold)
+        plain = [f for f in fired if f[0].kind != FOLLOW_UP]
+        to = "phone" if where == "phone" else "pc"
+        if first and plain:
+            head = ("phone" if self._on_phone() and all(r.origin == "phone" for r, _ in plain) else to)
+            self.speak("While you were away:" if len(plain) > 1 else "While you were away,", to=head)
+        for rem, due in fired:
+            try:
+                self._remind(rem, due, now=now, to=to, where=where, notify=notify, phone_push=phone_push)
+            except Exception as e:           # it's been taken off the list, so it has to be said somehow
+                log(f"[reminder] #{rem.id} couldn't go the usual way ({e!r}); saying it here")
+                self.speak(f"Reminder: {rem.text}.", to="pc")
+        try:
+            self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))
+        except Exception:
+            pass
+        await self._mention_restored()
+
+    async def _mention_restored(self) -> None:
+        for store, what in ((self.store, "reminders"), (self.routines, "routines"), (self.devices, "paired phones")):
+            note = await asyncio.to_thread(store.restored)
+            if note:
+                self.bus.card("A file was damaged", f"The file with your {what} was damaged. " + (
+                    "I put its backup copy in its place, so nothing should be missing, but it's worth a look."
+                    if note.get("from_backup") else "There was no backup copy of it, so that list is empty now.") +
+                    f" The damaged file is kept in Chronos's state folder as {store.path.stem}.damaged.json.")
+
+    def _remind(self, rem, due, *, now, to: str, where: str, notify: bool, phone_push: bool) -> None:
+        late = (now - due).total_seconds() > 600
+        if rem.kind == FOLLOW_UP:
+            line = f"Following up: {rem.text}"
+            line += "" if line.endswith(("?", ".", "!")) else "."
+        else:
+            line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
+                    if late else f"Reminder: {rem.text}.")
+        self.bus.set_alert(rem.text)
+        kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
+        how = to
+        if rem.origin == "phone" and rem.kind != FOLLOW_UP:
+            # set on the phone: it rings on the phone, as a real
+            # notification (banner, sound, lock screen) even with the
+            # app open, and spoken there too if it is
+            if self._on_phone():
+                self.speak(line, to="phone")
+                if phone_push:
+                    self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
+                                only=self._push_target(rem.device))
+                how = "phone" + (" + notified" if phone_push else "")
+            elif phone_push:
+                at_pc = where == "pc"
+                self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
+                            only=self._push_target(rem.device), fallback="" if at_pc else line)
+                if at_pc:
+                    self.speak(line, to="pc")       # you're here too: say it here as well
+                else:
+                    self.bus.caption("chronos", line)
+                how = "notified"
+            else:
+                self.speak(line, to="pc")
+                how = "pc (phone notifications off)"
+        elif notify:
+            # away: a notification on the phone; a reminder is also said
+            # out loud here, in case you're within earshot
+            self.notify(kind, self.name, line, tag=f"reminder-{rem.id}")
+            how = "notified"
+            if rem.kind == FOLLOW_UP:
+                self.bus.caption("chronos", line)
+            else:
+                self.speak(line)
+        else:
+            self.speak(line, to=to)
+        log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
 
     # ---- listeners (threads) -----------------------------------------------------
     def _key_thread(self) -> None:
@@ -1006,7 +1080,7 @@ class Chronos:
                 # already running: just bring its face up
                 say("Chronos is already running; opening its window.")
                 if self.open_browser:
-                    window.open_face(self.server.url, self.app_window)
+                    window.ask_running("/show")      # it has the key to its own window
                 return 0
             try:
                 self.server.start()
@@ -1015,7 +1089,7 @@ class Chronos:
                     f"Change face_port in chronos.json.")
                 return 2
             if self.open_browser:
-                window.open_face(self.server.url, self.app_window)
+                window.open_face(self.server.window_url(), self.app_window)
             say(f"face: {self.server.url}")
         self.bus.set_state("thinking", activity="waking up")
         say("[chronos] waking up (about 20 seconds); the greeting means I'm ready.")
@@ -1025,7 +1099,19 @@ class Chronos:
         warming = [self.loop.run_in_executor(None, self.mouth.warm)]
         if self.ears is not None:
             warming.append(self.loop.run_in_executor(None, self._warm_ears))
-        self.speak(self.greeting())
+        # Started by itself (after an update or a crash): say nothing. Problems
+        # go on screen instead of out loud in an empty or sleeping room.
+        quiet = bool(os.environ.pop("CHRONOS_QUIET_START", ""))
+        if not quiet:
+            self.speak(self.greeting())
+
+        def trouble(text: str) -> None:
+            if quiet:
+                self.bus.caption("chronos", text)
+                self.bus.card("Chronos needs a hand", text)
+                log(f"[chronos] {text}")
+            else:
+                self.speak(text)
 
         # the login check takes seconds; don't make the brain wait for it
         login = self.loop.run_in_executor(None, claude_logged_in)
@@ -1039,10 +1125,10 @@ class Chronos:
             log(f"[chronos] brain failed to start: {e!r}")
         if await login is False:
             self.brain_ok = False
-            self.speak("One problem: Claude Code isn't signed in on this computer, so I can't think yet. "
+            trouble("One problem: Claude Code isn't signed in on this computer, so I can't think yet. "
                        "Run claude auth login in a terminal, then start me again.")
         elif not self.brain_ok:
-            self.speak("I couldn't connect to my brain. The details are in my log.")
+            trouble("I couldn't connect to my brain. The details are in my log.")
         # Not "ready" until it can actually hear and answer out loud: talking
         # to a Chronos whose voice is still loading feels like being ignored.
         for fut in warming:
@@ -1051,6 +1137,7 @@ class Chronos:
             except Exception as e:
                 log(f"[chronos] warm-up failed: {e!r}")
         log(f"[chronos] all systems up in {time.time() - t_boot:.1f}s")
+        self.bus.set_info(up=True)           # the desktop app keeps an update once it gets this far
         self.bus.set_activity("")
         if not self.mouth.speaking:
             self.bus.set_state("idle")
@@ -1103,13 +1190,20 @@ class Chronos:
                 elif kind == "heard":            # the always-on mic
                     _, text, started = item
                     self.bus.set_activity("")
+                    if self.pending and not self.pending["fut"].done():
+                        if started >= self.pending["asked_at"] and not console.is_quit(text, self.cfg["quit_phrases"]):
+                            self._overheard(text)
+                            continue
+                        if self.mic_mode == "wake" and not console.wake_split(text)[0]:
+                            continue                 # room talk from before the question
                     asleep = (self.mic_mode == "wake" and not self.pending
                               and time.monotonic() > self.attentive_until
                               and not self._foreground())
                     if asleep:
                         called, rest = console.wake_split(text)
                         if not called:
-                            log(f"[wake] ignored: {text[:80]!r}")
+                            # not meant for Chronos, so its words are never kept
+                            log("[wake] heard talk without my name; ignored")
                             continue
                         if not rest:
                             self.attentive_until = time.monotonic() + ATTENTIVE_S
@@ -1121,8 +1215,14 @@ class Chronos:
                     self.attentive_until = time.monotonic() + ATTENTIVE_S
                     if not await self.handle_text(text, started):
                         break
+                elif kind == "show":
+                    window.open_face(self.server.window_url(), True)
                 elif kind == "quit":
-                    await self.handle_text(f"goodbye {self.name}")
+                    if len(item) > 1 and item[1]:       # quietly: an update, or another copy taking over
+                        log("[chronos] closing quietly")
+                        await self.cancel_turn()
+                    else:
+                        await self.handle_text(f"goodbye {self.name}")
                     break
                 elif kind in ("typed", "ask"):
                     if not await self.handle_text(item[1]):

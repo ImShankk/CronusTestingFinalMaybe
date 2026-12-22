@@ -3,14 +3,38 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def _private_files() -> dict:
+    """Your settings and everything in state/, as they are now."""
+    files = [ROOT / "chronos.json", *(ROOT / "state").rglob("*")]
+    return {str(f): (f.stat().st_mtime_ns, f.stat().st_size) for f in files
+            if f.is_file() and not f.name.startswith(("chronos.log", "memory.db"))}
+
+
+@pytest.fixture(autouse=True, scope="session")
+def your_files_are_never_touched():
+    """The suite may run on a PC where Chronos is in use: a test that writes
+    to the real settings or state is a failure, not a side effect. (One used
+    to switch everyone's routines off.) Set CHRONOS_LIVE=1 to run it while
+    Chronos itself is running and writing there."""
+    import os
+    before = _private_files()
+    yield
+    if not os.environ.get("CHRONOS_LIVE"):
+        assert _private_files() == before, "a test changed your real chronos.json or state/"
 
 
 @pytest.fixture(autouse=True)
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import activity, checkpoint, computer, history, log, memory
+    from chronos import activity, checkpoint, computer, config, history, log, memory
+    # settings come from (and are saved to) a temp file, never your chronos.json
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
+    (tmp_path / "private").mkdir()
     # an app built in one test must not leave its screen hook for the next
     monkeypatch.setattr(computer, "ON_LOOK", None)
     monkeypatch.setattr(computer, "_last_view", None)

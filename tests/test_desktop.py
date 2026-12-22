@@ -1,6 +1,7 @@
 """The desktop app's data layer: API validation, vault confinement, history,
 and the server's token rule for /api/ (reads included)."""
 import json
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,7 +16,8 @@ from chronos.api import ApiError, DesktopApi, coerce, valid_voice, vault_path
 def test_vault_path_stays_inside(tmp_path):
     (tmp_path / "a").mkdir()
     assert vault_path(tmp_path, "a/Note.md") == (tmp_path / "a" / "Note.md").resolve()
-    for bad in ("../secret.md", "..\\x.md", str(tmp_path.parent / "x.md"), "a/../../x.md"):
+    backslash = ("..\\x.md",) if sys.platform == "win32" else ()         # an ordinary name elsewhere
+    for bad in ("../secret.md", *backslash, str(tmp_path.parent / "x.md"), "a/../../x.md"):
         with pytest.raises(ApiError) as e:
             vault_path(tmp_path, bad)
         assert e.value.code == 403
@@ -123,16 +125,96 @@ def test_api_requires_the_token_even_to_read(tmp_path):
 
 
 def test_token_can_come_from_the_desktop_app(monkeypatch):
+    import os
     from chronos.bus import Bus
     from chronos.server import FaceServer
     monkeypatch.setenv("CHRONOS_FACE_TOKEN", "fake-token-from-shell")
     assert FaceServer(Bus(), 0, publish=False).token == "fake-token-from-shell"
+    assert "CHRONOS_FACE_TOKEN" not in os.environ       # commands Chronos runs inherit the environment
+
+
+# ---- who may answer Chronos's questions -------------------------------------------------
+@pytest.fixture
+def face(tmp_path, monkeypatch):
+    from chronos import server as server_mod
+    from chronos.bus import Bus
+    monkeypatch.setattr(server_mod, "FACE_FILE", tmp_path / "face.json")
+    monkeypatch.setattr(server_mod, "STATE_DIR", tmp_path)
+    got = []
+    srv = server_mod.FaceServer(Bus(info={"name": "Chronos", "user": "Zebedee"}), _free_port(), lambda *a: got.append(a))
+    srv.start()
+    srv.got, srv.file = got, tmp_path / "face.json"
+    yield srv
+    srv.stop()
+
+
+def _call(srv, path, body=None, token=None, **headers):
+    req = urllib.request.Request(srv.url + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={**headers, **({"X-Chronos-Token": token} if token else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_a_program_on_this_pc_cannot_answer_for_you(face):
+    """Everything any program can get at without the key: the pages, the
+    state, the file. None of it can approve something, ask, or read."""
+    face.bus.caption("you", "my secret plan")
+    face.bus.set_pending("abcd1234", "send an email", "to the boss", tier="high", reason="x")
+    pages = b"".join(_call(face, p)[1] for p in ("", "app", "?view=companion", "state"))
+    published = json.loads(face.file.read_text())
+    assert face.token.encode() not in pages and face.token not in face.file.read_text()
+    for private in (b"abcd1234", b"send an email", b"my secret plan", b"Zebedee"):
+        assert private not in pages
+    for token in (None, "wrong", published["token"]):
+        assert _call(face, "permit", {"id": "abcd1234", "allow": True}, token)[0] == 403
+        assert _call(face, "ask", {"text": "delete everything"}, token)[0] == 403
+        assert _call(face, "interrupt", {}, token)[0] == 403
+        assert _call(face, "api/history", token=token)[0] == 403
+        assert _call(face, "api/settings", {"key": "speed", "value": 1}, token)[0] == 403
+    assert face.got == []
+    assert _call(face, "permit", {"id": "abcd1234", "allow": True}, face.token)[0] == 200
+    assert face.got == [("permit", "abcd1234", True)]
+
+
+def test_what_the_published_token_is_for(face):
+    lesser = json.loads(face.file.read_text())["token"]
+    assert _call(face, "card", {"title": "T", "text": "hello"}, lesser)[0] == 200
+    assert _call(face, "show", {}, lesser)[0] == 200 and _call(face, "quit", {"quiet": True}, lesser)[0] == 200
+    assert face.got == [("show",), ("quit", True)] and face.bus.snapshot()["cards"][0]["text"] == "hello"
+
+
+def test_a_ticket_opens_one_window_once(face, monkeypatch):
+    url = face.window_url()
+    assert face.token not in url                         # a browser's address is in the process list
+    ticket = url.split("#t=")[1]
+    assert json.loads(_call(face, "unlock", {"ticket": ticket})[1]) == {"token": face.token}
+    assert _call(face, "unlock", {"ticket": ticket})[0] == 403          # used
+    assert _call(face, "unlock", {"ticket": ""})[0] == 403 and _call(face, "unlock", [1])[0] == 400
+    from chronos import server as server_mod
+    late = face.window_url().split("#t=")[1]
+    now = server_mod.time.monotonic()
+    monkeypatch.setattr(server_mod.time, "monotonic", lambda: now + 121)
+    assert _call(face, "unlock", {"ticket": late})[0] == 403            # too late
+
+
+def test_without_the_key_only_whether_its_running_and_busy(face):
+    s = json.loads(_call(face, "state")[1])
+    assert s["locked"] and s["state"] == "idle" and "captions" in s
+    face.bus.set_activity("reading your email")
+    s = json.loads(_call(face, "state")[1])
+    assert s["state"] == "thinking" and "email" not in json.dumps(s)
+    full = json.loads(_call(face, "state", token=face.token)[1])
+    assert full["activity"] == "reading your email" and "locked" not in full
 
 
 def test_autostart_command_points_at_the_launcher():
     from chronos import desktop
     cmd = desktop.autostart_command()
-    assert cmd.endswith('Chronos.pyw" --background') and "pythonw" in cmd.lower()
+    assert cmd.endswith('Chronos.pyw" --background')
+    assert sys.platform != "win32" or "pythonw" in cmd.lower()      # no console window
     assert Path(desktop.LAUNCHER).exists()
 
 

@@ -1,0 +1,39 @@
+# Every version is tested here before anyone's PC takes it: the updater
+# (chronos/update.py) asks GitHub for this result and leaves a version that
+# failed alone.
+name: tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      # Everything but the voice model's engine (PyTorch, gigabytes of it),
+      # which no test needs.
+      - name: Install
+        shell: bash
+        run: |
+          grep -vi '^kokoro' requirements.txt > ci-requirements.txt
+          python -m pip install -r ci-requirements.txt
+      - name: Self-test
+        run: python -m chronos selftest
+      - name: Tests
+        run: python -m pytest tests -q

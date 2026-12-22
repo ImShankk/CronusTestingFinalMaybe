@@ -201,8 +201,29 @@
 
 <script>
 "use strict";
-const TOKEN = "__CHRONOS_TOKEN__";
-const LIVE = !TOKEN.startsWith("__");
+/* The key to this Chronos. It comes after the # in the address, which is never
+   sent anywhere, so a program that only fetches this page gets nothing. The
+   desktop app's own windows can also ask the app for it. */
+let TOKEN = "";
+async function unlock() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  if (h.get("k")) TOKEN = h.get("k");
+  else if (h.get("t")) {
+    const r = await fetch("/unlock", { method: "POST", headers: { "Content-Type": "application/json" },
+                                       body: JSON.stringify({ ticket: h.get("t") }) }).catch(() => null);
+    if (r && r.ok) TOKEN = (await r.json()).token;
+  }
+  try {
+    if (TOKEN) sessionStorage.setItem("chronos", TOKEN);
+    else TOKEN = sessionStorage.getItem("chronos") || "";      // the page was reloaded
+  } catch (e) { /* no storage: a reload needs reopening */ }
+}
+async function askApp() {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.key) TOKEN = (await api.key()) || TOKEN;
+}
+const LIVE = location.protocol.startsWith("http");     // opened as a file: just the drawing
 const $ = (id) => document.getElementById(id);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const VIEW = new URLSearchParams(location.search).get("view") || "full";   // full | companion | mini
@@ -225,8 +246,9 @@ let env = 0, micEnv = 0, voiceGlow = 0, online = !LIVE ? false : true, lastOk = 
 async function poll() {
   if (!LIVE) { $("offline").textContent = "START CHRONOS TO WAKE ME"; $("offline").classList.add("on"); return; }
   try {
-    const r = await fetch("/state", { cache: "no-store" });
+    const r = await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } });
     const j = await r.json();
+    if (j.locked) await askApp();
     Object.assign(S, j);
     lastOk = performance.now();
     render();
@@ -591,7 +613,7 @@ function hand(a, len, w, color) {
   cx.restore();
 }
 requestAnimationFrame(frame);
-poll();
+unlock().then(poll);
 </script>
 </body>
 </html>

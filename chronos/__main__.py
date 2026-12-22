@@ -8,6 +8,7 @@
   voices            audition Kokoro voices out loud
   memory search …   search the memory index (also: stats, reindex, dupes)
   doctor            check that every part works
+  selftest          check that this version loads and its safety rules hold
 """
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def cmd_face(args) -> int:
     srv.start()
     print(f"face demo: {srv.url}  (Ctrl-C to stop)")
     if not args.no_browser:
-        webbrowser.open(srv.url)
+        webbrowser.open(srv.window_url())
     bus.set_reminders([{"id": 1, "text": "stretch and drink water", "when": "today at 5:30 PM", "due": ""}])
     script = [
         ("listening", None, None, 2.5),
@@ -349,6 +350,7 @@ def main() -> int:
     mem.add_argument("--limit", type=int, default=8)
     ph = sub.add_parser("phone", help="phone access: status, setup, pair")
     ph.add_argument("action", nargs="?", default="status", choices=["status", "setup", "pair"])
+    sub.add_parser("selftest", help="does this version load, and do its safety rules hold?")
     d = sub.add_parser("doctor")
     d.add_argument("--offline", action="store_true", help="skip the live Claude check")
     args = p.parse_args()
@@ -382,6 +384,9 @@ def main() -> int:
     if args.cmd == "desktop":
         from chronos import desktop
         return desktop.run(background=args.background)
+    if args.cmd == "selftest":
+        from chronos import selftest
+        return selftest.main()
     return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices, "memory": cmd_memory,
             "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
 

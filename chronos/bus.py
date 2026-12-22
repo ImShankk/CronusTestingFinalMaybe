@@ -60,6 +60,7 @@ class Bus:
         self.alert = ""
         self.screen_at = 0.0          # when Chronos last took a picture of the screen
         self.info: dict = dict(info or {})
+        self._busy_at = time.time()   # the last time anything was going on
 
     # ---- state -------------------------------------------------------------
     def _bump(self) -> None:
@@ -83,6 +84,8 @@ class Bus:
             return
         with self._lock:
             self._bump()
+            if state != "idle" or self.state != "idle":
+                self._busy_at = time.time()
             self.state = state
             if activity is not None:
                 self.activity = activity
@@ -139,6 +142,7 @@ class Bus:
     def caption(self, who: str, text: str, final: bool = True) -> int:
         with self._lock:
             self._bump()
+            self._busy_at = time.time()
             seq = next(self._seq)
             self.captions.append({"seq": seq, "who": who, "text": text,
                                   "final": final, "ts": time.time()})
@@ -217,5 +221,6 @@ class Bus:
                 "screen_at": self.screen_at,
                 "info": dict(self.info),
                 "ts": now,
+                "quiet_s": round(now - self._busy_at, 1) if state == "idle" else 0,
                 "version": self.version,
             }

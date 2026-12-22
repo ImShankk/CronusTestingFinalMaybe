@@ -2,8 +2,9 @@
 and what counts as a yes. How risky each call is lives in risk.py.
 
 The model is not the security boundary; this file and risk.py are.
-Read-only tools never reach the gate (they're pre-allowed). Writes into the
-memory vault pass silently, because remembering is Chronos's job.
+Read-only tools don't reach the gate (they're pre-allowed) unless they'd look
+at something private or open an unfamiliar web address. Notes in the memory
+vault are written silently, because remembering is Chronos's job.
 Everything else is asked, and only an exact yes approves; high-risk calls
 are asked even after "stop asking for permission".
 """
@@ -40,6 +41,38 @@ def wants_details(text: str) -> bool:
     return normalize(text) in DETAILS
 
 
+# An always-on microphone hears the whole room, so "okay" said to someone else
+# must not approve anything. There, only words that are plainly an answer count.
+CLEAR_YES = {"yes", "yes please", "yes go ahead", "yes do it", "go ahead", "approve", "approved", "allow it",
+             "permission granted", "confirmed", "proceed"}
+CLEAR_NO = {"no", "nope", "no thanks", "no thank you", "dont", "dont do it", "dont do that", "deny", "denied", "cancel",
+            "stop", "never mind", "nevermind", "leave it"}
+
+
+def judge_overheard(text: str, tier: str, name: str = "Chronos") -> tuple[str, str]:
+    """An answer from the always-on microphone: ("yes" | "no" | "details" |
+    "unclear" | "ignore", the words meant for Chronos). A high-risk yes has to
+    be addressed to Chronos by name ("Chronos, yes")."""
+    from chronos.console import wake_split
+    called, rest = wake_split(text)
+    words = normalize(rest if called else text)
+    own = normalize(name)
+    if not called and words.endswith(" " + own):            # "yes, Chronos"
+        called, words = True, words[:-len(own)].strip()
+    elif not called and words.startswith(own + " "):        # a name of your own choosing
+        called, words = True, words[len(own):].strip()
+    if words in DETAILS:
+        return "details", words
+    if words in CLEAR_NO:
+        return "no", words
+    if called:
+        # talking to Chronos: a plain yes, or anything else is an answer in words
+        return ("yes", words) if words in YES else ("no", rest or words) if words else ("ignore", "")
+    if words in CLEAR_YES:
+        return ("unclear", words) if tier == risk_mod.HIGH else ("yes", words)
+    return ("unclear", words) if words in YES else ("ignore", words)
+
+
 def _inside(path: str, root: str) -> bool:
     if not path or not root:
         return False
@@ -59,10 +92,12 @@ def silent_allow(tool: str, tool_input: dict, vault_dir: str) -> bool:
     return False
 
 
-def ask_line(what: str, r: "risk_mod.Risk") -> str:
-    """The spoken question. High-risk asks say why they're high-risk."""
+def ask_line(what: str, r: "risk_mod.Risk", say: str = "") -> str:
+    """The spoken question. High-risk asks say why they're high-risk, and
+    `say` what to answer when only certain words will do."""
     if r.tier == risk_mod.HIGH:
-        return f"Quick check, this one {r.reason}: I want to {what}. Okay?"
+        return f"Quick check, this one {r.reason}: I want to {what}. " + (f"Say \u201c{say}\u201d to allow it." if say
+                                                                          else "Okay?")
     return f"Quick check: I want to {what}. Okay?"
 
 
@@ -86,6 +121,12 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
     if tool == "WebFetch":
         host = urlparse(str(ti.get("url", ""))).hostname or "a website"
         return f"open a page on {host}", str(ti.get("url", ""))
+    if tool == "Read":
+        return f"read {_name(ti.get('file_path', ''))}", str(ti.get("file_path", ""))
+    if tool == "Grep":
+        where = str(ti.get("path") or "")
+        return (f"search inside {_name(where) if where else 'my own files'} for \u201c{_short(ti.get('pattern'), 40)}\u201d",
+                f"{ti.get('pattern', '')} in {where} {ti.get('glob') or ''}".strip())
     if tool in ("Task", "Agent"):
         d = str(ti.get("description") or "a task")
         return f"send a helper agent to {d}", str(ti.get("prompt", ""))[:1500]

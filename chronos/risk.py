@@ -1,7 +1,7 @@
 """How risky a tool call is. Decided here, in code, never by the model.
 
-  low     Looking, searching, Chronos's own tools, writing to the memory
-          vault, arranging windows, media keys. Never asked.
+  low     Looking, searching, Chronos's own tools, writing notes to the
+          memory vault, arranging windows, media keys. Never asked.
   medium  Local and recoverable: editing a file in your folders, running an
           ordinary command, starting a helper agent, reading one of your
           connected accounts, opening an app or a page, closing a window,
@@ -9,7 +9,8 @@
           stop asking ("stop asking for permission").
   high    Destructive, external, or security-relevant: deleting, installing,
           downloading, sending, publishing, touching system settings,
-          credentials, or Chronos's own permission rules; typing, pressing
+          credentials (reading them included), or Chronos's own files and
+          permission rules; running code written on the spot; typing, pressing
           keys or clicking in another app; running a program file; setting
           up a routine (it acts later without asking). Always asked, in every
           mode. Nothing can switch that off from inside Chronos.
@@ -21,9 +22,14 @@ approved with that, and nothing that acts on the desktop.
 When unsure, a call goes UP a tier, never down: a false alarm costs one
 spoken "yes"; a miss can cost files. Shell commands are judged on the whole
 string, so `dir; del x` is judged by its worst part.
+
+A list of patterns can't recognise every harmful command. It is one layer:
+everything it misses is still medium, so it's asked in the ordinary mode, and
+approvals.py never remembers a yes to anything that could run arbitrary code.
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 from dataclasses import dataclass
@@ -33,8 +39,9 @@ from chronos.config import ROOT
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 
-# Tools that only look. Pre-approved, so they never even reach the gate.
-# (ToolSearch loads a tool's definition and Skill loads a skill's
+# Tools that only look. Pre-approved, unless what they'd look at is private
+# or the web address is one to be careful with (brain._route sends those to
+# the gate). (ToolSearch loads a tool's definition and Skill loads a skill's
 # instructions: text for the model, nothing on the machine changes.)
 READ_ONLY = ["Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch",
              "TodoWrite", "TaskList", "TaskGet", "ToolSearch", "Skill"]
@@ -54,7 +61,20 @@ class Risk:
 
 # ---- paths -------------------------------------------------------------------
 
+def _plain(p: str | Path) -> str:
+    """~ expanded, and Windows' other ways to write the same name undone: a
+    \\\\?\\ prefix, a stream suffix (".env::$DATA") and trailing dots or
+    spaces ("id_rsa. ")."""
+    s = os.path.expanduser(re.sub(r"^[\\/]{2}[?.][\\/](?=[A-Za-z]:)", "", str(p).strip()))
+    drive, rest = (s[:2], s[2:]) if re.match(r"^[A-Za-z]:", s) else ("", s)
+    head, sep, tail = re.match(r"(?s)(.*?)([\\/]?)([^\\/]*)$", rest).groups()
+    if tail not in (".", ".."):
+        tail = tail.split(":", 1)[0].rstrip(" .") or tail
+    return drive + head + sep + tail
+
+
 def _norm(p: str | Path) -> str:
+    p = _plain(p)
     try:
         return os.path.normcase(os.path.realpath(str(p)))
     except (OSError, ValueError):
@@ -75,16 +95,46 @@ def _home() -> Path:
     return Path(os.path.expanduser("~"))
 
 
-# Chronos's own rules: who it is, what it may do without asking, and the code
-# that enforces it. Changing any of these could quietly widen its permissions.
-def _guarded_files() -> list[Path]:
-    return [ROOT / "CLAUDE.md", ROOT / "AGENTS.md", ROOT / "chronos.json", ROOT / ".mcp.json",
-            ROOT / "Chronos.pyw", ROOT / "chronos.bat"]
+# Chronos's own folder: who it is, what it may do without asking, what it has
+# been allowed to do (state/), the code that enforces it, and what gets
+# installed. Changing any of these could quietly widen its permissions, and a
+# stray .py beside them can replace a library. Only its documents are ordinary.
+_OWN_DOCS = {".md", ".txt"}
+_OWN_NOT_DOCS = {"requirements.txt"}
 
 
 def _guarded_dirs() -> list[Path]:
-    return [ROOT / "chronos", ROOT / ".claude", ROOT / ".codex", ROOT / "scripts",
-            _home() / ".claude", _home() / ".chronos"]
+    return [ROOT / d for d in ("chronos", "state", "face", "scripts", "tests", "voicelab", "templates",
+                               ".github")] + [_home() / ".claude", _home() / ".chronos"]
+
+
+def _own_file(path: str | Path) -> bool:
+    if any(inside(path, d) for d in _guarded_dirs()) or _norm(path) == _norm(_home() / ".claude.json"):
+        return True
+    name = os.path.basename(_norm(path)).lower()
+    return inside(path, ROOT) and (name in _OWN_NOT_DOCS or os.path.splitext(name)[1] not in _OWN_DOCS)
+
+
+# Files and folders that steer whoever opens a project, wherever they are:
+# Claude Code reads CLAUDE.md and .claude in any folder it works in, git runs
+# what's in .git, and Obsidian runs the plugins in .obsidian.
+_STEERING_NAMES = {"claude.md", "claude.local.md", "agents.md", ".mcp.json"}
+_STEERING_DIRS = {".git", ".claude", ".codex", ".obsidian"}
+_NOTES = {".md", ".markdown", ".txt", ".canvas", ".base", ".csv"}
+
+
+def _elsewhere(path: str | Path) -> bool:
+    """\\\\server\\share: another machine (Windows offers it your sign-in just
+    for looking), or this one by a name the rules above wouldn't recognise."""
+    return bool(re.match(r"^[\\/]{2}(?![?.][\\/][A-Za-z]:)[^\\/]", str(path).strip()))
+
+
+def _steers(path: str | Path) -> bool:
+    for p in (_plain(path), _norm(path)):
+        parts = [x.rstrip(" .") for x in re.split(r"[\\/]+", p.lower())]
+        if parts[-1] in _STEERING_NAMES or _STEERING_DIRS & set(parts):
+            return True
+    return False
 
 
 def _system_dirs() -> list[Path]:
@@ -105,17 +155,84 @@ _SENSITIVE_NAMES = re.compile(r"(^|[\\/])(\.env(\..*)?|.*\.(pem|key|pfx|p12|kdbx
 
 def classify_path(path: str, vault_dir: str) -> Risk:
     """A file write or edit, judged by where it lands."""
-    if not path:
+    if not str(path or "").strip():
         return Risk(HIGH, "writes to a file I can't place")
+    if _elsewhere(path):
+        return Risk(HIGH, "writes to another machine")
+    if _steers(path):
+        return Risk(HIGH, "changes instructions or settings that Chronos or another program follows")
     if inside(path, vault_dir):
-        return Risk(LOW, "writes to memory")
-    if any(_norm(path) == _norm(f) for f in _guarded_files()) or any(inside(path, d) for d in _guarded_dirs()):
+        if os.path.splitext(_norm(path))[1].lower() in _NOTES:
+            return Risk(LOW, "writes to memory")
+        return Risk(MEDIUM, "puts a file that isn't a note in memory")
+    if _own_file(path):
         return Risk(HIGH, "changes Chronos's own code or permission rules")
     if any(inside(path, d) for d in _system_dirs()):
         return Risk(HIGH, "writes to a system or startup location")
-    if _SENSITIVE_NAMES.search(str(path)):
+    if _SENSITIVE_NAMES.search(_plain(path)) or _private(path):
         return Risk(HIGH, "touches a credentials or shell-profile file")
     return Risk(MEDIUM, "changes a file")
+
+
+# ---- reading private files ------------------------------------------------------
+
+_PRIVATE_NAMES = re.compile(
+    r"^(\.env(\.(?!example$|sample$|template$).*)?|.*\.(pem|key|pfx|p12|kdbx|ppk|jks|keystore)|"
+    r"id_(rsa|ed25519|ecdsa|dsa)|\.?credentials?(\.(json|ya?ml|toml|ini|txt))?|\.git-credentials|\.npmrc|\.pypirc|"
+    r"\.netrc|_netrc|\.pgpass|secrets?\.(json|ya?ml|toml|ini|txt|env)|(auth|access|refresh)?_?tokens?\.json|"
+    r"passwords?\.(txt|csv|xlsx?|docx?|json)|login data.*|cookies(\.sqlite)?|logins\.json|key[34]\.db)$", re.I)
+
+
+def _private_dirs() -> list[Path]:
+    home, env = _home(), os.environ
+    dirs = [home / d for d in (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store")]
+    dirs += [home / ".config" / d for d in ("gcloud", "gh")]
+    roam, local = env.get("APPDATA"), env.get("LOCALAPPDATA")
+    if roam:
+        dirs += [Path(roam) / d for d in ("gcloud", "GitHub CLI", "Microsoft/Credentials", "Microsoft/Protect",
+                                          "Microsoft/Vault", "Mozilla/Firefox/Profiles")]
+    if local:
+        dirs += [Path(local) / d for d in ("Microsoft/Credentials", "Microsoft/Vault", "Google/Chrome/User Data",
+                                           "Microsoft/Edge/User Data", "BraveSoftware/Brave-Browser/User Data")]
+    return dirs
+
+
+# Chronos's own keys: the open window's, the phones', the notification key.
+def _own_keys() -> list[Path]:
+    return [ROOT / "state" / n for n in ("face.json", "phone.json", "push_key.pem")]
+
+
+def _private(path: str | Path) -> bool:
+    p = _norm(path)
+    return (any(_PRIVATE_NAMES.match(os.path.basename(x)) for x in (p, _plain(path).replace("\\", "/")))
+            or any(inside(path, d) for d in _private_dirs())
+            or any(p.startswith(_norm(k.with_suffix(""))) for k in _own_keys()))
+
+
+def _aims_at_secrets(glob: str) -> bool:
+    """".env*" or "*.pem", but not "*" or "*.md"."""
+    hits = lambda names: any(fnmatch.fnmatch(n, glob.lower()) for n in names)
+    return bool(_PRIVATE_NAMES.match(glob)) or (
+        hits((".env", ".env.local", "id_rsa", "a.pem", "a.key", "credentials.json", "secrets.json"))
+        and not hits(("notes.md", "main.py", "data.json", "readme")))
+
+
+def classify_look(tool: str, ti: dict) -> Risk:
+    """Reading and searching files. Names are never private here; contents can be."""
+    secret = Risk(HIGH, "reads a file that can hold passwords or keys")
+    if any(_elsewhere(str(ti.get(k) or "")) for k in ("file_path", "path", "pattern")) and tool != "Grep" or \
+            tool == "Grep" and _elsewhere(str(ti.get("path") or "")):
+        return Risk(HIGH, "looks at files on another machine")
+    if tool == "Read":
+        return secret if _private(str(ti.get("file_path") or "")) else Risk(LOW, "only looks")
+    if tool == "Grep":
+        path = str(ti.get("path") or ROOT)
+        globs = [g.replace("\\", "/").rsplit("/", 1)[-1] for g in re.split(r"[\s,{}]+", str(ti.get("glob") or "")) if g]
+        if _private(path) or any(_aims_at_secrets(g) for g in globs):
+            return secret
+        if inside(_home(), path):
+            return Risk(MEDIUM, "searches inside everything in your user folder")
+    return Risk(LOW, "only looks")
 
 
 # ---- shell commands -----------------------------------------------------------
@@ -127,23 +244,44 @@ def _p(pattern: str) -> re.Pattern:
 # (pattern, reason). Checked in order; the first hit names the reason.
 SHELL_HIGH: list[tuple[re.Pattern, str]] = [
     (_p(r"-e(nc(odedcommand)?|c)\b\s+[a-z0-9+/=]{16,}|frombase64string"), "runs a hidden, encoded command"),
-    (_p(r"\b(iex|invoke-expression)\b|\|\s*(sh|bash|zsh|pwsh|powershell|cmd|python3?|node)\b(\s|$)"),
+    (_p(r"\b(iex|invoke-expression)\b|\|\s*(sh|bash|zsh|pwsh|powershell|cmd|python3?|node)\b(\s|$)|"
+        r"(^|[\s;|{(])[&.]\s*[$(]|\badd-type\b|\bnew-object\b[^;|]*(\bnet\.|\bcom\b|-com)|"
+        r"\b(mshta|rundll32|regsvr32|cscript|wscript|msbuild|installutil|invoke-(wmi|cim)method)\b"),
      "runs code it builds or downloads"),
+    # code written on the spot: python -c "...", node -e "...", perl -ne, a script fed in with <
+    (_p(r"\b(python[\d.]*|pythonw|py|node|deno|bun|ruby|perl|php|lua)(\.exe)?\b[\"']?"
+        r"([^;&|]*\s-([a-z]{0,3}[cer]|p|-eval|-print)?(?=[\s'\"=]|$)|[^;&|]*<|\s+eval\b)"),
+     "runs code written on the spot"),
+    # a command name broken up so it isn't recognisable: re`move-item, r''m, d^el
+    (_p(r"[a-z]`[a-z]|[a-z](''|\"\")[a-z]|[a-z]\^[a-z]"), "hides what it runs"),
+    (_p(r"\[(system\.)?(?!io\.path\])(io|net|reflection|diagnostics|runtime|activator|appdomain|scriptblock|"
+        r"management|microsoft\.win32|security)[\w.]*\]\s*::"), "works on files or programs through raw .NET code"),
     (_p(r"\b(runas|sudo|gsudo)\b|-verb\s+runas"), "asks for administrator rights"),
     (_p(r"(^|[\s;&|(])(rm|rmdir|rd|del|erase|unlink|shred|sdelete)(\.exe)?(\s|$)|\b(remove-item|clear-content|"
         r"clear-recyclebin|remove-itemproperty)\b|(^|[\s;&|(])ri\s|\bcipher(\.exe)?\s+/w|\bformat(\.com)?\s+[a-z]:|"
-        r"\bdiskpart\b|\bgit\s+rm\b"), "deletes files"),
+        r"\bdiskpart\b|\bgit\s+rm\b|\bfind\b[^;|]*\s-delete\b|\brobocopy\b[^;|]*\s/(mir|purge|move?)\b|"
+        r"\b(truncate|rimraf)\s|\bdd\s[^;|]*\bof="), "deletes files"),
     (_p(r"\bgit\s+(clean|reset\s+--hard|checkout\s+(--|\.)|restore|stash\s+(drop|clear)|filter-branch|rebase|"
-        r"branch\s+-[dD]\b|tag\s+-d\b|push\s+.*(--force|-f\b|--delete|:))"), "rewrites or discards git history"),
-    (_p(r"\bgit\s+push\b|\bgh\s+(pr|issue|release|repo|gist|api|secret|workflow|run)\b|\b(npm|pnpm|yarn)\s+publish\b|"
-        r"\btwine\s+upload\b"), "publishes to an online service"),
+        r"branch\s+-[dD]\b|tag\s+-d\b|push\s+.*(--force|-f\b|--delete|:)|(checkout|switch)\s+(-f\b|--force|"
+        r"--discard-changes)|update-ref|reflog\s+(expire|delete)|gc\s+.*--prune)"), "rewrites or discards git history"),
+    (_p(r"\bgit(\.exe)?\s+(-\S+\s+)*(config|submodule)\b|\bgit(\.exe)?\s+([^;|]*\s)?(-c\s|--(exec-path|upload-pack|"
+        r"receive-pack|config-env|exec)\b)"), "changes how git behaves"),
+    (_p(r"\bgit\s+push\b|\bgh\s+(pr|issue|release|repo|gist|api|secret|workflow|run|auth|variable|ssh-key)\b|"
+        r"\b(npm|pnpm|yarn)\s+publish\b|\btwine\s+upload\b|(^|[\s;&|(])(aws|az|gcloud|gsutil|azcopy|rclone|kubectl|"
+        r"terraform|vercel|netlify|heroku|firebase|wrangler|flyctl)(\.exe|\.cmd)?\s"), "publishes to an online service"),
+    (_p(r"\b(start|start-process|saps|explorer|msedge|chrome|firefox|brave|xdg-open)(\.exe)?\b[^;|]*\bhttps?:"),
+     "sends a web address from a command"),
     (_p(r"\b(pip3?|uv|npm|pnpm|yarn|choco|winget|scoop|apt(-get)?|brew|cargo|gem|conda|dotnet)\b[^;&|]*\s"
         r"(install|add|i|uninstall|remove|upgrade|update)\b|\b(install|uninstall|update)-(module|package|script)\b|"
         r"\bmsiexec\b|\.msi\b|\badd-appxpackage\b"), "installs or removes software"),
     (_p(r"\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|bitsadmin|certutil\b.*-urlcache)\b"),
      "downloads from or sends to the internet"),
     (_p(r"\b(cmdkey|vaultcmd|get-storedcredential|convertfrom-securestring|export-pfxcertificate)\b|\.ssh\b|"
-        r"\bid_(rsa|ed25519|ecdsa)\b|\.env\b|credentials?\.json|\.kdbx\b|\bsecrets?\b"), "touches stored credentials"),
+        r"\bid_(rsa|ed25519|ecdsa)\b|\.env\b|credentials?\.json|\.kdbx\b|\bsecrets?\b|\.(aws|azure|kube|gnupg|docker)\b|"
+        r"\.(netrc|npmrc|pypirc|pgpass|git-credentials|pem|pfx|p12|ppk)\b|\blogin data\b|\blogins\.json|\buser data\b|"
+        r"(\benv:|[$%])\{?\w*(token|password|passwd|api_?key|credential)|"
+        r"\b(get-childitem|gci|dir|ls|get-item|gi|cat|gc)\s+[\"']?env:|^\s*(env|set|printenv)\s*$|[;&|]\s*(env|set|printenv)\s*($|[;&|])"),
+     "touches stored credentials"),
     (_p(r"(^|[\s;&|(])(send-mailmessage|ssh|scp|sftp|ftp|rsync|telnet)(\.exe)?(\s|$)|\bnet\s+use\b|"
         r"\b(new-pssession|enter-pssession|invoke-command)\b"), "connects to another machine"),
     (_p(r"\breg(\.exe)?\s+(add|delete|import|load|unload|copy|restore)\b|\b(set|new|remove|rename)-itemproperty\b|"
@@ -156,8 +294,10 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
         r"\bcurrentversion\\run|start menu\\programs\\startup"), "changes system or security settings"),
     (_p(r"\b(shutdown|restart-computer|stop-computer|logoff|taskkill|stop-process|pkill|killall)\b|(^|[\s;&|])kill\s"),
      "stops programs or the computer"),
-    (_p(r"chronos\.json|claude\.md|agents\.md|\.mcp\.json|settings(\.local)?\.json|[\\/]\.claude\b|"
-        r"\bchronos[\\/](gate|risk|app|brain|tools|config)\.py"), "touches Chronos's own permission rules"),
+    (_p(r"chronos\.json|claude(\.local)?\.md|agents\.md|\.mcp\.json|settings(\.local)?\.json|(^|[\s\"'\\/])\.claude\b|"
+        r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|update|desktop|server|phone)\.py\b|"
+        r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|phone|face)\.json|\bpush_key\b|\brequirements\.txt|"
+        r"(^|[\s\"'\\/])\.git[\\/]|\.obsidian\b"), "touches Chronos's own permission rules"),
 ]
 
 
@@ -301,10 +441,15 @@ def classify_mcp(tool: str, ti: dict | None = None) -> Risk:
 
 # ---- the one entry point ---------------------------------------------------------
 
-def classify(tool: str, tool_input: dict | None, *, vault_dir: str) -> Risk:
+def classify(tool: str, tool_input: dict | None, *, vault_dir: str, trail=None) -> Risk:
+    """`trail` (trail.py) knows which web addresses this conversation came by
+    honestly; without one, every address is new."""
     ti = tool_input or {}
+    if tool == "WebFetch":
+        from chronos.trail import Trail
+        return (trail or Trail()).judge(str(ti.get("url") or ""))
     if tool in READ_ONLY:
-        return Risk(LOW, "only looks")
+        return classify_look(tool, ti)
     if tool in _WRITE_TOOLS:
         return classify_path(str(ti.get("file_path") or ti.get("notebook_path") or ""), vault_dir)
     if tool in _SHELL_TOOLS:

@@ -18,7 +18,8 @@ ALWAYS_ASKED = [
     ("PowerShell", {"command": "winget install x"}), ("Bash", {"command": "git push"}),
     ("PowerShell", {"command": "python -c \"import os\""}),
     ("mcp__claude_ai_Gmail__send_message", {}), ("mcp__chronos__type_text", {}), ("mcp__chronos__click", {}),
-    ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("SomeToolNobodyHeardOf", {}),
+    ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("mcp__chronos__use_window", {}),
+    ("mcp__chronos__move_files", {}), ("SomeToolNobodyHeardOf", {}),
     ("Read", {"file_path": "~/.ssh/id_rsa"}), ("WebFetch", {"url": "http://127.0.0.1:8790/"}),
 ]
 
@@ -27,6 +28,7 @@ ALWAYS_ASKED = [
 NEEDS_LEAVE = [
     ("Write", {"file_path": "C:/Users/someone/notes.txt"}), ("Bash", {"command": "mkdir reports"}),
     ("mcp__claude_ai_Gmail__search_threads", {}), ("mcp__chronos__open_app", {"name": "spotify"}),
+    ("mcp__chronos__read_window", {"window": "notepad"}), ("mcp__chronos__undo_files", {}),
 ]
 
 

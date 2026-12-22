@@ -86,6 +86,8 @@ def kind(tool: str, tool_input: dict | None, r: risk.Risk) -> str | None:
         if server == "chronos" and name == "window":
             window = " ".join(str(ti.get("window") or "").lower().split())
             return f"close:{window}" if window else None
+        if server == "chronos" and name in ("move_files", "undo_files"):
+            return None                              # each list of files is its own question
         if server == "claude-in-chrome" and name == "navigate":
             url = str(ti.get("url") or "")
             host = urlsplit(url if "://" in url else "https://" + url).hostname
@@ -110,6 +112,8 @@ def kind(tool: str, tool_input: dict | None, r: risk.Risk) -> str | None:
 def describe(key: str) -> str:
     """A remembered approval in plain words."""
     k, _, v = key.partition(":")
+    if v == "mcp__chronos__read_window":
+        return "reading what's in a window"
     return {"read": f"reading {v.replace('claude_ai_', '').replace('_', ' ')}",
             "cmd": f"running {v}", "edit": f"editing files in {v}", "open": f"opening {v}",
             "close": f"closing {v}", "web": f"reading pages on {v}", "browse": f"opening {v} in your browser",

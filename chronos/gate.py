@@ -137,8 +137,18 @@ def _name(path: str) -> str:
     return os.path.basename(str(path).rstrip("/\\")) or "a file"
 
 
-def describe(tool: str, tool_input: dict) -> tuple[str, str]:
-    """(what to SAY, the full literal detail for the face and the log)."""
+def refusal(tool: str, tool_input: dict) -> str:
+    """Why this call can't work, for the tools that check before anything is
+    asked (a button that isn't there, a plan that's gone). "" if it can."""
+    from chronos import controls, files
+    checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check}
+    name = tool.split("__")[-1] if tool.startswith("mcp__chronos__") else ""
+    return checks[name](tool_input or {}) if name in checks else ""
+
+
+def describe(tool: str, tool_input: dict, after: bool = False) -> tuple[str, str]:
+    """(what to SAY, the full literal detail for the face and the log).
+    `after`: it has already been done."""
     ti = tool_input or {}
     if tool == "Bash" or tool == "PowerShell":
         cmd = str(ti.get("command", ""))
@@ -167,7 +177,7 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
     if tool == "mcp__chronos__set_reminder":
         return f"set a reminder, \u201c{_short(ti.get('text'), 60)}\u201d", repr(ti)[:1500]
     if tool.startswith("mcp__chronos__"):
-        said = _computer_phrase(tool.split("__")[-1], ti)
+        said = _new_phrase(tool.split("__")[-1], ti, after) or _computer_phrase(tool.split("__")[-1], ti)
         if said:
             return said
     if tool.startswith("mcp__claude-in-chrome__"):
@@ -258,6 +268,24 @@ def _routine_phrase(ti: dict) -> tuple[str, str]:
         "Can't do anything that needs your yes; it will ask you instead",
         f"Does: {what}" if what else "", str(ti.get("instruction") or "").strip()) if x)
     return said, detail[:1500]
+
+
+def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
+    """Tools whose question comes from what was read or planned, not from the
+    model's own words for it."""
+    from chronos import controls, files
+    if name == "use_window":
+        return controls.phrase(ti, after)
+    if name == "move_files":
+        return files.phrase(ti, after)
+    if name == "undo_files":
+        return files.undo_phrase(ti, after)
+    if name == "read_window":
+        win = _short(ti.get("window") or "", 40)
+        return f"read what's in {win or 'the window in front'}", str(ti.get("window") or "the window in front")
+    if name in ("list_folder", "plan_files"):
+        return f"look through {_name(ti.get('folder') or '')}", str(ti.get("folder") or "")
+    return None
 
 
 def _computer_phrase(name: str, ti: dict) -> tuple[str, str] | None:

@@ -50,13 +50,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
       - name: Install
-        run: python -m pip install -q pytest pillow comtypes winrt-Windows.Media.Ocr winrt-Windows.Graphics.Imaging winrt-Windows.Storage.Streams winrt-Windows.Globalization
-      - name: Probe
-        run: python tests/desktop/probe.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe
-          path: probe.png
-          if-no-files-found: ignore
+        shell: bash
+        run: |
+          grep -vi '^kokoro' requirements.txt > ci-requirements.txt
+          python -m pip install -r ci-requirements.txt
+      - name: Real windows
+        env:
+          CHRONOS_REAL_DESKTOP: "1"
+        run: python -m pytest tests/desktop -q -rA --durations=0

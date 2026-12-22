@@ -389,10 +389,11 @@
 
   <section class="view" id="v-activity">
     <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center">
-      <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="log">Engine log</button></div>
+      <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="moves">File moves</button><button data-t="log">Engine log</button></div>
       <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option><option value="computer">Computer and screen</option><option value="tasks">Tasks</option><option value="routines">Routines</option><option value="phone">Phone</option></select>
       <input type="text" id="actFilter" placeholder="Filter…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
     <table class="acts" id="actTable"><tbody id="actRows"></tbody></table>
+    <div id="actMoves" style="display:none"></div>
     <div class="logview" id="actLog" style="display:none"></div>
   </section>
 
@@ -876,16 +877,18 @@ $("sLogin").onchange = async () => { const d = desk(); if (d) { $("sLogin").chec
 $("sRestart").onclick = () => { const d = desk(); if (d) { d.restart_engine(); toast("Restarting the engine (about 20 seconds)…"); } };
 
 /* ---------- activity ---------- */
-let actLines = [], actEvents = [], actTab = "actions";
+let actLines = [], actEvents = [], actMoves = [], actTab = "actions";
+const openMoves = new Set();
 async function loadActivity() {
   try {
     if (actTab === "log") actLines = (await api("/api/activity?lines=600")).lines;
+    else if (actTab === "moves") actMoves = (await api("/api/moves")).moves;
     else actEvents = (await api("/api/actions?limit=800")).events;
     renderActivity();
   } catch (e) { toast(e.message); }
 }
 const shortTool = (t) => String(t || "").replace(/^mcp__chronos__/, "").replace(/^mcp__[^_]+__/, "");
-const COMPUTER_TOOL = /^mcp__chronos__(list_windows|window|open_app|open|media|look_at_screen|type_text|press_keys|click)$/;
+const COMPUTER_TOOL = /^mcp__chronos__(list_windows|window|open_app|open|media|look_at_screen|read_window|use_window|type_text|press_keys|click)$/;
 function toolChip(x) {
   const t = String(x || "").split("(")[0];
   if (t.startsWith("mcp__claude-in-chrome__")) return "browser · " + t.slice(23).replace(/_mcp$/, "").replace(/_/g, " ");
@@ -897,7 +900,7 @@ function describeEvent(e) {
   // [tier html, main text, detail, outcome html, problem?]
   if (e.kind === "permission") {
     const cls = { approved: "ok", allowed: "ok", denied: "no", refused: "no", "timed out": "no", interrupted: "no" }[e.decision] || "";
-    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", task: "not something this task may do", "this task": "you said yes in this task", remembered: "you said yes before", you: "" }[e.by] || e.by || "";
+    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", task: "not something this task may do", check: "it couldn't have worked", "this task": "you said yes in this task", remembered: "you said yes before", you: "" }[e.by] || e.by || "";
     const outcome = `<span class="${cls}">${esc(e.decision)}</span>${by ? ` <span class="faint">· ${esc(by)}</span>` : ""}`;
     return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, [e.task, e.detail].filter(Boolean).join(" · "), outcome, cls === "no"];
   }
@@ -933,15 +936,39 @@ function describeEvent(e) {
       e.event === "notified" ? `${e.status ? "push service answered " + e.status : ""}` : "", `<span class="${e.event === "notified" && !e.ok ? "no" : "ok"}">${esc(words)}</span>`,
       e.event === "notified" && !e.ok];
   }
+  if (e.kind === "files")
+    return [`<span class="tier low">files</span>`, "Files put back", e.result, `<span class="ok">done</span>${e.by === "app" ? ` <span class="faint">· in the app</span>` : ""}`, false];
   if (e.kind === "memory_edit")
     return [`<span class="tier low">memory</span>`, `You edited ${String(e.path || "").split("/").pop()}`, e.path, `<span class="faint">in the app</span>`, false];
   return [`<span class="faint">${esc(e.kind)}</span>`, JSON.stringify(e), "", "", false];
 }
+function renderMoves() {
+  const f = $("actFilter").value.toLowerCase();
+  const rows = actMoves.filter((m) => !f || (m.title + " " + m.moves.map((x) => x[0]).join(" ")).toLowerCase().includes(f));
+  const how = (m) => m.can_undo ? "" : { undone: "put back", "partly undone": "partly put back" }[m.state] || m.state;
+  $("actMoves").innerHTML = rows.map((m) =>
+    `<details class="past" data-id="${m.id}"${openMoves.has(m.id) ? " open" : ""}><summary><span>${esc(m.title)}</span><span class="out">${esc(how(m))}</span>
+      <span class="faint" style="font-size:12px">${m.n} ${m.n === 1 ? "item" : "items"} in ${esc(m.folder)}, ${esc(when(m.t))}</span></summary>
+      <div class="body"><table class="acts"><tbody>${m.moves.map(([name, to, state]) => `<tr><td>${esc(name)}<div class="det">to ${esc(to)}</div></td>
+        <td style="white-space:nowrap;text-align:right" class="${["moved", "back", "waiting"].includes(state) ? "faint" : "no"}">${esc(state === "back" ? "put back" : state === "waiting" ? "moved" : state)}</td></tr>`).join("")}</tbody></table>
+      ${m.can_undo ? `<button class="btn" data-undo="${m.id}" style="margin-top:14px">Put ${m.can_undo === 1 ? "it" : `all ${m.can_undo}`} back</button>` : ""}</div></details>`).join("")
+    || `<div class="empty">Nothing moved yet. When Chronos organises files, each batch is listed here and can be put back.</div>`;
+  $("actMoves").querySelectorAll("details").forEach((d) => d.ontoggle = () => openMoves[d.open ? "add" : "delete"](+d.dataset.id));
+  $("actMoves").querySelectorAll("[data-undo]").forEach((b) => b.onclick = async () => {
+    if (!armed(b, "Click again to put them back")) return;
+    b.disabled = true;
+    try { toast((await api("/api/moves/undo", { id: +b.dataset.undo })).said); } catch (e) { toast(e.message); }
+    loadActivity();
+  });
+  $("subtitle").textContent = rows.length ? `newest first · the last ${rows.length} batch${rows.length === 1 ? "" : "es"}` : "";
+}
 function renderActivity() {
+  $("actMoves").style.display = actTab === "moves" ? "" : "none";
   const f = $("actFilter").value.toLowerCase(), kind = $("actKind").value;
   $("actTable").style.display = actTab === "actions" ? "" : "none";
   $("actLog").style.display = actTab === "log" ? "" : "none";
   $("actKind").style.display = actTab === "actions" ? "" : "none";
+  if (actTab === "moves") return renderMoves();
   if (actTab === "log") {
     const rows = actLines.filter((l) => !f || l.toLowerCase().includes(f)).slice(-400).reverse();
     $("actLog").innerHTML = rows.map((l) => {

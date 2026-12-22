@@ -45,7 +45,7 @@ STEP_STATES = ("todo", "doing", "done", "skipped", "failed")
 NEEDS = {
     "accounts": "read your connected accounts",
     "account_changes": "send or change things in your accounts (always asked)",
-    "files": "create and edit files",
+    "files": "create, edit and move files",
     "commands": "run commands",
     "computer": "use apps, windows and the screen",
 }
@@ -54,8 +54,12 @@ NEEDS = {
 # ---- what a task may do ----------------------------------------------------------------
 
 _FREE = {"current_time", "set_reminder", "list_reminders", "show_on_screen", "memory_search", "list_routines",
-         "list_tasks", "mark_step", "update_plan"}
-_HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click"}
+         "list_tasks", "mark_step", "update_plan", "list_folder"}
+_HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click",
+          "read_window", "use_window"}
+_FILES = {"plan_files", "move_files", "undo_files"}
+# these only look, so they don't count as something the task did
+_LOOKS = {f"mcp__chronos__{n}" for n in ("look_at_screen", "list_windows", "read_window", "plan_files")}
 
 
 def need_for(tool: str, r: risk.Risk) -> str | None:
@@ -63,7 +67,7 @@ def need_for(tool: str, r: risk.Risk) -> str | None:
     for what no task may."""
     if tool.startswith("mcp__chronos__"):
         name = tool.split("__")[-1]
-        return "" if name in _FREE else "computer" if name in _HANDS else None
+        return "" if name in _FREE else "computer" if name in _HANDS else "files" if name in _FILES else None
     if tool.startswith("mcp__claude-in-chrome__"):
         return "computer"
     if tool.startswith("mcp__") or tool == "ReadMcpResourceTool":
@@ -321,13 +325,13 @@ class Run:
 
     def ran(self, tool: str, ti: dict, error: str) -> None:
         """Every tool that ran, for the check and the record."""
-        what = gate.describe(tool, ti)[0]
+        what = gate.describe(tool, ti, after=True)[0]
         r = risk.classify(tool, ti, vault_dir=self.manager.vault, trail=self.trail)
         if error:
             self.failed.append(f"{what} ({error})")
-        elif tool.endswith("__set_reminder") or need_for(tool, r) in ("account_changes", "files", "commands") or \
-                (need_for(tool, r) == "computer" and not tool.endswith(("__look_at_screen", "__list_windows"))) or \
-                tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        elif tool not in _LOOKS and (
+                tool.endswith("__set_reminder") or tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or
+                need_for(tool, r) in ("account_changes", "files", "commands", "computer")):
             if what not in self.task.did:
                 self.task.did.append(what)
 

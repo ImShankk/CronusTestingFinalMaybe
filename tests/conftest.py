@@ -31,7 +31,7 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import activity, brain, checkpoint, computer, config, history, log, memory, tools
+    from chronos import activity, brain, checkpoint, computer, config, controls, files, history, log, memory, tools
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
     (tmp_path / "private").mkdir()
@@ -39,6 +39,10 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(computer, "ON_LOOK", None)
     monkeypatch.setattr(computer, "_last_view", None)
     monkeypatch.setattr(tools, "MANAGER", None)
+    # what's been read, planned and moved is this test's own
+    monkeypatch.setattr(controls, "_readings", {})
+    monkeypatch.setattr(files, "_plans", {})
+    monkeypatch.setattr(files, "LOG", files.MoveLog(tmp_path / "private" / "moves.json"))
 
     def no_claude(*a, **k):
         raise AssertionError("a test tried to start a real Claude session")

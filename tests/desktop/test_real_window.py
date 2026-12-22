@@ -1,0 +1,198 @@
+"""Reading and using a real window, on a real Windows desktop.
+
+It opens windows and presses buttons in them, so an ordinary `pytest` run
+skips it. GitHub runs it on a spare machine (.github/workflows/tests.yml). To
+run it here: set CHRONOS_REAL_DESKTOP=1 and keep your hands off for a minute.
+"""
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+if sys.platform != "win32" or not os.environ.get("CHRONOS_REAL_DESKTOP"):
+    pytest.skip("opens real windows (set CHRONOS_REAL_DESKTOP=1)", allow_module_level=True)
+
+from chronos import computer, controls
+from chronos.computer import ComputerError
+
+TITLE = "Chronos test window"
+
+
+def wait(found, seconds=30):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = found()
+        if got:
+            return got
+        time.sleep(0.2)
+    raise AssertionError("waited too long")
+
+
+def titled(words):
+    return next((w for w in computer.list_windows() if words in w.title), None)
+
+
+@pytest.fixture
+def form(tmp_path):
+    """The throwaway window, and what's happened in it."""
+    log = tmp_path / "form.log"
+    p = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                          str(Path(__file__).with_name("window.ps1")), "-Log", str(log)])
+    try:
+        wait(lambda: log.exists() and titled(TITLE), 60)
+        yield lambda: log.read_text(encoding="utf-8-sig")
+    finally:
+        p.kill()
+        p.wait()
+
+
+def number(said, name, kind=""):
+    line = next(l for l in said.splitlines() if l.startswith("[") and f"{kind} \u201c{name}\u201d" in l)
+    return int(line[1:].split("]")[0])
+
+
+def step(said, name, do="press", kind="", **k):
+    return {"item": number(said, name, kind), "name": name, "do": do, **k}
+
+
+def test_the_whole_form_by_name(form):
+    said = controls.read(TITLE)
+    print(said)
+    for part in ("field \u201cFull name\u201d", "tick box \u201cSend me updates\u201d (not ticked)", "button \u201cSave\u201d",
+                 "drop-down \u201cCountry\u201d", "list item \u201cGreen\u201d", "\u201cLocked\u201d (greyed out)"):
+        assert part in said, part
+    assert "hunter2" not in said and "a password: never read" in said
+    t = time.monotonic()
+    out = controls.act(TITLE, [step(said, "Full name", "fill", text="Ada \u201cL\u201d Lovelace \u00e9"),
+                               step(said, "Send me updates", "tick"), step(said, "Country", "choose", text="Nepal"),
+                               step(said, "Green", "choose"), step(said, "Save")])
+    print(f"{time.monotonic() - t:.1f}s", out)
+    saved = wait(lambda: next((l for l in form().splitlines() if l.startswith("Saved")), ""), 5)
+    assert "Ada \u201cL\u201d Lovelace \u00e9" in saved and "True" in saved and "Nepal" in saved and "Green" in saved
+    assert "What's different now" in out and "Saved Ada" in out
+    assert "DELETED" not in form()
+
+
+def test_what_must_not_happen_doesnt(form):
+    said = controls.read(TITLE)
+    for steps, why in (([step(said, "Password", "fill", text="x")], "password field"),
+                       ([{"item": number(said, "Delete everything"), "name": "Save", "do": "press"}], "not \u201cSave\u201d"),
+                       ([step(said, "Locked")], "greyed out"),
+                       ([step(said, "Country", "choose", text="Atlantis")], "no \u201cAtlantis\u201d")):
+        with pytest.raises(ComputerError, match=why) as e:
+            controls.act(TITLE, steps)
+        print(e.value)
+    assert "DELETED" not in form() and "Saved" not in form()
+
+
+def test_words_only_painted_on_are_read_and_clicked(form):
+    said = controls.read(TITLE, from_picture=True)
+    print(said)
+    assert "words \u201cInvoice total 4729 dollars\u201d" in said
+    print(controls.act(TITLE, [step(said, "Start the engine", kind="words")]))
+    assert "painted click" in wait(lambda: "painted click" in form() and form(), 5)
+    assert "DELETED" not in form()
+
+
+def test_a_window_that_moved_is_still_right_and_a_closed_one_is_noticed(form):
+    said = controls.read(TITLE)
+    w = titled(TITLE)
+    computer.user32.SetWindowPos(w.hwnd, 0, 300, 150, 0, 0, 0x1 | 0x4)
+    controls.act(TITLE, [step(said, "Save")])
+    assert wait(lambda: "Saved" in form(), 5)
+    save = {"window": TITLE, "steps": [step(said, "Save")]}
+    computer.window_action(TITLE, "close")
+    wait(lambda: not titled(TITLE), 10)
+    assert "No open window" in controls.check(save)
+
+
+def test_a_window_that_hangs_doesnt_hold_anything_up(form, monkeypatch):
+    """The window's program is frozen: everything asked of it must come back
+    with an error, and other windows must still work."""
+    import ctypes
+    w = titled(TITLE)
+    k = ctypes.WinDLL("kernel32")
+    h = k.OpenProcess(0x0800, False, w.pid)             # suspend and resume only
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtSuspendProcess(ctypes.c_void_p(h))
+    try:
+        t = time.monotonic()
+        try:
+            said = controls.read(TITLE)
+            print("frozen window read:", said[:300])
+        except ComputerError as e:
+            print("frozen window:", e)
+        took = time.monotonic() - t
+        print(f"{took:.1f}s")
+        assert took < 45
+    finally:
+        ntdll.NtResumeProcess(ctypes.c_void_p(h))
+        k.CloseHandle(ctypes.c_void_p(h))
+    assert "Save" in wait(lambda: _try(lambda: controls.read(TITLE)), 30)
+
+
+def _try(fn):
+    try:
+        return fn()
+    except ComputerError:
+        return None
+
+
+def test_notepad_reads_fills_and_types(tmp_path):
+    note = tmp_path / "chronos note.txt"
+    note.write_text("first line\nsecond line", encoding="utf-8")
+    p = subprocess.Popen(["notepad.exe", str(note)])
+    try:
+        w = wait(lambda: titled("chronos note"), 30)
+        said = controls.read("chronos note")
+        print(said)
+        assert "first line" in said and "second line" in said
+        computer.type_text("chronos note", "typed ")
+        assert "typed first line" in controls.read("chronos note")
+        print(controls.act("chronos note", [step(said, "File")]))        # a menu opens
+        computer.press_keys("chronos note", "escape escape")
+        assert computer.is_own(w) is False
+    finally:
+        p.kill()
+
+
+def test_a_web_page_in_a_browser(tmp_path):
+    page = tmp_path / "form.html"
+    page.write_text("<title>Form page</title><h1>Sign up</h1><label>City <input id=c></label> "
+                    "<label>Secret <input type=password value=hunter2></label><p>Some words to read.</p>"
+                    "<button onclick=\"document.title='Sent '+c.value;this.textContent='Sent'\">Send form</button>",
+                    encoding="utf-8")
+    edge = next(Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")
+                if (Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe").exists())
+    p = subprocess.Popen([str(edge), f"--user-data-dir={tmp_path / 'profile'}", "--no-first-run", "--new-window",
+                          page.as_uri()])
+    try:
+        wait(lambda: titled("Form page"), 60)
+        said = wait(lambda: (s := controls.read("Form page")) and "field \u201cCity\u201d" in s and s, 20)
+        print(said)
+        assert "Some words to read." in said and "hunter2" not in said
+        out = controls.act("Form page", [step(said, "City", "fill", text="Oslo"), step(said, "Send form")])
+        print(out)
+        assert wait(lambda: titled("Sent Oslo"), 10)
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+
+
+def test_chronos_leaves_its_own_window_alone(form, monkeypatch):
+    said = controls.read(TITLE)
+    monkeypatch.setattr(computer, "is_own", lambda w: TITLE in w.title)
+    for go in (lambda: controls.act(TITLE, [step(said, "Save")]), lambda: controls.read(TITLE),
+               lambda: computer.type_text(TITLE, "yes"), lambda: computer.press_keys(TITLE, "enter")):
+        with pytest.raises(ComputerError, match="my own window"):
+            go()
+    w = titled(TITLE)
+    computer.focus(w.hwnd)
+    computer.look()
+    v = computer._last_view
+    l, t, r, b = computer._frame(w.hwnd)
+    with pytest.raises(ComputerError, match="my own window"):
+        computer.click((l + 60 - v.origin[0]) * v.scale, (t + 200 - v.origin[1]) * v.scale)
+    assert "Saved" not in form()

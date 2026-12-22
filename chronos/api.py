@@ -16,6 +16,7 @@ reads included). Everything stays on this machine.
   GET  /api/memory/duplicates         notes that look written twice (review only)
   GET  /api/health       what's loaded and how it's doing
   GET  /api/activity     the engine log's tail
+  GET  /api/moves        files moved lately       POST /api/moves/undo {id}
   GET  /api/actions      the action log: permission decisions and tools that ran
 """
 from __future__ import annotations
@@ -25,7 +26,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import activity, clock, history, memory, qr, routines, tailscale, tasks, update
+from chronos import activity, clock, files, history, memory, qr, routines, tailscale, tasks, update
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -60,18 +61,18 @@ SETTINGS = {
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
-             "media and volume keys, pausing or deleting a routine, starting or stopping a background task (the task "
+             "media and volume keys, looking through a folder and planning how to tidy it, pausing or deleting a routine, starting or stopping a background task (the task "
              "still asks for whatever it does). A web page only if a search found it, you named "
              "the site, or it's a well-known reference site."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
              "reading your connected accounts, opening apps, pages and files, closing a window, "
-             "looking at the screen, opening or reading pages in your Chrome, a website it hasn't been to."},
+             "looking at the screen, reading what's in a window, moving one file, opening or reading pages in your Chrome, a website it hasn't been to."},
     {"tier": "high", "asks": "always, in every mode",
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
              "reading or changing passwords and keys, Chronos's own files and permission rules, running code "
              "written on the spot, running a program file, typing, "
-             "pressing keys or clicking in another app, clicking, typing or running code on a website, and "
+             "pressing keys or buttons or filling things in in another app, moving several files at once, clicking, typing or running code on a website, and "
              "setting up a routine (it acts later on its own)."},
 ]
 KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
@@ -178,6 +179,8 @@ class DesktopApi:
             return {"pairs": self.index.duplicates()}
         if path == "/api/actions":
             return {"events": activity.recent(min(int(q.get("limit", 400)), 3000))}
+        if path == "/api/moves":
+            return {"moves": files.recent()}
         if path == "/api/voices":
             return self._voices()
         if path == "/api/phone":
@@ -232,6 +235,16 @@ class DesktopApi:
                 raise ApiError(409, "Chronos isn't connected to Claude right now")
             app._from_thread("task_again", tid)
             return {"starting": tid}
+        if path == "/api/moves/undo":
+            mid = int(data.get("id", 0))
+            if mid < 1:
+                raise ApiError(400, "which move?")
+            try:
+                said = files.undo(mid)
+            except files.FilesError as e:
+                raise ApiError(409, str(e))
+            activity.record("files", event="put back", id=mid, result=said, by="app")
+            return {"said": said}
         if path == "/api/memory/file":
             p = vault_path(self.vault, data.get("path", ""))
             text = str(data.get("text", ""))

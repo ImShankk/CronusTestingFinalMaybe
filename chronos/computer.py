@@ -1,5 +1,5 @@
 """Hands on Windows: windows, apps, media keys, typing, clicking, and a look
-at the screen when asked.
+at the screen when asked. (Buttons and fields by name are in controls.py.)
 
 Plain Win32 through ctypes, plus Pillow for pictures, so nothing new to
 install. This module only does things; whether it may is decided before it is
@@ -109,6 +109,7 @@ if WINDOWS:
     _sig(user32.SendInput, [U, ctypes.POINTER(INPUT), I], U)
     _sig(user32.keybd_event, [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ULONG_PTR], None)
     _sig(user32.GetSystemMetrics, [I], I)
+    _sig(user32.WindowFromPoint, [wintypes.POINT], H)
     _sig(user32.VkKeyScanW, [wintypes.WCHAR], ctypes.c_short)
     _sig(user32.GetWindowDC, [H], wintypes.HDC)
     _sig(user32.ReleaseDC, [H, wintypes.HDC], I)
@@ -175,6 +176,21 @@ class Win:
 
     def label(self) -> str:
         return f"{self.app} \u201c{self.title}\u201d"
+
+
+# the desktop app runs in Python; the same page can be opened in a browser
+_MAY_SHOW_CHRONOS = {"python", "pythonw", "msedge", "chrome", "firefox", "brave", "opera", "vivaldi", "msedgewebview2"}
+
+
+def is_own(w: Win) -> bool:
+    """One of Chronos's own windows. Nothing here may press, click or type in
+    those: the Allow button is in there."""
+    title, app = w.title.strip().casefold(), w.app.casefold()
+    return app == "chronos" or w.pid in (os.getpid(), os.getppid()) or \
+        app in _MAY_SHOW_CHRONOS and re.match(r"chronos( - |$)", title) is not None
+
+
+OWN = "That's my own window, so I don't click or type in it. The person answers my questions, not me."
 
 
 def _text(hwnd) -> str:
@@ -682,6 +698,29 @@ def _blank(img) -> bool:
     return hi < 12 or lo == hi
 
 
+def lit() -> None:
+    """Light the "looking at your screen" sign."""
+    if ON_LOOK:
+        try:
+            ON_LOOK()
+        except Exception:
+            pass
+
+
+def window_picture(w: Win):
+    """(the window as a picture, where its top-left is on the screen, whether
+    it had to be taken from the screen, with anything covering it)."""
+    from PIL import ImageGrab
+    rect = wintypes.RECT()
+    user32.GetWindowRect(w.hwnd, ctypes.byref(rect))
+    frame = _frame(w.hwnd)
+    img = _grab_window(w.hwnd, (rect.left, rect.top, rect.right, rect.bottom), frame)
+    covered = img is None or _blank(img)
+    if covered:
+        img = ImageGrab.grab(bbox=frame, all_screens=True)
+    return img, frame[:2], covered
+
+
 def look(window: str | None = None) -> tuple[str, bytes, str]:
     """(a note for Claude, the image bytes, the image type)."""
     global _last_view
@@ -694,20 +733,11 @@ def look(window: str | None = None) -> tuple[str, bytes, str]:
         target, _ = find_window(window)
         if target.minimized:
             raise ComputerError(f"{target.label()} is minimized; restore it first, then look.")
-    if ON_LOOK:
-        try:
-            ON_LOOK()
-        except Exception:
-            pass
+    lit()
     if target:
-        rect = wintypes.RECT()
-        user32.GetWindowRect(target.hwnd, ctypes.byref(rect))
-        frame = _frame(target.hwnd)
-        img = _grab_window(target.hwnd, (rect.left, rect.top, rect.right, rect.bottom), frame)
-        if img is None or _blank(img):
-            img = ImageGrab.grab(bbox=frame, all_screens=True)
+        img, origin, covered = window_picture(target)
+        if covered:
             note = " It was taken from the screen, so anything covering the window shows too."
-        origin = frame[:2]
         what = target.label()
     else:
         img = ImageGrab.grab(all_screens=True)
@@ -743,6 +773,27 @@ def _mouse(flags: int) -> INPUT:
     return INPUT(type=0, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flags, 0, 0)))
 
 
+def _root_at(x: int, y: int) -> int | None:
+    h = user32.WindowFromPoint(wintypes.POINT(x, y))
+    return user32.GetAncestor(h, 3) if h else None        # GA_ROOTOWNER: a dialog counts as its app
+
+
+def _not_own_at(x: int, y: int) -> None:
+    root = _root_at(x, y)
+    if root and any(w.hwnd == root and is_own(w) for w in list_windows()):
+        raise ComputerError(OWN)
+
+
+def click_point(w: Win, x: int, y: int) -> None:
+    """One left click at a point on the screen, only if it's this window that's there."""
+    root = _root_at(x, y)
+    if root not in (w.hwnd, user32.GetAncestor(w.hwnd, 3)):
+        raise ComputerError("something else is covering that spot, so I didn't click")
+    user32.SetCursorPos(x, y)
+    time.sleep(0.03)
+    _send([_mouse(0x2), _mouse(0x4)])
+
+
 def click(x: float, y: float, button: str = "left", double: bool = False) -> str:
     _need_windows()
     dpi_aware()
@@ -759,6 +810,7 @@ def click(x: float, y: float, button: str = "left", double: bool = False) -> str
         if not focus(v.hwnd):
             raise ComputerError("Couldn't bring that window to the front, so I didn't click.")
     sx, sy = v.origin[0] + round(x / v.scale), v.origin[1] + round(y / v.scale)
+    _not_own_at(sx, sy)
     down, up = {"left": (0x2, 0x4), "right": (0x8, 0x10), "middle": (0x20, 0x40)}.get(button, (0x2, 0x4))
     user32.SetCursorPos(sx, sy)
     time.sleep(0.03)
@@ -819,6 +871,8 @@ def parse_keys(keys: str) -> list[tuple[list[int], int | None]]:
 
 def _target(window: str) -> Win:
     w, _ = find_window(window)
+    if is_own(w):
+        raise ComputerError(OWN)
     if not focus(w.hwnd):
         raise ComputerError(f"Couldn't bring {w.label()} to the front, so I didn't touch the keyboard.")
     time.sleep(0.12)
@@ -855,6 +909,20 @@ def type_text(window: str, text: str) -> str:
     if len(text) > MAX_TYPE:
         raise ComputerError(f"That's over {MAX_TYPE} characters; paste it from a file instead.")
     w = _target(window)
+    _type(w, text)
+    return f"Typed {len(text)} characters into {w.label()}."
+
+
+def replace_typed(w: Win, text: str) -> None:
+    """Select everything in the field the cursor is in, and type over it."""
+    if not _front(w.hwnd):
+        raise ComputerError("another window came to the front")
+    for vk, up in ((0x11, False), (0x41, False), (0x41, True), (0x11, True), (0x2E, False), (0x2E, True)):
+        _key(vk, up=up, extended=vk in _EXTENDED)          # ctrl+a, delete
+    _type(w, text)
+
+
+def _type(w: Win, text: str) -> None:
     for i, ch in enumerate(text.replace("\r\n", "\n")):
         if i % 20 == 0 and not _front(w.hwnd):
             raise ComputerError(f"Stopped after {i} characters: another window came to the front.")
@@ -869,4 +937,3 @@ def type_text(window: str, text: str) -> str:
                 _send([INPUT(type=1, u=_INPUTUNION(ki=KEYBDINPUT(0, code, 0x4, 0, 0))),
                        INPUT(type=1, u=_INPUTUNION(ki=KEYBDINPUT(0, code, 0x4 | 0x2, 0, 0)))])
         time.sleep(0.004)
-    return f"Typed {len(text)} characters into {w.label()}."

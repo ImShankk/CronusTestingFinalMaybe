@@ -5,13 +5,13 @@
   medium  Local and recoverable: editing a file in your folders, running an
           ordinary command, starting a helper agent, reading one of your
           connected accounts, opening an app or a page, closing a window,
-          looking at the screen. Asked first, unless you've told Chronos to
+          looking at the screen, moving one file. Asked first, unless you've told Chronos to
           stop asking ("stop asking for permission").
   high    Destructive, external, or security-relevant: deleting, installing,
           downloading, sending, publishing, touching system settings,
           credentials (reading them included), or Chronos's own files and
           permission rules; running code written on the spot; typing, pressing
-          keys or clicking in another app; running a program file; setting
+          keys or clicking in another app; moving several files at once; running a program file; setting
           up a routine (it acts later without asking). Always asked, in every
           mode. Nothing can switch that off from inside Chronos.
 
@@ -295,8 +295,8 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
     (_p(r"\b(shutdown|restart-computer|stop-computer|logoff|taskkill|stop-process|pkill|killall)\b|(^|[\s;&|])kill\s"),
      "stops programs or the computer"),
     (_p(r"chronos\.json|claude(\.local)?\.md|agents\.md|\.mcp\.json|settings(\.local)?\.json|(^|[\s\"'\\/])\.claude\b|"
-        r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|tasks|update|desktop|server|phone)\.py\b|"
-        r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|tasks|phone|face)\.json|\bpush_key\b|\brequirements\.txt|"
+        r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|tasks|update|desktop|server|phone|controls|files)\.py\b|"
+        r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|tasks|phone|face|moves)\.json|\bpush_key\b|\brequirements\.txt|"
         r"(^|[\s\"'\\/])\.git[\\/]|\.obsidian\b"), "touches Chronos's own permission rules"),
 ]
 
@@ -335,7 +335,10 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_remind
                 "list_routines", "pause_routine", "cancel_routine", "run_routine",
                 # tasks: starting one grants it nothing (each of its steps is
                 # judged on its own, tasks.judge), and stopping one is always safe
-                "start_task", "list_tasks", "cancel_task", "update_plan", "mark_step"}
+                "start_task", "list_tasks", "cancel_task", "update_plan", "mark_step",
+                # files: seeing what's in a folder, and working out a plan that
+                # moves nothing (move_files is the one that's asked)
+                "list_folder", "plan_files"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
                            r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
 
@@ -382,6 +385,15 @@ def classify_chronos(name: str, ti: dict) -> Risk:
         return classify_open(ti)
     if name == "look_at_screen":
         return Risk(MEDIUM, "looks at your screen, and the picture goes to Claude", True)
+    if name == "read_window":
+        return Risk(MEDIUM, "reads what's in a window, and the words go to Claude", True)
+    if name == "use_window":
+        return Risk(HIGH, "presses or fills in things in another app", True)
+    if name == "move_files":
+        from chronos import files
+        return Risk(MEDIUM, "moves a file") if files.one_file(ti.get("plan")) else Risk(HIGH, "moves several files at once")
+    if name == "undo_files":
+        return Risk(MEDIUM, "puts files back where they were")
     if name == "type_text":
         return Risk(HIGH, "types into another app", True)
     if name == "press_keys":
@@ -480,7 +492,8 @@ def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
         path = str(ti.get("file_path") or ti.get("notebook_path") or ti.get("path") or "")
         return not (path and inside(Path(os.path.expanduser(path)), vault_dir))
     if tool.startswith("mcp__chronos__"):
-        return tool.split("__")[-1] in ("look_at_screen", "list_windows")
+        return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window",
+                                        "list_folder", "plan_files")       # a downloaded file's name is anyone's words
     return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (
         "WebSearch", "WebFetch", "ReadMcpResourceTool", "Task", "Agent", "BashOutput", "TaskOutput")
 

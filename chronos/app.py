@@ -35,7 +35,7 @@ from datetime import datetime
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, gate, history, phone, presence, risk, routines,
+from chronos import (activity, approvals, checkpoint, clock, console, files, gate, history, phone, presence, risk, routines,
                      tasks, webpush, window)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
@@ -106,6 +106,12 @@ TOOL_LABELS = {
     "mcp__chronos__open": "opening it",
     "mcp__chronos__media": "pressing a media key",
     "mcp__chronos__look_at_screen": "looking at your screen",
+    "mcp__chronos__read_window": "reading the window",
+    "mcp__chronos__use_window": "working in the window",
+    "mcp__chronos__list_folder": "looking in a folder",
+    "mcp__chronos__plan_files": "planning where files go",
+    "mcp__chronos__move_files": "moving files",
+    "mcp__chronos__undo_files": "putting files back",
     "mcp__chronos__type_text": "typing",
     "mcp__chronos__press_keys": "pressing keys",
     "mcp__chronos__click": "clicking",
@@ -121,9 +127,10 @@ TOOL_LABELS = {
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
 # just saves asking for something that would be refused).
-SWITCHED = {"mcp__chronos__look_at_screen": "screen_access"}
+SWITCHED = {"mcp__chronos__look_at_screen": "screen_access", "mcp__chronos__read_window": "screen_access"}
 SWITCHED.update({f"mcp__chronos__{n}": "computer_control" for n in
-                 ("list_windows", "window", "open_app", "open", "media", "type_text", "press_keys", "click")})
+                 ("list_windows", "window", "open_app", "open", "media", "type_text", "press_keys", "click",
+                  "use_window")})
 
 
 def tool_label(name: str) -> str:
@@ -310,6 +317,11 @@ class Chronos:
             return PermissionResultDeny(
                 message=f"The person has switched this off in Chronos's Settings ({switch}). "
                         f"Don't try another way; tell them it's off.", interrupt=False)
+        wrong = gate.refusal(tool, tool_input)
+        if wrong:                                        # don't ask you about something that can't be done
+            log(f"[perm] not asked, it can't work: {what}: {wrong}")
+            activity.record("permission", decision="refused", by="check", **entry)
+            return PermissionResultDeny(message=wrong, interrupt=False)
         key = approvals.kind(tool, tool_input, r)
         if who and who.run:
             return await self._gate_task(who.run, tool, r, entry, key)
@@ -700,7 +712,8 @@ class Chronos:
         who = Who(run=run)
         who.session = self.open_session(self._gate_for(who), dict(
             note=WORKER_DISCIPLINE, label=run.task.label, on_ran=run.ran, max_turns=tasks.MAX_TURNS,
-            server=t.server_config(call, t.TASK_TOOLS if "computer" in needs else t.TASK_SAFE),
+            server=t.server_config(call, t.TASK_SAFE + (t.TASK_HANDS if "computer" in needs else [])
+                                   + (t.TASK_FILES if "files" in needs else [])),
             allowed=set(risk.READ_ONLY) | t.names(t.TASK_SAFE),
             accounts="accounts" in needs or "computer" in needs and bool(self.cfg.get("chrome_browser")),
             effort=self.cfg.get("task_effort")))
@@ -941,16 +954,16 @@ class Chronos:
                 for r in items:
                     if not r.enabled or r.trigger != "folder" or r.id in queued:
                         continue
-                    files = await asyncio.to_thread(routines.scan, r.folder)
-                    if files is None:
+                    found = await asyncio.to_thread(routines.scan, r.folder)
+                    if found is None:
                         continue
-                    new = routines.new_files(r, files)
+                    new = routines.new_files(r, found)
                     ready = routines.settled(new, self._folder_sizes.get(r.id, {}))
                     self._folder_sizes[r.id] = new
                     if ready and mono - self._folder_last.get(r.id, -1e9) >= routines.FOLDER_GAP_S:
                         self._folder_last[r.id] = mono
                         self._queue.append({"id": r.id, "files": [[n, new[n]] for n in ready],
-                                            "present": sorted(files), "tries": 0, "not_before": 0.0,
+                                            "present": sorted(found), "tries": 0, "not_before": 0.0,
                                             "queued": mono})
                         log(f"[routine] #{r.id} {r.name!r}: {len(ready)} new file(s); queued")
         # one that runs on its own only needs room; one that runs with you is a
@@ -1282,7 +1295,7 @@ class Chronos:
         return True
 
     async def reminder_loop(self) -> None:
-        for store in (self.store, self.routines, self.tasks.store, self.devices):
+        for store in (self.store, self.routines, self.tasks.store, self.devices, files.LOG):
             await asyncio.to_thread(store.back_up)
         first = True
         while not self.stopping.is_set():
@@ -1326,7 +1339,7 @@ class Chronos:
 
     async def _mention_restored(self) -> None:
         for store, what in ((self.store, "reminders"), (self.routines, "routines"), (self.tasks.store, "tasks"),
-                            (self.devices, "paired phones")):
+                            (self.devices, "paired phones"), (files.LOG, "record of moved files")):
             note = await asyncio.to_thread(store.restored)
             if note:
                 self.bus.card("A file was damaged", f"The file with your {what} was damaged. " + (

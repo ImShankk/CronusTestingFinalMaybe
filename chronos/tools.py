@@ -603,16 +603,124 @@ async def click(args):
                         str(args.get("button") or "left"), bool(args.get("double")))
 
 
+@tool("read_window",
+      "Read what's in a window as text: its buttons, fields, boxes, lists and words, each with a number and a name. "
+      "It happens on this PC and only the words come to you, so it's quicker, cheaper and more exact than a picture. "
+      "Use it before use_window, to read an error message, or when asked about something open in an app. Use "
+      "look_at_screen instead for how something looks. Only when the person asks, or something they asked for needs "
+      "it. Password fields are never read. Leave window out for the one in front.",
+      _schema({"window": _WINDOW,
+               "find": {"type": "string", "description": "Only the parts with these words, for a big window"},
+               "from_picture": {"type": "boolean", "description": "Also read the words off a picture of the window, "
+                                                                  "on this PC, when something you'd expect is missing"}},
+              []), annotations=ToolAnnotations(readOnlyHint=True))
+async def read_window(args):
+    from chronos import controls
+    return await _hands(controls.read, str(args.get("window") or "") or None, str(args.get("find") or ""),
+                        bool(args.get("from_picture")), setting="screen_access")
+
+
+@tool("use_window",
+      "Press buttons, fill in fields, tick boxes and choose entries in an app's window, by the numbers and names "
+      "read_window gave. The person is asked once for the whole list, so put steps that belong together in one call "
+      "(fill in three fields, then press Save) and nothing they didn't ask for. It checks each part is still what it "
+      "was, stops at the first thing that isn't right, and tells you what changed. Never use it for passwords or card "
+      "numbers. Never press send, buy, delete or confirm unless the person asked for exactly that.",
+      _schema({"window": _WINDOW, "steps": {"type": "array", "minItems": 1, "maxItems": 10, "items": _schema({
+          "item": {"type": "integer", "description": "The part's number in the last read_window"},
+          "name": {"type": "string", "description": "Its name, exactly as read_window gave it"},
+          "do": {"type": "string", "enum": ["press", "fill", "tick", "untick", "choose"],
+                 "description": "fill replaces what's in the field; choose picks a list entry, or for a drop-down the "
+                                "entry given in text"},
+          "text": {"type": "string", "description": "For fill: what the field should say. For choose on a drop-down: "
+                                                    "the entry"}}, ["item", "name", "do"])}},
+              ["window", "steps"]))
+async def use_window(args):
+    from chronos import controls
+    return await _hands(controls.act, str(args.get("window") or ""), args.get("steps"))
+
+
+# ---- organising files ------------------------------------------------------------------
+
+async def _files(fn, *args) -> dict:
+    import asyncio
+
+    from chronos import files
+    try:
+        return _text(await asyncio.to_thread(fn, *args))
+    except files.FilesError as e:
+        return _text(str(e), error=True)
+    except Exception as e:
+        return _text(f"That didn't work ({type(e).__name__}: {e}).", error=True)
+
+
+@tool("list_folder",
+      "What's in a folder on this PC: every file's name, size and date, newest first, and its folders. Hidden files "
+      "are left out. Start here to organise, tidy or find files.",
+      _schema({"folder": {"type": "string", "description": "The full path, e.g. '~/Downloads'"},
+               "pattern": {"type": "string", "description": "Only names like this, e.g. '*.pdf'"}}, ["folder"]),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def list_folder(args):
+    from chronos import files
+    return await _files(files.list_folder, str(args.get("folder") or ""), str(args.get("pattern") or ""))
+
+
+@tool("plan_files",
+      "Work out how to organise files: which go into which folder, or a new name for one. Nothing is touched; you get "
+      "the exact list back, with anything that has to stay and why. Then move_files does it. Always use these two, "
+      "never shell commands, to move or rename files: nothing gets overwritten and it can all be undone. Group by what "
+      "is useful to the person, with few folders and plain names, and leave alone what you're not sure about.",
+      _schema({"folder": {"type": "string", "description": "The folder to organise (full path)"},
+               "title": {"type": "string", "description": "A few words for it, e.g. 'Tidy Downloads'"},
+               "groups": {"type": "array", "minItems": 1, "items": _schema({
+                   "files": {"type": "array", "items": {"type": "string"},
+                             "description": "File names, or patterns like '*.pdf' (a pattern leaves folders alone)"},
+                   "to": {"type": "string", "description": "The folder they go in: a name inside this folder, made if "
+                                                           "it isn't there, or a full path"},
+                   "rename": {"type": "string", "description": "For one file: its new name, with the same ending"}},
+                   ["files"])}}, ["folder", "groups"]))
+async def plan_files(args):
+    from chronos import files
+    return await _files(files.plan, str(args.get("folder") or ""), args.get("groups"), str(args.get("title") or ""),
+                        str(load().get("vault_dir") or ""))
+
+
+@tool("move_files",
+      "Carry out a plan from plan_files, exactly as it was shown. The person is asked once for the whole list.",
+      _schema({"plan": {"type": "integer", "description": "The plan's number"}}, ["plan"]))
+async def move_files(args):
+    import asyncio
+    import threading
+
+    from chronos import files
+    stop, call = threading.Event(), CALL.get()
+    try:
+        return await _files(files.move, args.get("plan"),
+                            lambda: stop.is_set() or bool(call and call.run and call.run.over))
+    except asyncio.CancelledError:
+        stop.set()                                   # whatever has moved is written down and can be undone
+        raise
+
+
+@tool("undo_files",
+      "Put the files from an earlier move_files back where they were: the last one, or the move with that number.",
+      _schema({"move": {"type": "integer", "description": "The move's number; leave out for the last one"}}, []))
+async def undo_files(args):
+    from chronos import files
+    return await _files(files.undo, args.get("move"))
+
+
 ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
-             list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click]
+             list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
+             read_window, use_window, list_folder, plan_files, move_files, undo_files]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows]
+              list_windows, list_folder, plan_files]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
@@ -624,9 +732,11 @@ ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in (start_task, cancel_task)]
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             mark_step, update_plan]
-TASK_TOOLS = TASK_SAFE + [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys,
-                          click]
+             list_folder, mark_step, update_plan]
+TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
+              read_window, use_window]
+TASK_FILES = [plan_files, move_files, undo_files]
+TASK_TOOLS = TASK_SAFE + TASK_HANDS + TASK_FILES
 
 
 def names(tools: list) -> set[str]:

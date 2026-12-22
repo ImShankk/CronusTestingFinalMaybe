@@ -20,6 +20,15 @@ num2words>=0.5
 pywebview>=6.0; sys_platform == "win32"
 pystray>=0.19; sys_platform == "win32"
 pillow>=10.0; sys_platform == "win32"
+# Reading and using windows by name (Windows' own accessibility and text recognition)
+comtypes>=1.4; sys_platform == "win32"
+winrt-runtime>=3.0; sys_platform == "win32"
+winrt-Windows.Foundation>=3.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3.0; sys_platform == "win32"
+winrt-Windows.Globalization>=3.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=3.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=3.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.0; sys_platform == "win32"
 # Notifications: trust Windows' certificate store when reaching Apple's push service
 truststore>=0.9; sys_platform == "win32"
 certifi>=2024.2

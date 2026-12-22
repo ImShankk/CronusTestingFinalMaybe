@@ -138,12 +138,23 @@ def _name(path: str) -> str:
 
 
 def refusal(tool: str, tool_input: dict) -> str:
-    """Why this call can't work, for the tools that check before anything is
-    asked (a button that isn't there, a plan that's gone). "" if it can."""
-    from chronos import controls, files
+    """Why this call can't work, so you're never asked for a yes to something
+    that would then fail (a word missing, a button that isn't there, a plan
+    that's gone). "" if it can."""
+    if not tool.startswith("mcp__chronos__"):
+        return ""
+    from chronos import controls, files, tools
+    name, ti = tool.split("__")[-1], tool_input or {}
+    schema = next((t.input_schema for t in tools.ALL_TOOLS if t.name == name), None)
+    if isinstance(schema, dict) and schema.get("type") == "object":
+        import jsonschema                            # comes with the Agent SDK, which checks the same thing, but later
+        wrong = next(jsonschema.Draft202012Validator(schema).iter_errors(ti), None)
+        if wrong is not None:
+            where = " ".join(str(p) for p in wrong.absolute_path)
+            return (f"That call isn't put together right{f' ({where})' if where else ''}: {wrong.message[:300]}. Put it "
+                    f"right and call it again.")
     checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check}
-    name = tool.split("__")[-1] if tool.startswith("mcp__chronos__") else ""
-    return checks[name](tool_input or {}) if name in checks else ""
+    return checks[name](ti) if name in checks else ""
 
 
 def describe(tool: str, tool_input: dict, after: bool = False) -> tuple[str, str]:

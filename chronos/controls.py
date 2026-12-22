@@ -57,6 +57,7 @@ class Element:
     enabled: bool = True
     offscreen: bool = False
     secret: bool = False                            # a password field
+    cls: str = ""                                   # Windows' name for the sort of part it is
     rect: tuple = (0, 0, 0, 0)                      # left, top, right, bottom on the screen
     can: frozenset = frozenset()                    # Invoke, Toggle, SelectionItem, ExpandCollapse, Value, Text, Default
     kids: list = field(default_factory=list)
@@ -167,7 +168,7 @@ def items_of(root: Element) -> list[Item]:
             if kind == "text" and out and _same(name, out[-1].name):
                 kind = ""                           # a button's own label
             cells = kind in ("list item", "row") and inner and all(
-                k.type in ("Text", "Image") or k.type == "Edit" and k.readonly and not k.secret for k in inner)
+                k.type in ("Text", "Image") or k.type == "Edit" and (k.readonly or k.cls == "UIProperty") and not k.secret for k in inner)
             if cells:                               # a file in a list: its date, type and size, on its own line
                 got = [_clean(k.value or k.name, 80) for k in inner if k.type != "Image" and not k.kids]
                 words = ", ".join(dict.fromkeys(x for x in got if x and not _same(x, name)))
@@ -368,6 +369,17 @@ def check(ti: dict) -> str:
         return str(e)
 
 
+_SECRET_NAME = re.compile(r"pass ?(word|code|phrase)|\bpin\b|\bcv[cv]\b|security code|card number", re.I)
+
+
+def _hush(s: dict) -> dict:
+    """A step with what would go into a password field covered: it's going to
+    be refused, but the asking is written in the log."""
+    secret = _SECRET_NAME.search(s["name"]) or any(
+        i.n == s["item"] and i.el is not None and i.el.secret for r in _readings.values() for i in r.items)
+    return {**s, "text": "[hidden]"} if secret and s["text"] else s
+
+
 def _called(w: computer.Win) -> str:
     """A window's name for saying aloud: Microsoft Edge, "Sign up"."""
     parts = [p for p in re.split(r" [-\u2013\u2014] ", _clean(w.title, 300)) if p]
@@ -393,9 +405,9 @@ def phrase(ti: dict, after: bool = False) -> tuple[str, str]:
         plan = [(s, i.value) for s, i in plan]
     except ComputerError:
         try:
-            plan = [(s, "") for s in _steps(ti.get("steps"))]
+            plan = [(_hush(s), "") for s in _steps(ti.get("steps"))]
         except ComputerError:
-            return f"use {win}", repr(ti)[:1500]
+            return f"use {win}", "(it didn't say what to do properly)"
     said, full = [], []
     for s, before in plan:
         name, text = (_clean(s["name"], 40) or "a part with no name") + twins.get(s["item"], ""), s["text"]
@@ -576,6 +588,7 @@ def _after(before: Reading, wins: set[int]) -> str:
     from chronos.config import load
     if not load().get("screen_access", True):
         return " (Looking at the screen is switched off, so I can't tell what happened.)"
+    computer.lit()
     w, says = before.win, lambda i: (i.kind, i.name, i.value, i.state)
     was = Counter(says(i) for i in before.items if i.n)
     changed: list[str] = []
@@ -638,6 +651,9 @@ class _Helper:
 
     @staticmethod
     def _work(jobs: queue.Queue) -> None:
+        if sys.platform == "win32":                 # this thread may talk to other programs (free-threaded COM)
+            import ctypes
+            ctypes.windll.ole32.CoInitializeEx(None, 0)
         while (job := jobs.get()) is not None:
             fn, args, box = job
             try:
@@ -716,7 +732,7 @@ class _Real(Element):
                      value="" if secret else str(p["ValueValue"] or ""), readonly=bool(p["ValueIsReadOnly"]),
                      ticked=(p["ToggleToggleState"] == 1) if "Toggle" in can else None,
                      selected=bool(p["SelectionItemIsSelected"]) if "SelectionItem" in can else None,
-                     enabled=bool(p["IsEnabled"]), offscreen=bool(p["IsOffscreen"]), secret=secret,
+                     cls=str(p["ClassName"] or ""), enabled=bool(p["IsEnabled"]), offscreen=bool(p["IsOffscreen"]), secret=secret,
                      rect=(int(x), int(y), int(x + w), int(y + h)), can=frozenset(can), raw=raw)
 
     def now(self) -> "_Real":

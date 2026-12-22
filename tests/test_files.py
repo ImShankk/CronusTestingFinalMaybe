@@ -222,6 +222,25 @@ def test_to_another_drive_the_copy_is_checked_first(down, tmp_path, monkeypatch)
     monkeypatch.setattr(files.os, "rename", real)
 
 
+@pytest.mark.skipif(not WIN or not os.environ.get("GITHUB_ACTIONS"), reason="needs a spare second drive")
+def test_a_real_move_to_another_drive_and_back(down):
+    import shutil
+    other = files.ROOT.anchor + "chronos-move-test"
+    if files.ROOT.drive == down.drive:
+        pytest.skip("only one drive here")
+    os.makedirs(other)
+    try:
+        mark = "[ZoneTransfer]\nZoneId=3"
+        (down / "setup.exe:Zone.Identifier").write_text(mark)          # Windows' note that it came from the internet
+        n = plan(down, [{"files": ["setup.exe", "Old project"], "to": other}])
+        out = files.move(n)
+        assert "Moved 1 of 2" in out and "a whole folder can't be moved to another drive" in out
+        assert not (down / "setup.exe").exists() and open(other + "/setup.exe:Zone.Identifier").read() == mark
+        assert "Put 1 back" in files.undo() and (down / "setup.exe").read_text() == "setup.exe"
+    finally:
+        shutil.rmtree(other)
+
+
 @pytest.mark.skipif(not WIN, reason="Windows only")
 def test_a_file_thats_open_elsewhere_is_left_and_reported(down):
     n = plan(down)

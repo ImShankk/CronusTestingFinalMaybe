@@ -299,6 +299,27 @@ def test_the_question_names_everything_that_would_be_pressed_or_changed(pc):
     assert gate.describe("mcp__chronos__use_window", {"steps": 5})[0].startswith("use ")
 
 
+def test_a_call_thats_put_together_wrong_is_never_asked_about(pc):
+    n = number(controls.read("form"), "Save")
+    wrong = lambda name, ti: gate.refusal(f"mcp__chronos__{name}", ti)
+    assert "steps" in wrong("use_window", {"window": "form"})
+    assert "put together right" in wrong("use_window", {"window": "form", "steps": "press save"})
+    assert "steps 0 do" in wrong("use_window", {"window": "form", "steps": [step(n, "Save", "smash")]})
+    assert "'text' is a required property" in wrong("type_text", {"window": "form"})
+    assert not wrong("use_window", {"window": "form", "steps": [step(str(n), "Save")]})       # "4" is as good as 4
+    assert not wrong("list_windows", {}) and not wrong("something_else", {}) and not gate.refusal("Bash", {})
+    assert "Pressed" in controls.act("form", [step(str(n), "Save")])
+
+
+def test_a_password_it_was_told_to_fill_in_isnt_written_down(pc):
+    n = number(controls.read("form"), "Password")
+    for name in ("Password", "wrong name"):
+        said = gate.describe("mcp__chronos__use_window", {"window": "form", "steps": [step(n, name, "fill", text="swordfish")]})
+        assert "swordfish" not in " ".join(said) and "[hidden]" in said[0]
+    said = gate.describe("mcp__chronos__use_window", {"window": "nowhere", "steps": [step(1, "Card number", "fill", text="4111")]})
+    assert "4111" not in " ".join(said)
+
+
 def test_using_a_window_is_always_asked_and_never_remembered():
     from chronos import approvals
     use = risk.classify("mcp__chronos__use_window", {}, vault_dir="v")

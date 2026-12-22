@@ -475,6 +475,8 @@ def _schema(props: dict, required: list[str]) -> dict:
     return {"type": "object", "properties": props, "required": required}
 
 
+_NUMBER = {"type": ["integer", "string"]}            # "4" is as good as 4
+
 _WINDOW = {"type": "string", "description": "The window: its app name (e.g. 'spotify', 'chrome') or words "
                                             "from its title. The front-most match is used."}
 
@@ -625,9 +627,10 @@ async def read_window(args):
       "read_window gave. The person is asked once for the whole list, so put steps that belong together in one call "
       "(fill in three fields, then press Save) and nothing they didn't ask for. It checks each part is still what it "
       "was, stops at the first thing that isn't right, and tells you what changed. Never use it for passwords or card "
-      "numbers. Never press send, buy, delete or confirm unless the person asked for exactly that.",
+      "numbers. Never press send, buy, delete or confirm unless the person asked for exactly that. Example steps: "
+      '[{"item": 3, "name": "Full name", "do": "fill", "text": "Sam Lee"}, {"item": 9, "name": "Save", "do": "press"}]',
       _schema({"window": _WINDOW, "steps": {"type": "array", "minItems": 1, "maxItems": 10, "items": _schema({
-          "item": {"type": "integer", "description": "The part's number in the last read_window"},
+          "item": {**_NUMBER, "description": "The part's number in the last read_window"},
           "name": {"type": "string", "description": "Its name, exactly as read_window gave it"},
           "do": {"type": "string", "enum": ["press", "fill", "tick", "untick", "choose"],
                  "description": "fill replaces what's in the field; choose picks a list entry, or for a drop-down the "
@@ -669,7 +672,8 @@ async def list_folder(args):
       "Work out how to organise files: which go into which folder, or a new name for one. Nothing is touched; you get "
       "the exact list back, with anything that has to stay and why. Then move_files does it. Always use these two, "
       "never shell commands, to move or rename files: nothing gets overwritten and it can all be undone. Group by what "
-      "is useful to the person, with few folders and plain names, and leave alone what you're not sure about.",
+      "is useful to the person, with few folders and plain names, and leave alone what you're not sure about. Example "
+      'groups: [{"files": ["*.pdf"], "to": "PDFs"}, {"files": ["cat.jpg", "dog.png"], "to": "Pictures"}]',
       _schema({"folder": {"type": "string", "description": "The folder to organise (full path)"},
                "title": {"type": "string", "description": "A few words for it, e.g. 'Tidy Downloads'"},
                "groups": {"type": "array", "minItems": 1, "items": _schema({
@@ -687,7 +691,7 @@ async def plan_files(args):
 
 @tool("move_files",
       "Carry out a plan from plan_files, exactly as it was shown. The person is asked once for the whole list.",
-      _schema({"plan": {"type": "integer", "description": "The plan's number"}}, ["plan"]))
+      _schema({"plan": {**_NUMBER, "description": "The plan's number"}}, ["plan"]))
 async def move_files(args):
     import asyncio
     import threading
@@ -704,7 +708,7 @@ async def move_files(args):
 
 @tool("undo_files",
       "Put the files from an earlier move_files back where they were: the last one, or the move with that number.",
-      _schema({"move": {"type": "integer", "description": "The move's number; leave out for the last one"}}, []))
+      _schema({"move": {**_NUMBER, "description": "The move's number; leave out for the last one"}}, []))
 async def undo_files(args):
     from chronos import files
     return await _files(files.undo, args.get("move"))

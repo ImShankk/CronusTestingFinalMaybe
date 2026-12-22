@@ -138,6 +138,15 @@ def test_a_window_that_hangs_doesnt_hold_anything_up(form, monkeypatch):
         ntdll.NtResumeProcess(ctypes.c_void_p(h))
         k.CloseHandle(ctypes.c_void_p(h))
     assert "Save" in wait(lambda: _try(lambda: controls.read(TITLE)), 30)
+    with pytest.raises(ComputerError, match="isn't answering"):       # and if one does hold the helper up,
+        controls._on_helper(time.sleep, 3, limit=0.1)
+    assert "Save" in controls.read(TITLE, from_picture=True)          # a fresh one carries on
+
+
+def _parts(e):
+    yield e
+    for k in e.kids:
+        yield from _parts(k)
 
 
 def _try(fn):
@@ -222,6 +231,8 @@ def test_file_explorer(tmp_path):
         said = wait(lambda: (s := controls.read("Chronos explorer test")) and "alpha" in s and s, 20)
         print(said)
         line = next(l for l in said.splitlines() if "list item" in l and "beta" in l)
+        beta = next(e for e in _parts(controls._tree(titled("Chronos explorer test").hwnd)) if e.type == "ListItem" and "beta" in e.name)
+        print([(k.type, k.cls, k.readonly, k.name, k.value, len(k.kids)) for k in beta.kids])
         assert "PDF" in line and "1 KB" in line
         out = controls.act("Chronos explorer test", [step(said, line.split("\u201c")[1].split("\u201d")[0], "choose")])
         print(out)

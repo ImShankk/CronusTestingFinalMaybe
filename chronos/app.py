@@ -235,6 +235,7 @@ class Chronos:
         self._spawned: set = set()
         self._cut_at = 0.0              # when the talk key last cut something off
         self.last_activity = time.monotonic()
+        self.moves = 0                  # how many times it has moved on (_active)
         self._ckpt_retry_at = 0.0
 
     # ---- plumbing --------------------------------------------------------------
@@ -494,7 +495,7 @@ class Chronos:
                         sent = True
                         self.notify("ask", f"{self.name} needs a yes", f"{t.title}: okay to {what}?", tag="ask")
                 elif self.pending is None and q["asks"] < 3 and self._settled() \
-                        and (not q["asks"] or self.last_activity > q["asked_at"]):
+                        and (not q["asks"] or self.moves > q["moves"]):
                     self._ask_aloud(q, where)
                 await asyncio.wait({q["fut"]}, timeout=1)
                 waited += 1
@@ -535,6 +536,7 @@ class Chronos:
 
     def _ask_aloud(self, q: dict, where: str) -> None:
         q["asks"] += 1
+        q["moves"] = self.moves                  # if nothing happens after this, it isn't asked again
         self.mouth.target = where
         self.pending, self.pending_heard = q, False
         self._show_question()
@@ -582,7 +584,7 @@ class Chronos:
             return True
         self.bus.caption("you", text)
         say(f"[you] {text}")
-        self.last_activity = time.monotonic()
+        self._active()
         self.pending_heard = p["overheard"] = True
         self._answer_pending({"yes": "yes", "no": words, "details": "details"}[verdict])
         return True
@@ -654,7 +656,7 @@ class Chronos:
         finally:
             chronos_tools.ORIGIN = {}
             history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
-            self.last_activity = time.monotonic()
+            self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
             if not self.mouth.speaking and not self.pending:
@@ -880,6 +882,13 @@ class Chronos:
             self._phone_ears = Ears(self.cfg, None)
         return self._phone_ears
 
+    def _active(self) -> None:
+        """Something just happened between you. Counted as well as timed:
+        Windows' clock moves in steps of 16 ms, so two things in a row can
+        carry the same time."""
+        self.last_activity = time.monotonic()
+        self.moves += 1
+
     def _quiet(self) -> bool:
         """Nothing in progress: no turn, no question waiting, not talking."""
         return not self._turn_running() and not self.pending and not self.mouth.speaking
@@ -1080,7 +1089,7 @@ class Chronos:
             self.notify(kind, name or self.name, text, tag=tag)
         else:
             self.speak(text, to=to)
-            self.last_activity = time.monotonic()
+            self._active()
         history.record(f"({kind}) {name}", text, [], source=kind)
         shown = "".join(f" [On screen, {c.get('title')}: {str(c.get('text'))[:1500]}]" for c in cards)
         self.told.append(f"From the {kind} \u201c{name}\u201d: {text}{shown}")
@@ -1136,7 +1145,7 @@ class Chronos:
         text = (text or "").strip()
         if not text:
             return True
-        self.last_activity = time.monotonic()
+        self._active()
         asked_you, self.said_last = self.said_last.endswith("?"), ""
         self.last_via = via
         self.mouth.target = via
@@ -1541,7 +1550,7 @@ class Chronos:
                 kind = item[0]
                 if kind == "press":
                     self.mouth.target = "pc"
-                    self.last_activity = time.monotonic()
+                    self._active()
                     # the key always wins: stop talking, drop the turn, listen
                     if self.mouth.speaking or self._turn_running():
                         self._cut_at = time.monotonic()
@@ -1551,7 +1560,7 @@ class Chronos:
                             self.mouth.stop()
                     self.bus.set_state("listening")
                 elif kind == "heard_start":
-                    self.last_activity = time.monotonic()
+                    self._active()
                     self.bus.set_state("thinking", activity="transcribing")
                 elif kind == "utterance":
                     _, text, started, dur = item

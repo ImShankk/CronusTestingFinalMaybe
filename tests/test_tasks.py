@@ -4,6 +4,7 @@ something while you're talking, and how its result reaches you."""
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -608,7 +609,14 @@ def test_you_can_talk_while_it_works_and_hear_the_result_after(app):
     _go(app, scenario)
 
 
-def test_its_question_waits_for_a_quiet_moment_and_takes_only_an_answer(app):
+@pytest.mark.parametrize("step", [0, 0.25])
+def test_its_question_waits_for_a_quiet_moment_and_takes_only_an_answer(app, monkeypatch, step):
+    if step:                                 # Windows' clock moves in steps; these are bigger ones
+        from chronos import app as app_mod
+        clock_ = SimpleNamespace(**{k: getattr(time, k) for k in dir(time) if not k.startswith("_")})
+        clock_.monotonic = lambda: time.monotonic() // step * step
+        monkeypatch.setattr(app_mod, "time", clock_)
+
     async def script(s, prompt):
         s.first = await s.ask_gate("Write", {"file_path": "C:/elsewhere/plan.txt"})
         s.second = await s.ask_gate("Write", {"file_path": "C:/elsewhere/plan.txt"})

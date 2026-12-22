@@ -37,3 +37,26 @@ jobs:
         run: python -m chronos selftest
       - name: Tests
         run: python -m pytest tests -q
+
+  # The parts that work real windows, on a real Windows desktop: a throwaway
+  # window and folder of their own, nothing else.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: python -m pip install -q pytest pillow comtypes winrt-Windows.Media.Ocr winrt-Windows.Graphics.Imaging winrt-Windows.Storage.Streams winrt-Windows.Globalization
+      - name: Probe
+        run: python tests/desktop/probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: probe.png
+          if-no-files-found: ignore

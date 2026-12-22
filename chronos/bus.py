@@ -57,6 +57,7 @@ class Bus:
         self.cards: deque[dict] = deque(maxlen=3)
         self.pending: dict | None = None
         self.reminders: list[dict] = []
+        self.tasks: list[dict] = []   # work going on beside the conversation (tasks.Manager.brief)
         self.alert = ""
         self.screen_at = 0.0          # when Chronos last took a picture of the screen
         self.info: dict = dict(info or {})
@@ -170,10 +171,14 @@ class Bus:
             self.cards = deque((c for c in self.cards if c["seq"] != seq),
                                maxlen=self.cards.maxlen)
 
-    def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "") -> None:
+    def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "", task: str = "",
+                    aloud: bool = True) -> None:
+        """`task`: which background task is asking. `aloud`: a spoken answer
+        would go to this question right now (a button always does)."""
         with self._lock:
             self._bump()
-            self.pending = {"id": pid, "what": what, "detail": detail[:1500], "tier": tier, "reason": reason}
+            self.pending = {"id": pid, "what": what, "detail": detail[:1500], "tier": tier, "reason": reason,
+                            "task": task, "aloud": aloud}
 
     def clear_pending(self) -> None:
         with self._lock:
@@ -185,6 +190,13 @@ class Bus:
             if items[:5] != self.reminders:
                 self._bump()
             self.reminders = items[:5]
+
+    def set_tasks(self, items: list[dict]) -> None:
+        with self._lock:
+            if items != self.tasks:
+                self._bump()
+                self._busy_at = time.time()
+            self.tasks = items
 
     def looked(self) -> None:
         """A picture of the screen is being taken: the face shows it."""
@@ -217,10 +229,11 @@ class Bus:
                 "cards": list(self.cards),
                 "pending": dict(self.pending) if self.pending else None,
                 "reminders": list(self.reminders),
+                "tasks": list(self.tasks),
                 "alert": self.alert,
                 "screen_at": self.screen_at,
                 "info": dict(self.info),
                 "ts": now,
-                "quiet_s": round(now - self._busy_at, 1) if state == "idle" else 0,
+                "quiet_s": round(now - self._busy_at, 1) if state == "idle" and not self.tasks else 0,
                 "version": self.version,
             }

@@ -31,13 +31,18 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import activity, checkpoint, computer, config, history, log, memory
+    from chronos import activity, brain, checkpoint, computer, config, history, log, memory, tools
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
     (tmp_path / "private").mkdir()
     # an app built in one test must not leave its screen hook for the next
     monkeypatch.setattr(computer, "ON_LOOK", None)
     monkeypatch.setattr(computer, "_last_view", None)
+    monkeypatch.setattr(tools, "MANAGER", None)
+
+    def no_claude(*a, **k):
+        raise AssertionError("a test tried to start a real Claude session")
+    monkeypatch.setattr(brain, "ClaudeSDKClient", no_claude)
     monkeypatch.setattr(log, "_file", open(tmp_path / "test.log", "a", encoding="utf-8"))
     monkeypatch.setattr(log, "QUIET", True)
     # ...and record conversations in a temp folder, never the real history

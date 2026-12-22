@@ -141,9 +141,26 @@ Some apps block screen capture (protected video, some games and graphics apps). 
 
 The switch applies at the next start. Chrome needs the Claude in Chrome extension installed, signed in to the same Claude account, and Chrome running. Check from a terminal with `claude --chrome`, then `/chrome`. Chronos works in the extension's own tab group, never your tabs, and asks before opening or reading a page (medium risk) and always before clicking, typing or filling in forms (high).
 
+## A task stopped, or only did part of the job
+
+Open **Tasks** in the Chronos window: each one keeps its plan, what it changed, and why it ended.
+
+- **Partly done.** A step wasn't finished or couldn't be confirmed. The usual reason is that it needed something it wasn't started with (say, permission to change files), or a question nobody answered within half an hour. It says so at the end; answer it, or ask again and say what it may do ("...and you can move files").
+- **Cut off.** Chronos was closed or crashed while it worked. It never starts a task again by itself, because half of it may already be done. Press **Start it again**, or say yes when Chronos asks.
+- **Stopped after 20 minutes.** That's the limit for one task. Ask for a smaller piece.
+- **The plan's usage limit.** Tasks use your Claude plan like everything else, and a long one uses a fair amount. `task_effort` set to `low` in `chronos.json` uses less.
+
+"Stop" only stops what Chronos is saying or answering. To stop a task, say "cancel the task" or press **Cancel**. Whatever it had already done stays done.
+
+The Activity page's **Tasks** filter shows every tool a task used, and every permission decision. To keep everything in the conversation instead, switch off **Work on longer jobs in the background** in Settings.
+
+## A task wants a yes, but Chronos isn't asking
+
+It waits for a quiet moment, so it doesn't talk over you. The question is already on screen, in the companion and on the phone, and the buttons there work right away. After three spoken tries it only stays on screen.
+
 ## A routine didn't run, or its result was never spoken
 
-Routines only run while Chronos is running, and only when it's free (not mid-conversation, and 15 seconds after you last spoke). A run missed by more than 12 hours is skipped, not run late; the **Routines** page shows each one's last run and the Activity page's **Routines** filter shows every run, skip and refusal. Check that **Run routines** is on in Settings and that the routine isn't paused.
+Routines only run while Chronos is running. One that runs on its own doesn't wait for a gap in the conversation, but it does wait for room if two tasks are already going; one that runs with you starts 15 seconds after you last spoke. A run missed by more than 12 hours is skipped, not run late; the **Routines** page shows each one's last run and the Activity page's **Routines** filter shows every run, skip and refusal. Check that **Run routines** is on in Settings and that the routine isn't paused.
 
 A routine that runs on its own holds its result until you're at the computer, judged by Windows' idle time (no key or mouse input for two minutes means you're away). Results waiting for you are listed at the top of the Routines page. If you use Chronos by voice from across the room without touching the computer, switch off **Hold routine results** in Settings and they're spoken as soon as they're ready. A routine that found nothing worth saying holds nothing; that's on purpose.
 

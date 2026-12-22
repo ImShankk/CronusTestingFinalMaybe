@@ -5,6 +5,8 @@ reads included). Everything stays on this machine.
   GET  /api/reminders    upcoming reminders       POST /api/reminders/cancel {id}
   GET  /api/routines     routines + held results  POST /api/routines/pause {id, paused}
                                                   POST /api/routines/delete {id}
+  GET  /api/tasks        tasks, newest first      POST /api/tasks/cancel {id}
+                                                  POST /api/tasks/again {id}
   GET  /api/memory/tree  vault notes              GET  /api/memory/file?path=
                                                   POST /api/memory/file {path, text}
   GET  /api/settings     editable settings        POST /api/settings {key, value}
@@ -23,7 +25,7 @@ import os
 import time
 from pathlib import Path
 
-from chronos import activity, clock, history, memory, qr, routines, tailscale, update
+from chronos import activity, clock, history, memory, qr, routines, tailscale, tasks, update
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -50,6 +52,7 @@ SETTINGS = {
     "computer_control": ("bool", None, "Let Chronos work windows, apps, the keyboard and mouse", "live"),
     "screen_access": ("bool", None, "Let Chronos look at the screen when asked", "live"),
     "chrome_browser": ("bool", None, "Let Chronos use your Chrome (Claude in Chrome extension)", "restart"),
+    "tasks": ("bool", None, "Work on longer jobs in the background while you talk", "live"),
     "routines": ("bool", None, "Run routines (off pauses all of them)", "live"),
     "follow_ups": ("bool", None, "Let Chronos set follow-ups on things you said you'd do", "live"),
     "away_detection": ("bool", None, "Hold routine results and follow-ups until you're at the computer", "live"),
@@ -57,7 +60,8 @@ SETTINGS = {
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
-             "media and volume keys, pausing or deleting a routine. A web page only if a search found it, you named "
+             "media and volume keys, pausing or deleting a routine, starting or stopping a background task (the task "
+             "still asks for whatever it does). A web page only if a search found it, you named "
              "the site, or it's a well-known reference site."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
@@ -145,6 +149,10 @@ class DesktopApi:
             return {"routines": [self._routine(r) for r in self.app.routines.all()],
                     "held": [{k: n.get(k) for k in ("id", "t", "name", "text")} for n in self.app.routines.notices()],
                     "on": bool(self.app.cfg.get("routines", True))}
+        if path == "/api/tasks":
+            m = self.app.tasks
+            return {"tasks": [m.public(t) for t in reversed(m.all())], "on": bool(self.app.cfg.get("tasks", True)),
+                    "needs": tasks.NEEDS}
         if path == "/api/memory/tree":
             return {"notes": self._tree()}
         if path == "/api/memory/file":
@@ -209,6 +217,21 @@ class DesktopApi:
                 raise ApiError(404, "no such routine")
             activity.record("routine", event="deleted", id=r.id, name=r.name, by="app")
             return {"deleted": r.id}
+        if path == "/api/tasks/cancel":      # a task, or the routine running on its own ("r3")
+            wid = str(data.get("id", ""))
+            if wid not in [str(w["id"]) for w in app.bus.snapshot()["tasks"]]:
+                raise ApiError(404, "that isn't running any more")
+            app._from_thread("work_stop", wid, "app")
+            return {"stopping": wid}
+        if path == "/api/tasks/again":
+            tid = int(data.get("id", 0))
+            old = next((t for t in app.tasks.all() if t.id == tid), None)
+            if old is None or old.status in tasks.ACTIVE:
+                raise ApiError(404, "no finished task with that number")
+            if not app.brain_ok:
+                raise ApiError(409, "Chronos isn't connected to Claude right now")
+            app._from_thread("task_again", tid)
+            return {"starting": tid}
         if path == "/api/memory/file":
             p = vault_path(self.vault, data.get("path", ""))
             text = str(data.get("text", ""))
@@ -311,7 +334,7 @@ class DesktopApi:
                 return False
             app.loop.call_soon_threadsafe(app.set_mic_mode, value)
             return True
-        if key in ("thinking_tick", "checkpoint_idle_minutes", "routines", "follow_ups", "away_detection",
+        if key in ("thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
                    "computer_control", "screen_access"):
             return True                  # read fresh from cfg each time
         return False

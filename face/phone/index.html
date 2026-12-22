@@ -102,6 +102,17 @@
   .chip i svg { width: 12px; height: 12px; stroke-width: 2; }
   .chip span { font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+  /* ---- what it's working on in the background ---------------------------------------------- */
+  .work { flex: none; margin: 0 12px 10px; padding: 2px 6px 2px 14px; border-radius: 16px; background: var(--night1); border: 1px solid var(--rule2); }
+  .work > div { display: flex; align-items: center; gap: 10px; min-height: 54px; }
+  .work > div + div { border-top: 1px solid var(--rule); }
+  .work p { flex: 1; min-width: 0; margin: 0; }
+  .work b { display: block; font: 500 15px/1.3 var(--ui); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .work small { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .work .waits small { color: var(--amber); }
+  .work button { min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; color: var(--muted); }
+  .work button.armed { color: var(--amber); }
+
   /* ---- conversation --------------------------------------------------------------------- */
   main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px var(--gutter) 24px; display: flex; flex-direction: column;
          -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -270,6 +281,7 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 7.6 7 9.5 4-1.9 7-5.2 7-9.5V6z"/><path d="M9.5 12l1.8 1.8 3.6-3.6"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17.2v.1"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5l1.5 1.5 3-3M4 18.5l1.5 1.5 3-3M12 6.5h8M12 12.5h8M12 18.5h8"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-desk" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/></symbol>
@@ -302,6 +314,7 @@
 <div class="tip hidden" id="installTip"><svg class="i"><use href="#i-bell"/></svg><div>Add Chronos to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from there; notifications only work that way.</div><div class="acts"><button class="pill" id="tipClose">OK</button></div></div>
 <div class="tip hidden" id="notifTip"><svg class="i"><use href="#i-bell"/></svg><div>Turn on notifications so reminders you set here pop up on this phone, even when Chronos is closed.</div><div class="acts"><button class="pill" id="notifLater">Later</button><button class="pill go" id="notifOn">Turn on</button></div></div>
 <div class="coming hidden" id="coming" aria-label="Coming up"></div>
+<div class="work hidden" id="work" aria-label="Working on"></div>
 <main class="hidden" id="feed" aria-live="polite"></main>
 <div class="ask hidden" id="ask" role="alertdialog" aria-labelledby="askWhat">
   <div class="why"><svg class="i" id="askIcon"><use href="#i-shield"/></svg><span id="askWhy"></span></div>
@@ -330,7 +343,7 @@
   <h3>Chronos on this phone</h3>
   <div class="group">
     <div class="item"><div>Speak replies here<small>Chronos's voice, sent from your PC. Off: words only.</small></div><button class="switch" id="soundSwitch" aria-label="Speak replies"></button></div>
-    <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups and routine results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
+    <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups, and routine and task results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
     <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
   </div>
   <div class="group">
@@ -384,7 +397,7 @@ setInterval(tickDial, 20000); tickDial();
 
 // ---- pairing ----------------------------------------------------------------
 function showPairing(msg) {
-  ["#top", "#feed", "#bar", "#coming", "#ask", "#offline", "#looking"].forEach(s => $(s).classList.add("hidden"));
+  ["#top", "#feed", "#bar", "#coming", "#work", "#ask", "#offline", "#looking"].forEach(s => $(s).classList.add("hidden"));
   $("#pairing").classList.remove("hidden");
   $("#pairErr").textContent = msg || "";
 }
@@ -487,9 +500,9 @@ async function loadHistory() {
     const turns = (await r.json()).turns || [];
     for (const t of turns) {
       dayLine(t.t);
-      const routine = (t.you || "").startsWith("(routine) ");
-      if (t.you && !routine) bubble("you", t.you, t.source === "phone" ? "" : "on the PC", t.source === "phone" ? "" : "desk");
-      if (t.chronos) bubble("chronos", t.chronos, routine ? t.you.slice(10) : "", routine ? "sun" : "");
+      const own = /^\((routine|task)\) (.*)$/s.exec(t.you || "");      // something Chronos brought to you
+      if (t.you && !own) bubble("you", t.you, t.source === "phone" ? "" : "on the PC", t.source === "phone" ? "" : "desk");
+      if (t.chronos) bubble("chronos", t.chronos, own ? own[2] : "", own ? (own[1] === "task" ? "list" : "sun") : "");
       histUpTo = Math.max(histUpTo, t.t || 0);
     }
     if (!turns.length) {
@@ -518,7 +531,7 @@ function addCard(c) {
 }
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
-let last = null;
+let last = null, lastWork = "[]";
 function render(s) {
   s = s || last; if (!s) return; last = s;
   const empty = $("#emptyNote");
@@ -554,13 +567,35 @@ function render(s) {
     c.append(w, t); return c;
   }));
 
+  const work = JSON.stringify(s.tasks || []);
+  if (work !== lastWork) {
+    lastWork = work;
+    $("#work").classList.toggle("hidden", !(s.tasks || []).length);
+    $("#work").replaceChildren(...(s.tasks || []).map(w => {
+      const d = document.createElement("div"), txt = document.createElement("p"), b = document.createElement("b"), sm = document.createElement("small");
+      b.textContent = w.title;
+      sm.textContent = w.status === "stopping" ? "Stopping…" : w.asking ? "Needs a yes to " + w.asking : w.kind === "routine" ? "Running on its own"
+        : w.status === "queued" ? "Waiting for its turn" : w.status === "checking" ? "Checking its own work" : `Step ${w.at} of ${w.of}: ${w.step}`;
+      d.classList.toggle("waits", !!w.asking);
+      const x = document.createElement("button"); x.textContent = "Cancel"; x.setAttribute("aria-label", "Cancel " + w.title);
+      x.disabled = w.status === "stopping";
+      x.onclick = async () => {
+        if (!x.classList.contains("armed")) { x.classList.add("armed"); x.textContent = "Tap again"; setTimeout(() => { x.classList.remove("armed"); x.textContent = "Cancel"; }, 3000); return; }
+        x.disabled = true; sm.textContent = "Stopping…";
+        try { await post("/phone/task/cancel", { id: w.id }); } catch (e) { toast(e.message); x.disabled = false; }
+      };
+      txt.append(b, sm); d.append(txt, x); return d;
+    }));
+  }
+
   const p = s.pending;
   $("#ask").classList.toggle("hidden", !p);
   if (p && $("#ask").dataset.id !== p.id) {
     $("#ask").dataset.id = p.id;
     $("#ask").classList.toggle("high", p.tier === "high");
-    $("#askWhy").textContent = p.tier === "high" ? (p.reason ? `Always asked: this ${p.reason}` : "Always asked")
-                                                 : (p.reason ? `Asking first: this ${p.reason}` : "Asking first");
+    $("#askWhy").textContent = (p.task ? `For “${p.task}”. ` : "")
+      + (p.tier === "high" ? (p.reason ? `Always asked: this ${p.reason}` : "Always asked")
+                           : (p.reason ? `Asking first: this ${p.reason}` : "Asking first"));
     $("#askIcon").firstElementChild.setAttribute("href", p.tier === "high" ? "#i-alert" : "#i-shield");
     $("#askWhat").textContent = p.what.charAt(0).toUpperCase() + p.what.slice(1) + "?";
     $("#askDetail").textContent = p.detail || "";
@@ -725,8 +760,8 @@ async function refreshPush() {
   const on = !!sub && me && me.notifications;
   btn.textContent = on ? "Turn off" : "Turn on";
   btn.classList.toggle("go", !on);
-  $("#pushNote").textContent = on ? "On: reminders, follow-ups, routine results and questions reach you here when the app is closed."
-    : "Reminders, follow-ups and routine results when the app is closed.";
+  $("#pushNote").textContent = on ? "On: reminders, follow-ups, routine and task results, and questions reach you here when the app is closed."
+    : "Reminders, follow-ups, and routine and task results when the app is closed.";
   $("#pushTestRow").classList.toggle("hidden", !on);
 }
 $("#pushBtn").onclick = async () => {

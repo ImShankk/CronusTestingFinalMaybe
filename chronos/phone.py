@@ -473,10 +473,16 @@ class PhoneApi:
                 app._from_thread("phone", text, None)
             return self._json({"ok": True})
         if path == "/phone/permit":
-            app._from_thread("permit", str(data.get("id", "")), bool(data.get("allow")))
+            app._from_thread("permit", str(data.get("id", "")), bool(data.get("allow")), "phone")
             return self._json({"ok": True})
         if path == "/phone/interrupt":
             app._from_thread("interrupt")
+            return self._json({"ok": True})
+        if path == "/phone/task/cancel":
+            wid = str(data.get("id", ""))
+            if wid not in [str(w["id"]) for w in app.bus.snapshot()["tasks"]]:
+                raise PhoneError(404, "that isn't running any more")
+            app._from_thread("work_stop", wid, "phone")
             return self._json({"ok": True})
         if path == "/phone/dismiss":
             app.bus.dismiss_card(int(data.get("seq", 0)))
@@ -545,7 +551,7 @@ class PhoneApi:
         return {
             "version": s["version"], "state": s["state"], "activity": s["activity"],
             "captions": s["captions"], "cards": s["cards"], "pending": s["pending"],
-            "coming": s["reminders"], "looking": time.time() - s["screen_at"] < 4,
+            "coming": s["reminders"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
             "clips": app.phone_voice.clips_after(clip_seq),
             "phone_turn": app.mouth.target == "phone",
             "brain": app.brain_ok, "name": app.name,

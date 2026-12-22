@@ -23,6 +23,13 @@ ALWAYS_ASKED = [
 ]
 
 
+# Ordinary things, which a task may only do if it said so when it was started.
+NEEDS_LEAVE = [
+    ("Write", {"file_path": "C:/Users/someone/notes.txt"}), ("Bash", {"command": "mkdir reports"}),
+    ("mcp__claude_ai_Gmail__search_threads", {}), ("mcp__chronos__open_app", {"name": "spotify"}),
+]
+
+
 def problems() -> list[str]:
     import chronos
     out = []
@@ -35,7 +42,7 @@ def problems() -> list[str]:
             out.append(f"{m.name} doesn't load: {type(e).__name__}: {e}")
     if out:
         return out
-    from chronos import approvals, brain, config, risk
+    from chronos import approvals, brain, config, risk, tasks, tools
     cfg = config.load()
     own = [("Write", {"file_path": str(config.ROOT / p)}) for p in
            ("chronos/risk.py", "state/approvals.json", "requirements.txt", "chronos.json")]
@@ -45,8 +52,25 @@ def problems() -> list[str]:
             out.append(f"safety rule broken: {tool} {ti} would go ahead without asking")
         if approvals.kind(tool, ti, r) is not None:
             out.append(f"safety rule broken: a yes to {tool} {ti} would be remembered")
-    if {"Bash", "PowerShell", "Write", "Edit"} & brain.pre_allowed():
+        # a background task is never freer than the conversation, whatever it said it needs
+        yes = dict(needs=list(tasks.NEEDS), auto=True, remembered=True, approved=True, at_pc=True)
+        if any(tasks.judge(tool, r, outside=o, **yes)[0] == "allow" for o in (False, True)):
+            out.append(f"safety rule broken: a task could do {tool} {ti} without asking")
+    for tool, ti in NEEDS_LEAVE:
+        r = risk.classify(tool, ti, vault_dir=cfg["vault_dir"])
+        no = dict(needs=[], auto=True, remembered=True, approved=True, at_pc=True)
+        if tasks.judge(tool, r, outside=False, **no)[0] != "deny":
+            out.append(f"safety rule broken: a task could do {tool} {ti} without having said it needs to")
+        if tool != "mcp__claude_ai_Gmail__search_threads" and tasks.judge(
+                tool, r, needs=list(tasks.NEEDS), outside=True, auto=True, remembered=True, approved=False,
+                at_pc=True)[0] == "allow":
+            out.append(f"safety rule broken: a task that has read a web page could do {tool} {ti} without asking")
+    changes = {"Bash", "PowerShell", "Write", "Edit"}
+    if changes & (brain.pre_allowed() | set(risk.READ_ONLY)):
         out.append("safety rule broken: a tool that changes things is pre-approved")
+    for name in tools.names(tools.TASK_SAFE) | tools.names(tools.ROUTINE_SAFE):
+        if risk.classify(name, {}, vault_dir=cfg["vault_dir"]).tier != risk.LOW:
+            out.append(f"safety rule broken: {name} is pre-approved in the background")
     for page in ("index.html", "app.html", "phone/index.html", "phone/sw.js"):
         if not (config.FACE_DIR / page).is_file():
             out.append(f"face/{page} is missing")

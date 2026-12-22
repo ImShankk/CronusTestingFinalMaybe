@@ -99,9 +99,9 @@ class FaceServer:
     def _outline(self) -> dict:
         """What anyone on this PC may know: it's running, and whether it's busy."""
         s = self.bus.snapshot()
-        busy = bool(s["pending"] or s["activity"])
+        busy = bool(s["pending"] or s["activity"] or s["tasks"])
         return dict(s, locked=True, state="thinking" if busy and s["state"] == "idle" else s["state"], activity="",
-                    captions=[], reminders=[], pending=None, alert="", info={"name": s["info"].get("name", "Chronos")},
+                    captions=[], reminders=[], tasks=[], pending=None, alert="", info={"name": s["info"].get("name", "Chronos")},
                     cards=[{"seq": 1, "title": REOPEN[0], "text": REOPEN[1], "ts": s["ts"]}])
 
     def start(self) -> None:

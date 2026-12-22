@@ -4,18 +4,22 @@ Claude Code already brings the hands (files, shell, web). These are the
 things only Chronos can do: keep time, hold reminders and follow-ups, run
 routines (on a schedule or when a file lands; see routines.py), put
 something on the face for you to read instead of hear, search its own
-memory, and work the Windows desktop (windows, apps, media keys, typing,
+memory, start and steer background tasks (tasks.py), and work the Windows desktop (windows, apps, media keys, typing,
 clicking, and a look at the screen when asked; see computer.py).
 
 One implementation, two doors: `python -m chronos mcp` serves them over stdio
 (registered in .mcp.json, so typed `claude` sessions get them too), and the
-voice session connects to the same server.
+voice session connects to the same server. A session working beside the
+conversation (a task, an unattended routine) gets its own copy, which knows
+whose call it is: `server_config(call, tools)`.
 """
 from __future__ import annotations
 
 import json
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
 from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
@@ -33,6 +37,25 @@ FACE_FILE = STATE_DIR / "face.json"
 # (the tools run in its process): {"via": "phone", "device": 3, "push": True}
 # while you're talking on the phone, so a reminder rings where you asked.
 ORIGIN: dict = {}
+
+
+@dataclass
+class Call:
+    """Whose tool call this is, for a session beside the conversation."""
+    origin: dict = field(default_factory=dict)      # like ORIGIN, but this session's own
+    cards: list | None = None                       # what it shows is kept here and shown with its result
+    run: object = None                              # the task (tasks.Run) it belongs to
+
+
+CALL: ContextVar[Call | None] = ContextVar("chronos_call", default=None)
+# The engine's task manager (tasks.Manager). None in a typed session, which has
+# nothing that could run one.
+MANAGER = None
+
+
+def _origin() -> dict:
+    call = CALL.get()
+    return ORIGIN if call is None else call.origin
 
 
 def _text(msg: str, error: bool = False) -> dict:
@@ -75,9 +98,10 @@ async def set_reminder(args):
     kind = FOLLOW_UP if args.get("follow_up") else "reminder"
     try:
         due = clock.parse_when(args.get("when", ""), now)
-        on_phone = ORIGIN.get("via") == "phone" and kind != FOLLOW_UP
+        origin = _origin()
+        on_phone = origin.get("via") == "phone" and kind != FOLLOW_UP
         rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now, kind=kind,
-                                 origin="phone" if on_phone else "", device=ORIGIN.get("device"))
+                                 origin="phone" if on_phone else "", device=origin.get("device"))
     except (ValueError, RecurrenceError, TimeoutError) as e:
         return _text(f"Couldn't set it: {e}", error=True)
     when = clock.spoken_when(rem.due_dt.astimezone(TZ), now)
@@ -86,7 +110,7 @@ async def set_reminder(args):
     what = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
     where = ""
     if rem.origin == "phone":
-        where = (" It will ring on the phone." if ORIGIN.get("push") else
+        where = (" It will ring on the phone." if origin.get("push") else
                  " Notifications are off on this phone, so unless the Chronos app is open then, it will be "
                  "said on the PC instead. Tell them they can turn notifications on in the phone app.")
     return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.{where}")
@@ -234,6 +258,122 @@ async def run_routine(args):
                  + routines.instruction_text(r, CFG.get("user_name") or ""))
 
 
+# ---- tasks -------------------------------------------------------------------------------
+# Longer jobs that run beside the conversation (tasks.py). Starting one asks
+# for nothing: it gets no permission by being started.
+
+@tool("start_task",
+      "Start a longer job in the background, so the person can keep talking to you while it runs. For anything "
+      "with several stages or that would take more than about half a minute: 'prepare everything for "
+      "tomorrow', 'research this and write it up', 'go through my inbox', 'sort out my downloads'. For "
+      "something quick, just do it yourself. You make the plan; another session of you carries it out, asks "
+      "the person out loud before changing anything, checks the result and reports back. It can't hear this "
+      "conversation, so the request must hold everything it needs to know. Afterwards tell the person in a "
+      "sentence what it's going to do, and carry on.",
+      {"type": "object",
+       "properties": {
+           "title": {"type": "string", "description": "A few words, as you'd say them: 'Prepare for tomorrow'"},
+           "request": {"type": "string", "description": "The whole job, written to yourself: what they want, "
+                                                        "what you know that matters (names, dates, folders), and "
+                                                        "what a good result looks like"},
+           "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 12,
+                     "description": "The plan, in order, a few words each. For tomorrow: check the calendar; "
+                                    "check email that matters; check reminders; look for clashes; write the "
+                                    "summary; suggest what to do"},
+           "needs": {"type": "array", "items": {"type": "string", "enum": [
+               "accounts", "account_changes", "files", "commands", "computer"]},
+               "description": "Only what the job can't do without. accounts: read calendar, email, files in "
+                              "connected accounts. account_changes: send, create or change things there. files: "
+                              "create and edit files on the PC. commands: run commands. computer: apps, windows, "
+                              "the screen. Leave it out for reading, the web, memory, reminders and showing "
+                              "things on screen. Whatever isn't listed is refused; what is listed still asks "
+                              "where it normally would."}},
+       "required": ["title", "request", "steps"]})
+async def start_task(args):
+    if MANAGER is None:
+        return _text("Tasks run inside the Chronos app. Ask there, or do this one here.", error=True)
+    if not load().get("tasks", True):
+        return _text("Background tasks are switched off in Chronos's Settings. Do it here in the "
+                     "conversation instead, or tell the person they can switch them on.", error=True)
+    try:
+        t, created = MANAGER.start(title=str(args.get("title") or ""), request=str(args.get("request") or ""),
+                                   steps=args.get("steps") or [], needs=args.get("needs") or [])
+    except (ValueError, TimeoutError, OSError) as e:
+        return _text(f"Couldn't start it: {e}", error=True)
+    if not created:
+        return _text(f"Already on it: task #{t.id} '{t.title}' is {t.status}.")
+    wait = " It starts when one of the others finishes." if t.id not in MANAGER.running else ""
+    return _text(f"Started task #{t.id} '{t.title}' with {len(t.steps)} steps.{wait} Its plan is on screen. Tell "
+                 f"the person in one sentence what it will do. They can keep talking, and say \"cancel the task\" "
+                 f"to stop it. Don't do its work here as well.")
+
+
+@tool("list_tasks",
+      "Background tasks: how the ones in progress are going (which step, whether one is waiting for a yes) and "
+      "how the last ones ended. Give an id for everything about one, including its full result.",
+      {"type": "object", "properties": {"id": {"type": "integer"}}},
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def list_tasks(args):
+    from chronos import tasks
+    items = MANAGER.all() if MANAGER is not None else tasks.TaskStore(STATE_DIR / "tasks.json").all()
+    asking = MANAGER.asking() if MANAGER is not None else {}
+    if args.get("id"):
+        t = next((t for t in items if t.id == int(args["id"])), None)
+        return _text(tasks.describe(t, asking.get(t.id, ""), full=True)) if t else \
+            _text("No task with that number.", error=True)
+    if not items:
+        return _text("No tasks yet.")
+    active = [t for t in items if t.status in tasks.ACTIVE]
+    rest = [t for t in items if t.status not in tasks.ACTIVE][-5:]
+    return _text("\n\n".join(tasks.describe(t, asking.get(t.id, "")) for t in active + rest[::-1]))
+
+
+@tool("cancel_task", "Stop a background task. Leave the id out if there's only one.",
+      {"type": "object", "properties": {"id": {"type": "integer"}}})
+async def cancel_task(args):
+    if MANAGER is None:
+        return _text("Tasks run inside the Chronos app; stop it there.", error=True)
+    active = [t.id for t in MANAGER.all() if t.status in ("queued", "working", "checking")]
+    tid = int(args["id"]) if args.get("id") else active[0] if len(active) == 1 else 0
+    if tid not in active:
+        return _text("No task is running." if not active else "Which one? " + "; ".join(
+            f"#{t.id} '{t.title}'" for t in MANAGER.all() if t.id in active), error=True)
+    return _text(await MANAGER.cancel(tid, by="conversation"))
+
+
+@tool("mark_step", "Say where you are in the plan. The person sees it.",
+      {"type": "object",
+       "properties": {
+           "step": {"type": "integer", "minimum": 1, "description": "Its number in the plan"},
+           "status": {"type": "string", "enum": ["doing", "done", "skipped", "failed"]},
+           "note": {"type": "string", "description": "A few words: what came of it, or why it was skipped or "
+                                                     "failed"}},
+       "required": ["step", "status"]})
+async def mark_step(args):
+    run = CALL.get().run if CALL.get() is not None else None
+    if run is None:
+        return _text("There's no plan here: this isn't a task.", error=True)
+    try:
+        return _text(await run.mark(int(args.get("step") or 0), str(args.get("status")), str(args.get("note") or "")))
+    except ValueError as e:
+        return _text(str(e), error=True)
+
+
+@tool("update_plan", "Change the steps still to come, when the plan turns out to be wrong. Finished steps stay.",
+      {"type": "object",
+       "properties": {"steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 12,
+                                "description": "Every step from here on, in order"}},
+       "required": ["steps"]})
+async def update_plan(args):
+    run = CALL.get().run if CALL.get() is not None else None
+    if run is None:
+        return _text("There's no plan here: this isn't a task.", error=True)
+    try:
+        return _text(await run.replan(args.get("steps") or []))
+    except ValueError as e:
+        return _text(str(e), error=True)
+
+
 def post_to_face(path: str, payload: dict, timeout: float = 3.0) -> bool:
     """Talk to the running face server, if there is one."""
     try:
@@ -256,6 +396,10 @@ def post_to_face(path: str, payload: dict, timeout: float = 3.0) -> bool:
       {"title": Annotated[str, "A short heading"],
        "text": Annotated[str, "The content to display"]})
 async def show_on_screen(args):
+    call = CALL.get()
+    if call is not None and call.cards is not None:
+        call.cards.append({"title": str(args.get("title", ""))[:120], "text": str(args.get("text", ""))[:6000]})
+        return _text("Kept: it goes on screen when your result is handed over.")
     ok = post_to_face("/card", {"title": str(args.get("title", ""))[:120],
                                 "text": str(args.get("text", ""))[:6000]})
     if ok:
@@ -461,18 +605,49 @@ async def click(args):
 
 ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
+             start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
-              list_routines, pause_routine, cancel_routine, run_routine, list_windows]
+              list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
+              list_windows]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 
-def server_config():
-    return create_sdk_mcp_server(name="chronos", version="1.0.0", tools=ALL_TOOLS)
+# An unattended routine: everything but starting tasks.
+ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in (start_task, cancel_task)]
+ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in (start_task, cancel_task)]
+# A task: it looks, remembers, reminds and shows, and keeps its plan. Changing
+# your reminders, routines or other tasks stays with the conversation, where
+# you'd notice.
+TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
+             mark_step, update_plan]
+TASK_TOOLS = TASK_SAFE + [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys,
+                          click]
+
+
+def names(tools: list) -> set[str]:
+    return {f"mcp__chronos__{t.name}" for t in tools}
+
+
+def _bound(t, call: Call):
+    """The same tool, knowing whose call it is."""
+    async def handler(args):
+        token = CALL.set(call)
+        try:
+            return await t.handler(args)
+        finally:
+            CALL.reset(token)
+    return replace(t, handler=handler)
+
+
+def server_config(call: Call | None = None, tools: list | None = None):
+    tools = ALL_TOOLS if tools is None else tools
+    return create_sdk_mcp_server(name="chronos", version="1.0.0",
+                                 tools=tools if call is None else [_bound(t, call) for t in tools])
 
 
 def serve_stdio() -> None:

@@ -370,7 +370,7 @@ def test_pairing_sets_a_cookie_and_every_request_needs_it(served):
     assert _req(a, "POST", "/phone/ask", {"text": "What's on today?"}, headers=h)[0] == 200
     assert got[-1] == ("phone", "What's on today?", None)
     assert _req(a, "POST", "/phone/permit", {"id": "ab12", "allow": True}, headers=h)[0] == 200
-    assert got[-1] == ("permit", "ab12", True)
+    assert got[-1] == ("permit", "ab12", True, "phone")
     st, out, _ = _req(a, "POST", "/phone/unpair", {}, headers=h)
     assert st == 200 and a.devices.all() == []
     assert _req(a, "GET", "/phone/state", headers=h)[0] == 401

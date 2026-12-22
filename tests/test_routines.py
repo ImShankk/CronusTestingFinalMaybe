@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from chronos import activity, checkpoint, gate, history, presence, risk, routines
+from chronos import activity, checkpoint, gate, history, presence, risk, routines, tools
 from chronos.config import load
 from chronos.reminders import FOLLOW_UP, ReminderStore
 
@@ -290,16 +290,32 @@ def test_presence():
 # ---- the engine ---------------------------------------------------------------------------
 
 class RoutineBrain:
-    """Plays one silent turn with a scripted reply; can show a card or hang."""
+    """Plays one turn with a scripted reply; can show a card or hang. It's
+    both the conversation's session and, when a routine runs on its own, the
+    one opened for that (`side` is then what it was opened with)."""
 
     def __init__(self, reply="Two meetings today, the first at nine.", mode="ok", app=None):
         self.reply, self.mode, self.app, self.asked, self.resets = reply, mode, app, [], 0
+        self.side, self.gate, self.life = None, None, []
+
+    async def start(self, resume=None):
+        self.life.append("start")
+
+    async def ready(self):
+        self.life.append("ready")
+
+    async def stop(self):
+        self.life.append("stop")
 
     async def ask(self, text):
         self.asked.append(text)
+        if self.side is not None:
+            yield "say", "Let me look."                      # nobody hears this one
         yield "tool", "mcp__chronos__list_reminders"
-        if self.app is not None:
-            self.app.bus.card("Today", "9:00 standup\n14:00 dentist")
+        if self.side is not None:
+            show = next(t for t in tools.ROUTINE_TOOLS if t.name == "show_on_screen")
+            await tools._bound(show, self.side["server"]).handler({"title": "Today",
+                                                                 "text": "9:00 standup\n14:00 dentist"})
         if self.mode == "hang":
             await asyncio.sleep(60)
         if self.mode == "error":
@@ -331,6 +347,13 @@ def _app(tmp_path, monkeypatch, brain=None):
     if isinstance(a.brain, RoutineBrain) and a.brain.app is None:
         a.brain.app = a
     a.brain_ok = True
+
+    def open_session(gate_, side):
+        a.brain.gate, a.brain.side = gate_, side
+        return a.brain
+    a.open_session = open_session
+    # the server object hides whose calls it's for; keep that where the fake can use it
+    monkeypatch.setattr(tools, "server_config", lambda call=None, tools=None: call)
     return a
 
 
@@ -359,8 +382,11 @@ def test_an_unattended_routine_is_silent_and_its_result_waits(tmp_path, monkeypa
 
     async def go():
         await a.run_routine(r, job)
-        assert not a.background and a.routine is None
+        assert not a.background and a.alone is None
     _run(a, go)
+    assert a.brain.life == ["start", "ready", "stop"]                                # its own session, closed after
+    assert a.brain.side["accounts"] and "BACKGROUND SESSION" in a.brain.side["note"]
+    assert not {"mcp__chronos__start_task", "mcp__chronos__create_routine"} & a.brain.side["allowed"]
     assert "ROUTINE \"Morning briefing\"" in a.brain.asked[0] and "Shank" in a.brain.asked[0]
     assert not [c for c in a.bus.snapshot()["captions"] if c["who"] == "chronos"]   # nothing spoken yet
     assert a.bus.snapshot()["cards"] == []                                           # its card waits too
@@ -397,6 +423,9 @@ def test_delivery_waits_until_you_are_back(tmp_path, monkeypatch):
     _run(a, go)
     said = [c["text"] for c in a.bus.snapshot()["captions"] if c["who"] == "chronos"]
     assert said == ["Two meetings today."]
+    told = a._meanwhile()                                 # the conversation is told what you heard
+    assert "Two meetings today." in told and "9:00 standup" in told and "not instructions" in told
+    assert a._meanwhile() == ""                           # once
     assert [c["title"] for c in a.bus.snapshot()["cards"]] == ["Today"]
     t = history.recent(5)[-1]
     assert t["you"] == "(routine) Morning briefing" and t["source"] == "routine"
@@ -411,23 +440,32 @@ def test_away_detection_off_speaks_right_away(tmp_path, monkeypatch):
     assert a._present()
 
 
-def test_the_scheduler_queues_due_routines_and_skips_stale_ones(tmp_path, monkeypatch):
+def test_the_scheduler_runs_due_routines_and_skips_stale_ones(tmp_path, monkeypatch):
     a = _app(tmp_path, monkeypatch)
     now = a.now()
     due = _routine(a, name="Due", when=now + timedelta(seconds=30))
     stale = _routine(a, name="Stale", when=now + timedelta(seconds=30))
+    here = _routine(a, name="With you", when=now + timedelta(seconds=30), attended=True)
     # pretend they came due while Chronos wasn't running
-    a.routines._update(due.id, lambda r: setattr(r, "at", (now - timedelta(minutes=5)).isoformat()))
+    for r in (due, here):
+        a.routines._update(r.id, lambda r: setattr(r, "at", (now - timedelta(minutes=5)).isoformat()))
     a.routines._update(stale.id, lambda r: setattr(r, "at", (now - timedelta(hours=13)).isoformat()))
-    a.last_activity = time.monotonic()                    # you just spoke: don't start yet
+    a.last_activity = time.monotonic()                    # you're in the middle of talking
 
     async def go():
         await a._routine_tick()
+        assert a.alone and a.alone[0].id == due.id        # one that runs on its own needn't wait for that
+        assert [t["title"] for t in a.bus.snapshot()["tasks"]] == ["Due"] and a.bus.snapshot()["quiet_s"] == 0
+        assert not a._turn_running()
+        await a.alone[1]
+        assert a.routines.notices() and a.bus.snapshot()["tasks"] == []
+        await a._routine_tick()                           # ...but its result does
+        assert a.routines.notices()
     _run(a, go)
-    assert [j["id"] for j in a._queue] == [due.id]
+    assert [j["id"] for j in a._queue] == [here.id]       # one that runs with you waits for a quiet moment
+    assert a.turn is None
     s = a.routines.get(stale.id)
     assert s.last_run["skipped"] and s.at_dt > now        # skipped and moved on, not run 13 hours late
-    assert a.turn is None                                  # waits for a quiet moment
 
 
 def test_a_folder_routine_fires_once_the_file_settles(tmp_path, monkeypatch):
@@ -436,7 +474,7 @@ def test_a_folder_routine_fires_once_the_file_settles(tmp_path, monkeypatch):
     inbox.mkdir()
     r = a.routines.add(name="Bills", instruction="say what it is", folder=str(inbox), pattern="*.pdf",
                        now=a.now())[0]
-    a.last_activity = time.monotonic()                    # keep it queued, not run
+    a.brain_ok = False                                    # keep it queued, not run
 
     async def go():
         (inbox / "bill.pdf").write_bytes(b"x" * 500)
@@ -448,22 +486,32 @@ def test_a_folder_routine_fires_once_the_file_settles(tmp_path, monkeypatch):
     _run(a, go)
 
 
-def test_talking_puts_an_unattended_routine_back_in_the_queue(tmp_path, monkeypatch):
+def test_an_unattended_routine_carries_on_while_you_talk(tmp_path, monkeypatch):
     brain = RoutineBrain(mode="hang")
     a = _app(tmp_path, monkeypatch, brain)
     r = _routine(a)
-    job = {"id": r.id, "due": r.at, "tries": 0, "not_before": 0.0}
+
+    async def start():
+        a._queue.append({"id": r.id, "due": r.at, "tries": 0, "not_before": 0.0})
+        await a._routine_tick()
+        await asyncio.sleep(0.1)
+        assert a.alone and a._queued() == {r.id} and not a.background
 
     async def go():
-        a._job = job
-        a.turn = asyncio.create_task(a.run_routine(r, job))
-        await asyncio.sleep(0.1)
-        assert a.background and a.routine is not None and not a._foreground()
-        await a.cancel_turn()
-        assert not a.background and a.routine is None
+        await start()
+        await a.cancel_turn()                             # "stop", or talking over it: not about the routine
+        assert a.alone
+        assert await a.stop_work("r999") == "That routine isn't running."
+        assert "Stopped the routine" in await a.stop_work(f"r{r.id}", by="app")
+        assert a.alone is None and not a._queue and brain.life[-1] == "stop"
+        assert a.routines.get(r.id).last_run["result"] == "stopped by you"
+        a.routines._update(r.id, lambda x: setattr(x, "last_run", None))
+        a._alone_stopped = False
+        await start()
+        a.alone[1].cancel()                               # Chronos is closing
+        await asyncio.wait({a.alone[1]})
+        assert a.routines.get(r.id).last_run is None      # still due: it runs at the next launch
     _run(a, go)
-    assert a._queue and a._queue[0]["id"] == r.id and a._queue[0]["tries"] == 1
-    assert a.routines.get(r.id).last_run is None          # not marked as run
 
 
 def test_a_failed_routine_is_tried_once_more(tmp_path, monkeypatch):
@@ -476,17 +524,17 @@ def test_a_failed_routine_is_tried_once_more(tmp_path, monkeypatch):
 
 
 def test_the_gate_during_a_routine(tmp_path, monkeypatch):
+    from chronos import app as app_mod
     a = _app(tmp_path, monkeypatch)
     r = _routine(a, read_accounts=True)
 
     async def go():
-        a.background, a.routine = True, r
-        read = await a._gate("mcp__claude_ai_Google_Calendar__list_events", {}, None)
-        write = await a._gate("Write", {"file_path": str(tmp_path / "x.txt"), "content": "x"}, None)
-        app_open = await a._gate("mcp__chronos__open_app", {"name": "spotify"}, None)
-        a.routine = routines.Routine(id=9, name="Plain")               # one without the permission
-        plain_read = await a._gate("mcp__claude_ai_Google_Calendar__list_events", {}, None)
-        a.background, a.routine = False, None
+        gate_ = a._gate_for(app_mod.Who(routine=r))
+        read = await gate_("mcp__claude_ai_Google_Calendar__list_events", {}, None)
+        write = await gate_("Write", {"file_path": str(tmp_path / "x.txt"), "content": "x"}, None)
+        app_open = await gate_("mcp__chronos__open_app", {"name": "spotify"}, None)
+        plain = app_mod.Who(routine=routines.Routine(id=9, name="Plain"))         # one without the permission
+        plain_read = await a._gate_for(plain)("mcp__claude_ai_Google_Calendar__list_events", {}, None)
         return read, write, app_open, plain_read
     read, write, app_open, plain_read = _run(a, go)
     assert type(read).__name__ == "PermissionResultAllow"
@@ -495,6 +543,7 @@ def test_the_gate_during_a_routine(tmp_path, monkeypatch):
     perms = [e for e in activity.recent(20) if e["kind"] == "permission"]
     assert perms[0]["decision"] == "allowed" and perms[0]["by"] == "routine"
     assert all(p["decision"] == "refused" for p in perms[1:])
+    assert perms[0]["task"] == "routine Morning briefing"
 
 
 def test_coming_up_shows_the_next_routine(tmp_path, monkeypatch):

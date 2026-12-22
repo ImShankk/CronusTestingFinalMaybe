@@ -11,7 +11,8 @@ Desktop app (desktop.py: windows, tray, updates)
   ▼
 Engine (app.py: one loop, one inbox)
   ├─ in:    talk key + microphone (keys, ears) · typing · iPhone (phone)
-  ├─ brain: one warm Claude Code session (brain)
+  ├─ brain: one warm Claude Code session for the conversation (brain)
+  ├─ beside it: up to two more sessions, for tasks and unattended routines (tasks, routines)
   ├─ gate:  every tool call (risk → approvals → gate) → activity log
   ├─ tools: reminders, routines, memory, Windows, screen (tools, computer)
   ├─ out:   voice (speakable → mouth) · captions and cards (bus) · notifications (webpush)
@@ -36,9 +37,41 @@ same files. Claude Code's own permission prompts apply there.
 4. A tool call goes to the gate, and may stop there for your answer.
 5. Everything said is saved to history. Every decision goes to the activity log.
 
-New speech cancels the running turn. Background work (memory checkpoints,
-routines) uses the same session when nothing else is happening and gives way
-the moment you speak.
+New speech cancels the running turn, never a task. Memory checkpoints use the
+conversation's session when nothing else is happening and give way the moment
+you speak.
+
+## Work beside the conversation
+
+Tasks and unattended routines each get a `Brain` of their own, opened with a
+`side` dict: its own instructions (`config.WORKER_DISCIPLINE`), its own copy of
+Chronos's tools (`tools.server_config(Call(...))`, so a tool knows whose call it
+is), its own pre-approved list, trail and log label. It isn't given connected
+accounts unless it needs them. It never becomes the conversation picked up at
+the next launch.
+
+```
+start_task (the conversation makes the plan) ─ queue ─ session ─ work
+   ─ anything changed, failed or refused? ─ check, with Chronos's own record in front of it
+   ─ status from the steps and errors ─ saved ─ handed over when it's quiet and you're there
+```
+
+- `tasks.py` holds the rules (`judge`), the record (`TaskStore`) and the runner
+  (`Manager`). It knows nothing about voice or screens, so the tests run it alone.
+- `Chronos._gate` takes a `Who`: none for the conversation, a task, or a routine.
+  A task goes through `tasks.judge`, which can only be stricter than
+  `risk.decide`. `risk.outside` says which tools bring in words from elsewhere;
+  once one has run, standing approvals no longer cover that task's changes.
+- `Chronos.pending` is the one question your next words would answer.
+  `Chronos.questions` is every question tasks have open; buttons answer by id. A
+  task's question only becomes `pending` when the line is settled, and steps
+  aside for anything that doesn't sound like an answer (`gate.answer_to_task`).
+- Results go through one hand-over (`_hand_over`), oldest first, one at a time.
+  What you were told that the conversation's session didn't say itself is put in
+  front of your next turn (`_meanwhile`), so "yes, do that" makes sense to it.
+- A task is saved at every step. At launch, anything still marked as going on was
+  cut off: it's marked `interrupted` and you're told once. Nothing is redone.
+- At closing, tasks are written down first and stopped second.
 
 ## Permissions
 
@@ -50,6 +83,7 @@ the moment you speak.
 | `trail.py` | Which web addresses came from a search or from you. Reset with the session |
 | `approvals.py` | What a yes to a medium-risk question covers from then on. High risk never gets a key here |
 | `gate.py` | The spoken question, and what counts as a yes. `judge_overheard` is the stricter version for an always-on microphone |
+| `tasks.py` | What a background task may do: never more than it said it needs |
 | `activity.py` | The log, with keys and passwords masked |
 
 Rules to keep when adding a tool:
@@ -57,7 +91,9 @@ Rules to keep when adding a tool:
 - Give it a tier in `risk.py`. Leave it out and it's high.
 - If a yes should be remembered, give it a narrow key in `approvals.kind`, and
   teach `_still_good` that the key is allowed.
-- Decide what happens in background work. The default is refused.
+- Decide what happens in background work. The default is refused. For tasks, that
+  means `tasks.need_for` and `tools.TASK_TOOLS`; if it brings in words from
+  outside, `risk.outside` too.
 - Add it to `selftest.ALWAYS_ASKED` if it must never go ahead by itself. An
   update that breaks one of those is undone.
 
@@ -82,7 +118,7 @@ the app's memory.
 
 | File | Written by | If it's damaged |
 |---|---|---|
-| `reminders.json`, `routines.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
+| `reminders.json`, `routines.json`, `tasks.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `history/`, `activity/` | one line per entry, only ever added to | the bad line is skipped |
@@ -115,6 +151,8 @@ any "no" after taking it ─ git reset --keep to the last good version, skip thi
 
 `python -m pytest tests`. They never touch your real settings or state
 (`conftest.py` points both at temporary files, and fails the run if either
-changed). `test_flow.py` runs a whole simulated session. GitHub runs all of them
+changed), and can't start a real Claude session. `test_flow.py` runs a whole
+simulated session; `test_tasks.py` runs tasks with a scripted Claude through the
+real gate. GitHub runs all of them
 on Windows and Linux without PyTorch; the voice, the GPU, real windows and the
 phone are checked by hand.

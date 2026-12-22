@@ -331,6 +331,7 @@ def test_the_reminder_loop_survives_an_error(monkeypatch):
     async def go():
         a.stopping = asyncio.Event()
         a.store = a.routines = a.devices = SimpleNamespace(back_up=lambda: None)
+        a.tasks = SimpleNamespace(store=a.store)
         a._reminder_tick = tick
         monkeypatch.setattr(app_mod.asyncio, "sleep", no_wait)
         await a.reminder_loop()

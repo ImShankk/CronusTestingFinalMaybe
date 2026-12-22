@@ -29,6 +29,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | The first build: voice, desktop app, memory, permission tiers, computer control, routines, iPhone app ([history](docs/TRANSFORMATION.md)) |
 | Dec 2026 | Phone reminders as real notifications, automatic updates, remembered approvals |
 | Dec 2026 | **Phase 1: safety and updates** (below) |
+| Dec 2026 | **Phase 2: task manager** (below) |
 
 ### Phase 1: safety and updates
 
@@ -48,13 +49,32 @@ Reliability and safety come before features, and these don't bend:
 Still to confirm on the real PC: the first update that goes through the new
 checks, the desktop windows after a restart, and "Chronos, yes" by voice.
 
+### Phase 2: task manager
+
+| Problem | Now |
+|---|---|
+| Anything new you said cancelled the job in progress | Longer jobs run in a session of their own; you keep talking, and only "cancel the task" or the button stops them |
+| A long job was one long wait | It has a plan with live progress, on the PC and the phone |
+| "Done" was whatever Claude said | It checks its work against Chronos's own record of what ran, and the status comes from the steps and errors |
+| Routines ran in your conversation, so emails they read stayed in it | Each unattended run gets its own session, closed afterwards |
+| A question could only come from the conversation | Tasks ask too, named after the task, at a quiet moment; buttons on the PC and phone work at once |
+| Text in an email or page could try to use your earlier approvals | Once a task has read something from outside, earlier approvals no longer cover its changes |
+| A crash lost the job without a word | It's marked as cut off and you're told; nothing is redone by itself |
+
+Rehearsed with the real Claude program: a task that asks, is approved, checks
+itself and reports while the conversation carries on; one stopped with "cancel the task";
+"prepare everything for tomorrow" with nothing connected; and a planted "delete
+these files" note, which it ignored.
+
+Still to confirm on the real PC: the same by voice, a task using the connected
+accounts, the phone's buttons, and how much of the Claude plan a long task uses.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **2. Task manager** | Longer jobs run in their own session with a plan, progress, a check of the result and a cancel button, while the conversation stays free | large, high |
 | **3. Better computer control and screen understanding** | Buttons and fields by name instead of by coordinates, file organising with undo, reading text off the screen locally | large, medium |
 | **4. Proactive help** | Schedule changes, clashes and PC warnings, with quiet hours, daily limits and no repeats. It suggests; it doesn't act | medium, low |
 | **5. Memory you control** | Review, delete and expire what it remembers; search by meaning | medium, low |
@@ -64,8 +84,12 @@ Each phase starts only when it's been agreed.
 
 ## Open problems
 
-- One thing at a time: saying something new cancels what's running, and
-  routines share the conversation's session (phase 2).
+- A task can't undo what it did before it was cancelled (file undo is phase 3).
+- A task's plan is written by Claude. If it asks for less than the job needs, the
+  job ends partly done and says so.
+- Memory notes don't say where a fact came from, so something false in an email
+  could end up in one. It can't approve anything there, but it could mislead
+  (phase 5).
 - Notes, conversations and single approvals can't be deleted in the app, and
   history is never trimmed (phase 5).
 - The Windows fallback voice, used only when Kokoro can't start, needs
@@ -82,7 +106,14 @@ Each phase starts only when it's been agreed.
 - **Rules in code, not in the prompt.** The model can be talked round; the
   permission gate can't.
 - **When in doubt, a tier up.** An extra question costs a second.
-- **Background work never asks and never acts.** It leaves a question for you.
+- **Routines never ask and never act.** They leave a question for you. Tasks may
+  ask, because you started them and are probably still around.
+- **A task is never given a standing yes.** It says what it needs when it starts,
+  everything else is refused, and what it does need is still asked by tier.
+- **Two background sessions at most.** Each takes about 160 MB of memory and none
+  of the graphics card.
+- **A cut-off task isn't resumed by itself.** Half of it may already be done, and
+  sending or moving something twice is worse than asking you.
 - **Track where a web address came from** (`trail.py`) instead of trying to spot
   bad ones. A search result or a site you named is fine; one that turned up in
   an email is a question.

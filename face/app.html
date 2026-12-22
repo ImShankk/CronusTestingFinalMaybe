@@ -92,7 +92,7 @@
   #perm .q { font: 500 13px var(--ui); color: var(--warn); }
   #perm .what { font: 400 21px/1.3 var(--voice); margin: 6px 0 8px; }
   #perm pre { margin: 0 0 10px; font: 12px/1.5 var(--mono); color: var(--muted); max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-  #perm .row { display: flex; gap: 8px; }
+  #perm .row { display: flex; gap: 8px; align-items: center; }
   #perm .row .btn { padding: 9px 18px; font-size: 14px; }
   #perm .yes { background: var(--warn); border-color: var(--warn); color: var(--accent-ink); font-weight: 600; }
   #perm .yes:hover { filter: brightness(1.08); background: var(--warn); }
@@ -128,6 +128,36 @@
   th { text-align: left; font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); padding: 8px 10px; border-bottom: 1px solid var(--line); }
   td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   tr:hover td { background: rgba(240,226,200,.025); }
+
+  /* tasks */
+  .task { margin-bottom: 14px; }
+  .task .head { display: flex; align-items: baseline; gap: 12px; }
+  .task .head h3 { margin: 0; flex: 1; min-width: 0; font-size: 21px; }
+  .task .needs { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+  .task .waits { margin: 10px 0 0; color: var(--warn); font-size: 13.5px; }
+  .plan { list-style: none; margin: 14px 0 0; padding: 0; }
+  .plan li { position: relative; padding: 0 0 12px 26px; color: var(--muted); }
+  .plan li:last-child { padding-bottom: 0; }
+  .plan li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 9px; height: 9px; border-radius: 50%;
+                     border: 1.5px solid var(--faint); background: var(--bg1); z-index: 1; }
+  .plan li:not(:last-child)::after { content: ""; position: absolute; left: 9px; top: 12px; bottom: -6px; width: 1px; background: var(--line2); }
+  .plan li.done { color: var(--ink2); } .plan li.done::before { background: var(--accent); border-color: var(--accent); }
+  .plan li.doing { color: var(--ink); } .plan li.doing::before { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim); }
+  .plan li.failed::before { background: var(--bad); border-color: var(--bad); }
+  .plan li.skipped { color: var(--faint); } .plan li.skipped::before { background: var(--bg4); border-color: var(--bg4); }
+  .plan .n { display: block; font-size: 12.5px; color: var(--faint); }
+  .past { border-top: 1px solid var(--line); }
+  .past summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: baseline; padding: 11px 4px; }
+  .past summary::-webkit-details-marker { display: none; }
+  .past summary:hover { background: rgba(240,226,200,.025); }
+  .past .body { padding: 2px 4px 18px; max-width: 72ch; }
+  .past .said { font: 400 17px/1.5 var(--voice); margin: 0 0 4px; }
+  .out { font-size: 12.5px; } .out.done { color: var(--good); } .out.partly, .out.interrupted { color: var(--warn); } .out.failed { color: var(--bad); }
+  .out.cancelled { color: var(--faint); }
+  .going { padding: 8px 0; border-top: 1px solid var(--line); } .going:first-child { border-top: 0; padding-top: 0; }
+  .going .t { display: flex; gap: 8px; align-items: baseline; } .going .t b { flex: 1; min-width: 0; font-weight: 500; }
+  .going .s { font-size: 12.5px; color: var(--muted); } .going .s.waits { color: var(--warn); }
+  .going .btn { padding: 2px 9px; font-size: 12px; }
 
   /* memory */
   #v-memory { grid-template-columns: 300px 1fr; }
@@ -215,6 +245,7 @@
   <nav id="nav">
     <button data-v="chat" class="on"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5H4.5z"/></svg></span>Conversation</button>
     <button data-v="reminders"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></span>Reminders<span class="badge" id="remCount"></span></button>
+    <button data-v="tasks"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5l1.5 1.5 3-3M4 18.5l1.5 1.5 3-3M12 6.5h8M12 12.5h8M12 18.5h8"/></svg></span>Tasks<span class="badge" id="taskCount"></span></button>
     <button data-v="routines"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4h-4"/></svg></span>Routines</button>
     <button data-v="phone"><span class="ico"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></span>Phone</button>
     <button data-v="memory"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M5 4.5h10.5L19 8v11.5H5z"/><path d="M8.5 11h7M8.5 14.5h7"/></svg></span>Memory</button>
@@ -241,7 +272,7 @@
     <div class="what" id="permWhat"></div>
     <pre id="permDetail"></pre>
     <div class="row"><button class="btn yes" id="permYes">Allow</button><button class="btn" id="permNo">Deny</button>
-      <span class="muted" style="margin-left:auto;font-size:12.5px">or answer out loud</span></div>
+      <span class="muted" id="permHow" style="margin-left:auto;font-size:12.5px"></span></div>
   </div>
 
   <section class="view split on" id="v-chat">
@@ -252,6 +283,7 @@
         <button class="btn" id="stop" title="Stop talking / cancel">Stop</button></div>
     </div>
     <div class="side">
+      <div class="panel" id="going" style="display:none"><h3>Working on</h3><div id="goingRows"></div></div>
       <div class="panel"><h3>On screen</h3><div id="cards"><div class="faint">Things Chronos shows you appear here.</div></div></div>
       <div class="panel"><h3>Coming up</h3><div id="soon" class="faint">Nothing scheduled.</div></div>
     </div>
@@ -261,6 +293,19 @@
     <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts.</p>
     <table><thead><tr><th>Reminder</th><th>When</th><th>Repeats</th><th></th></tr></thead><tbody id="remRows"></tbody></table>
     <div class="empty" id="remEmpty">No reminders.</div>
+  </section>
+
+  <section class="view" id="v-tasks">
+    <p class="muted" style="margin-top:0;max-width:90ch">Ask for something with several parts ("prepare everything I need for tomorrow") and Chronos works on it in the background while you carry on talking. It asks before changing anything, checks its own work, and tells you when there's a quiet moment.</p>
+    <div class="panel" id="tkOff" style="display:none;margin-bottom:14px">Background tasks are switched off in Settings, so Chronos does everything in the conversation.</div>
+    <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap">
+      <button class="btn" data-say="Prepare everything I need for tomorrow.">Prepare for tomorrow</button>
+      <button class="btn" data-say="Research this and write me a short summary: ">Research something</button>
+      <span class="faint" style="font-size:12.5px;align-self:center">puts the request in the chat box; change it if you like, then press Enter</span>
+    </div>
+    <div id="tkNow"></div>
+    <div id="tkPast"></div>
+    <div class="empty" id="tkEmpty">No tasks yet.</div>
   </section>
 
   <section class="view" id="v-routines">
@@ -345,7 +390,7 @@
   <section class="view" id="v-activity">
     <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center">
       <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="log">Engine log</button></div>
-      <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option><option value="computer">Computer and screen</option><option value="routines">Routines</option><option value="phone">Phone</option></select>
+      <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option><option value="computer">Computer and screen</option><option value="tasks">Tasks</option><option value="routines">Routines</option><option value="phone">Phone</option></select>
       <input type="text" id="actFilter" placeholder="Filter…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
     <table class="acts" id="actTable"><tbody id="actRows"></tbody></table>
     <div class="logview" id="actLog" style="display:none"></div>
@@ -399,19 +444,19 @@ const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric",
 const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 
 /* ---------- navigation ---------- */
-const TITLES = { chat: "Conversation", reminders: "Reminders", routines: "Routines", phone: "Phone", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
+const TITLES = { chat: "Conversation", reminders: "Reminders", tasks: "Tasks", routines: "Routines", phone: "Phone", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
 let view = "chat";
 function show(v) {
   view = v;
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
   $("title").textContent = TITLES[v]; $("subtitle").textContent = "";
-  ({ chat: loadHistory, reminders: loadReminders, routines: loadRoutines, phone: loadPhone, memory: loadNotes, voice: loadVoices, settings: loadSettings, activity: loadActivity, health: loadHealth }[v] || (() => {}))();
+  ({ chat: loadHistory, reminders: loadReminders, tasks: loadTasks, routines: loadRoutines, phone: loadPhone, memory: loadNotes, voice: loadVoices, settings: loadSettings, activity: loadActivity, health: loadHealth }[v] || (() => {}))();
 }
 document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b.dataset.v));
 
 /* ---------- live state (same feed as the face) ---------- */
-let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "";
+let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "";
 async function poll() {
   try {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
@@ -436,8 +481,9 @@ function renderLive() {
   $("perm").classList.toggle("on", !!p);
   if (p && p.id !== lastPerm) {
     $("permWhat").textContent = p.what || p.tool || "Chronos wants to act"; $("permDetail").textContent = p.detail || "";
-    $("permQ").textContent = p.tier === "high" ? `Permission needed · high risk: ${p.reason}` : p.tier ? `Permission needed · ${p.tier} risk` : "Permission needed";
+    $("permQ").textContent = (p.task ? `For the task “${p.task}”` : "Permission needed") + (p.tier === "high" ? ` · high risk: ${p.reason}` : p.tier ? ` · ${p.tier} risk` : "");
   }
+  if (p) $("permHow").textContent = p.aloud === false ? "Chronos will ask out loud when it's quiet" : "or answer out loud";
   lastPerm = p ? p.id : null;
   // cards
   const key = JSON.stringify((S.cards || []).map((c) => c.seq));
@@ -447,6 +493,19 @@ function renderLive() {
       `<div class="card"><header><h4>${esc(c.title)}</h4><button class="x" data-seq="${c.seq}" title="Close">&times;</button></header><pre>${linkify(c.text)}</pre></div>`).join("")
       : `<div class="faint">Things Chronos shows you appear here.</div>`;
     $("cards").querySelectorAll(".x").forEach((b) => b.onclick = () => api("/dismiss", { seq: +b.dataset.seq }).catch(() => {}));
+  }
+  // work going on beside the conversation
+  const wk = JSON.stringify(S.tasks || []);
+  if (wk !== lastWork) {
+    lastWork = wk;
+    const ws = S.tasks || [];
+    $("taskCount").textContent = ws.length || "";
+    $("going").style.display = ws.length ? "" : "none";
+    $("goingRows").innerHTML = ws.map((w) => `<div class="going"><div class="t"><b>${esc(w.title)}</b><button class="btn danger" data-stop="${esc(w.id)}">${w.status === "stopping" ? "Stopping…" : "Cancel"}</button></div>
+      <div class="s${w.asking ? " waits" : ""}">${esc(workLine(w))}</div></div>`).join("");
+    stopButtons($("goingRows"));
+    if (view === "tasks") loadTasks();
+    if (view === "routines") loadRoutines();
   }
   // reminders
   const rk = JSON.stringify(S.reminders || []);
@@ -476,7 +535,10 @@ async function loadHistory() {
       const d = day(t.t);
       if (d !== lastDay) { html += `<div class="day">${esc(d)}</div>`; lastDay = d; }
       const tools = (t.tools || []).map((x) => `<span class="tool">${esc(toolChip(x))}</span>`).join("");
-      html += `<div class="turn"><div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>
+      const own = /^\((routine|task)\) (.*)$/s.exec(t.you || "");      // something Chronos brought to you
+      const asked = own ? `<div class="meta"><span class="chip" style="margin-left:0">${own[1]}</span><span>${esc(own[2])}</span></div>`
+        : `<div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>`;
+      html += `<div class="turn">${asked}
         <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
         <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}</div></div>`;
     }
@@ -500,6 +562,56 @@ async function loadReminders() {
     $("remRows").querySelectorAll("button").forEach((b) => b.onclick = async () => {
       if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Cancel"; }, 3000); return; }
       try { await api("/api/reminders/cancel", { id: +b.dataset.id }); toast("Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }
+    });
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- tasks ---------- */
+function workLine(w) {
+  if (w.status === "stopping") return "stopping";
+  if (w.asking) return `needs a yes to ${w.asking}`;
+  if (w.kind === "routine") return "running on its own";
+  if (w.status === "queued") return "waiting for its turn";
+  if (w.status === "checking") return "checking its own work";
+  return `step ${w.at} of ${w.of}: ${w.step}`;
+}
+function stopButtons(box) {
+  box.querySelectorAll("[data-stop]").forEach((b) => b.onclick = async () => {
+    if (!armed(b, "Confirm cancel")) return;
+    b.disabled = true; b.textContent = "Stopping…";
+    try { await api("/api/tasks/cancel", { id: b.dataset.stop }); } catch (e) { toast(e.message); b.disabled = false; b.textContent = "Cancel"; }
+  });
+}
+const OUTCOME = { done: "done", partly: "partly done", failed: "didn't work", cancelled: "cancelled", interrupted: "cut off" };
+const planHtml = (t) => `<ol class="plan">${t.steps.map((s) => `<li class="${esc(s.status)}">${esc(s.text)}${s.note ? `<span class="n">${esc(s.note)}</span>` : ""}</li>`).join("")}</ol>`;
+let openTasks = new Set();
+async function loadTasks() {
+  try {
+    const { tasks, on } = await api("/api/tasks");
+    const live = (t) => ["queued", "working", "checking"].includes(t.status);
+    $("tkOff").style.display = on ? "none" : "";
+    $("tkEmpty").style.display = tasks.length ? "none" : "block";
+    $("tkNow").innerHTML = tasks.filter(live).reverse().map((t) => {
+      const line = t.status === "queued" ? "waiting for its turn" : t.status === "checking" ? "checking its own work" : `step ${t.at} of ${t.steps.length}`;
+      return `<div class="panel task"><div class="head"><h3>${esc(t.title)}</h3><span class="muted">${esc(line)}</span>
+        <button class="btn danger" data-stop="${t.id}">Cancel</button></div>
+        <p class="needs">${t.needs.length ? "May " + esc(t.needs.join("; ")) : "Only looks things up; it can't change anything but reminders and memory"}</p>
+        ${t.asking ? `<p class="waits">Waiting for your yes to ${esc(t.asking)}.</p>` : ""}${planHtml(t)}</div>`;
+    }).join("");
+    const past = tasks.filter((t) => !live(t));
+    $("tkPast").innerHTML = past.length ? `<h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;margin:24px 0 8px">Earlier</h3>` + past.map((t) =>
+      `<details class="past" data-id="${t.id}"${openTasks.has(t.id) ? " open" : ""}><summary><span>${esc(t.title)}</span><span class="out ${esc(t.status)}">${esc(OUTCOME[t.status] || t.status)}</span>
+        <span class="faint" style="font-size:12px">${esc(new Date(t.finished * 1000).toLocaleDateString([], { month: "short", day: "numeric" }))}, ${esc(when(t.finished))}</span></summary>
+        <div class="body">${t.told ? `<p class="said">${linkify(t.told)}</p>` : ""}
+        ${t.did.length ? `<p class="needs">Changed: ${esc(t.did.join("; "))}</p>` : ""}${planHtml(t)}
+        ${t.cards.map((c) => `<div class="card" style="margin-top:14px"><header><h4>${esc(c.title)}</h4></header><pre>${linkify(c.text)}</pre></div>`).join("")}
+        <button class="btn" data-again="${t.id}" style="margin-top:14px">${t.status === "done" ? "Do it again" : "Start it again"}</button></div></details>`).join("") : "";
+    stopButtons($("tkNow"));
+    $("tkPast").querySelectorAll("details").forEach((d) => d.ontoggle = () => openTasks[d.open ? "add" : "delete"](+d.dataset.id));
+    $("tkPast").querySelectorAll("[data-again]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try { await api("/api/tasks/again", { id: +b.dataset.again }); toast("Started again"); } catch (e) { toast(e.message); }
+      setTimeout(loadTasks, 400);
     });
   } catch (e) { toast(e.message); }
 }
@@ -785,17 +897,24 @@ function describeEvent(e) {
   // [tier html, main text, detail, outcome html, problem?]
   if (e.kind === "permission") {
     const cls = { approved: "ok", allowed: "ok", denied: "no", refused: "no", "timed out": "no", interrupted: "no" }[e.decision] || "";
-    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", you: "" }[e.by] || e.by || "";
+    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", task: "not something this task may do", "this task": "you said yes in this task", remembered: "you said yes before", you: "" }[e.by] || e.by || "";
     const outcome = `<span class="${cls}">${esc(e.decision)}</span>${by ? ` <span class="faint">· ${esc(by)}</span>` : ""}`;
-    return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, e.detail, outcome, cls === "no"];
+    return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, [e.task, e.detail].filter(Boolean).join(" · "), outcome, cls === "no"];
   }
   if (e.kind === "tool")
-    return [`<span class="faint" style="font-size:11px">ran</span>`, shortTool(e.tool), e.summary,
+    return [`<span class="faint" style="font-size:11px">ran</span>`, shortTool(e.tool), [e.task, e.summary].filter(Boolean).join(" · "),
       e.ok ? `<span class="ok">done</span>${e.ms != null ? ` <span class="faint">· ${(e.ms / 1000).toFixed(1)}s</span>` : ""}` : `<span class="no">failed</span> <span class="faint">${esc(e.error || "")}</span>`, !e.ok];
   if (e.kind === "checkpoint")
     return [`<span class="tier low">memory</span>`, `Memory checkpoint of ${e.turns} turn${e.turns === 1 ? "" : "s"}`, e.result, e.ok ? `<span class="ok">written</span>` : `<span class="no">failed</span>`, !e.ok];
   if (e.kind === "permission_mode")
     return [`<span class="tier medium">mode</span>`, e.mode === "auto" ? "Stopped asking for ordinary changes" : "Started asking again", "", `<span class="faint">${esc(e.by || "")}</span>`, false];
+  if (e.kind === "task") {
+    const words = { started: "started", "plan changed": "changed its plan", delivered: "told you", ...OUTCOME }[e.event] || e.event;
+    const bad = ["failed", "partly", "interrupted"].includes(e.event);
+    const detail = [e.steps, e.needs ? "may use: " + e.needs : "", e.changed ? "changed: " + e.changed : "", e.result].filter(Boolean).join(" · ");
+    return [`<span class="tier low">task</span>`, e.name || "Task #" + e.id, detail,
+      `<span class="${bad ? "no" : "ok"}">${esc(words)}</span>${e.by ? ` <span class="faint">· ${esc({ app: "in the app", voice: "by voice", phone: "on the phone", conversation: "you asked" }[e.by] || e.by)}</span>` : ""}`, bad];
+  }
   if (e.kind === "routine") {
     const ev = e.event || "ran";
     const words = { ran: e.ok ? (e.held ? "ran · waiting for you" : "ran") : "failed", delivered: "told you", skipped: "skipped (too late)",
@@ -842,6 +961,7 @@ function renderActivity() {
     if (kind === "memory" && !["checkpoint", "memory_edit"].includes(e.kind) && !(e.kind === "tool" && /memory|vault/i.test(e.summary || e.tool || ""))) continue;
     if (kind === "computer" && !COMPUTER_TOOL.test(e.tool || "")) continue;
     if (kind === "routines" && e.kind !== "routine" && e.by !== "routine" && !/routine/.test(e.tool || "")) continue;
+    if (kind === "tasks" && e.kind !== "task" && !/^task/.test(e.task || "")) continue;
     if (kind === "phone" && e.kind !== "phone" && !/phone/.test(e.by || "")) continue;
     if (f && !(main + " " + (detail || "") + " " + (e.tool || "")).toLowerCase().includes(f)) continue;
     rows.push(`<tr><td class="when" title="${esc(new Date(e.t * 1000).toLocaleString())}">${esc(when(e.t))}</td><td style="width:1%">${tier}</td>

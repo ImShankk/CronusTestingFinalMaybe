@@ -7,6 +7,11 @@ the rest of the thought is still forming.
 
 The session runs in the project root, so CLAUDE.md there (who Chronos is)
 loads exactly as it does in a typed `claude` session. Same agent, two doors.
+
+Tasks and unattended routines each get a Brain of their own (tasks.py), so
+the conversation stays free while they work, and what they read stays out of
+it. Such a session has its own permissions, its own trail of what it has
+read, and never becomes the conversation picked up at the next launch.
 """
 from __future__ import annotations
 
@@ -36,10 +41,21 @@ SESSION_FILE = STATE_DIR / "session.txt"
 
 
 class Brain:
-    def __init__(self, cfg: dict, can_use_tool=None):
+    """`side` is for a session beside the conversation:
+      note      its system prompt addition, instead of the voice one
+      server    its own copy of Chronos's tools (tools.server_config)
+      allowed   which tools never reach the gate
+      accounts  whether it gets your connected accounts and Chrome at all
+      label     whose work it is, for the action log
+      on_ran    called with (tool, input, error) after each tool
+      max_turns how many rounds of tools it may use
+      effort    how hard it thinks"""
+
+    def __init__(self, cfg: dict, can_use_tool=None, side: dict | None = None):
         self.cfg = cfg
+        self.side = side
         self.model = cfg["model"]
-        self.effort = cfg.get("effort") or None
+        self.effort = (side or {}).get("effort") or cfg.get("effort") or None
         self._can_use_tool = can_use_tool
         self.trail = Trail()             # where this conversation's web addresses came from
         self._client: ClaudeSDKClient | None = None
@@ -56,8 +72,10 @@ class Brain:
                 if d and not _within(d, ROOT)]
         # Your real Chrome (Claude in Chrome) only when switched on in Settings;
         # said explicitly either way, so a Claude Code default can't turn it on.
-        chrome = bool(self.cfg.get("chrome_browser"))
-        prompt = VOICE_DISCIPLINE + (BROWSER_NOTE if chrome else "")
+        side = self.side or {}
+        accounts = side.get("accounts", True)
+        chrome = bool(self.cfg.get("chrome_browser")) and accounts
+        prompt = side.get("note", VOICE_DISCIPLINE) + (BROWSER_NOTE if chrome else "")
         return ClaudeAgentOptions(
             cwd=str(ROOT),
             model=self.model,
@@ -70,20 +88,43 @@ class Brain:
             # lives in the gate itself so it can flip live without reconnecting.
             permission_mode="default",
             can_use_tool=self._can_use_tool,
-            allowed_tools=sorted(pre_allowed()),
-            mcp_servers={"chronos": tools.server_config()},
+            allowed_tools=sorted(self.allowed),
+            mcp_servers={"chronos": side.get("server") or tools.server_config()},
+            strict_mcp_config=not accounts,      # nothing but Chronos's own tools
+            max_turns=side.get("max_turns"),
             # The action log sees every tool that actually ran, including the
             # pre-approved read-only ones that never reach the gate.
             hooks={"PreToolUse": [HookMatcher(hooks=[self._route])],
-                   "PostToolUse": [HookMatcher(hooks=[_ran, self._searched])],
-                   "PostToolUseFailure": [HookMatcher(hooks=[_ran])]},
+                   "PostToolUse": [HookMatcher(hooks=[self._ran, self._searched])],
+                   "PostToolUseFailure": [HookMatcher(hooks=[self._ran])]},
             add_dirs=dirs,
             resume=resume,
             stderr=lambda line: log(f"[cli] {line.rstrip()}"),
         )
 
+    @property
+    def allowed(self) -> set[str]:
+        return (self.side or {}).get("allowed") or pre_allowed()
+
     async def _route(self, data, tool_use_id, context) -> dict:
-        return await _route(data, tool_use_id, context, vault_dir=self.cfg["vault_dir"], trail=self.trail)
+        return await _route(data, tool_use_id, context, vault_dir=self.cfg["vault_dir"], trail=self.trail,
+                            allowed=self.allowed)
+
+    async def _ran(self, data, tool_use_id, context) -> dict:
+        """Hook: note what ran, and whether it brought in words from outside."""
+        side = self.side or {}
+        await _ran(data, tool_use_id, context, label=side.get("label", ""))
+        try:
+            tool, ti = str(data.get("tool_name", "")), data.get("tool_input") or {}
+            if not self.trail.outside and risk.outside(tool, ti, self.cfg["vault_dir"]):
+                self.trail.outside = tool
+            if side.get("on_ran"):
+                failed = data.get("hook_event_name") == "PostToolUseFailure"
+                side["on_ran"](tool, ti, (str(data.get("error") or "it failed")[:200]) if failed else "")
+        except Exception as e:
+            log(f"[brain] couldn't note what ran: {e!r}")
+            self.trail.outside = self.trail.outside or "?"       # can't tell: be careful
+        return {}
 
     async def _searched(self, data, tool_use_id, context) -> dict:
         """Hook: pages a web search returned can be opened without asking."""
@@ -105,7 +146,7 @@ class Brain:
                 log(f"[brain] resume failed ({str(e)[:120]}); starting fresh")
                 await self._safe_disconnect()
                 try:                     # forget it, or every launch retries the dead session
-                    if SESSION_FILE.read_text(encoding="utf-8").strip() == resume:
+                    if self.side is None and SESSION_FILE.read_text(encoding="utf-8").strip() == resume:
                         SESSION_FILE.unlink()
                 except OSError:
                     pass
@@ -113,6 +154,22 @@ class Brain:
         await self._client.connect()
         log("[brain] connected (fresh session)")
         return False
+
+    async def ready(self, timeout: float = 20.0) -> None:
+        """Wait for your connected accounts. A new session starts while they're
+        still connecting, and one that looks at your calendar in its first
+        breath would find no calendar there."""
+        end = time.monotonic() + timeout
+        while self._client is not None and time.monotonic() < end:
+            try:
+                status = await self._client.get_mcp_status()
+            except Exception as e:
+                log(f"[brain] can't tell which accounts are connected: {e!r}")
+                return
+            if not any(s.get("status") == "pending" for s in status.get("mcpServers") or []):
+                return
+            await asyncio.sleep(0.5)
+        log("[brain] some connected accounts are still connecting; starting without them")
 
     async def _safe_disconnect(self) -> None:
         if self._client is not None:
@@ -135,7 +192,8 @@ class Brain:
             self.session_id = None
             self.trail.reset()
             try:
-                SESSION_FILE.unlink()
+                if self.side is None:
+                    SESSION_FILE.unlink()
             except OSError:
                 pass
         await self.start(sid)
@@ -191,6 +249,7 @@ class Brain:
         sid = getattr(msg, "session_id", None)
         if sid:
             self.session_id = sid
+        if sid and self.side is None:
             try:
                 STATE_DIR.mkdir(parents=True, exist_ok=True)
                 SESSION_FILE.write_text(sid, encoding="utf-8")
@@ -277,7 +336,36 @@ def pre_allowed() -> set[str]:
     return set(READ_ONLY) | set(tools.TOOL_NAMES)
 
 
-async def _route(data, tool_use_id, context, vault_dir: str = "", trail: Trail | None = None) -> dict:
+def trouble(msg: str) -> str:
+    """What kind of failure this is: "signin", "limit" (the plan's usage
+    limit) or "" (anything else, such as the connection dropping)."""
+    low = str(msg or "").lower()
+    if "authenticat" in low or "logged in" in low or "oauth" in low or "login" in low:
+        return "signin"
+    if "rate" in low and "limit" in low or "usage" in low:
+        return "limit"
+    return ""
+
+
+async def one_turn(brain, text: str, tag: str) -> tuple[bool, str, str]:
+    """One turn nobody hears. Returns (ok, its last reply, error): what it
+    muttered between tools on the way isn't part of the answer."""
+    said, last, ok, err = [], "", False, ""
+    async for kind, val in brain.ask(text):
+        if kind == "say":
+            said.append(val)
+        elif kind == "tool":
+            last, said = " ".join(said) or last, []
+            log(f"[{tag}] tool {val}")
+        elif kind == "error":
+            err = str(val)[:300]
+        elif kind == "done":
+            ok = not err and not getattr(val, "is_error", False)
+    return ok, " ".join(said) or last, err
+
+
+async def _route(data, tool_use_id, context, vault_dir: str = "", trail: Trail | None = None,
+                 allowed: set[str] | None = None) -> dict:
     """Hook: Chronos's gate is the only judge. Claude Code approves a few
     tools on its own (the browser extension's tab housekeeping, for one);
     this sends every call that isn't on Chronos's pre-approved list to the
@@ -285,7 +373,7 @@ async def _route(data, tool_use_id, context, vault_dir: str = "", trail: Trail |
     does a pre-approved tool about to read something private or open an
     unfamiliar web address."""
     tool = str(data.get("tool_name", ""))
-    if tool in pre_allowed():
+    if tool in (pre_allowed() if allowed is None else allowed):
         try:
             r = risk.classify(tool, data.get("tool_input"), vault_dir=vault_dir, trail=trail)
             if r.tier == risk.LOW:
@@ -296,7 +384,7 @@ async def _route(data, tool_use_id, context, vault_dir: str = "", trail: Trail |
                                    "permissionDecisionReason": "Chronos's permission gate decides"}}
 
 
-async def _ran(data, tool_use_id, context) -> dict:
+async def _ran(data, tool_use_id, context, label: str = "") -> dict:
     """Hook: one action-log line per tool that ran. Never blocks or changes
     anything; a logging failure must not cost a turn."""
     try:
@@ -304,7 +392,7 @@ async def _ran(data, tool_use_id, context) -> dict:
         tool = str(data.get("tool_name", ""))
         activity.record("tool", tool=tool, summary=activity.summarize(tool, data.get("tool_input")),
                         ok=not failed, error=str(data.get("error") or "")[:300] if failed else None,
-                        ms=data.get("duration_ms"), helper=bool(data.get("agent_id")))
+                        ms=data.get("duration_ms"), helper=bool(data.get("agent_id")), task=label or None)
     except Exception as e:
         log(f"[activity] hook failed: {e!r}")
     return {}

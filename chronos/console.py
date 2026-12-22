@@ -11,6 +11,12 @@ from chronos.speech import normalize
 VERBS: dict[str, tuple[str, ...]] = {
     "stop":    ("stop", "stop talking", "be quiet", "quiet", "shush",
                 "cancel", "never mind", "nevermind", "hold on"),
+    # "stop" is only ever about what Chronos is saying or answering
+    "canceltask":  ("cancel the task", "stop the task", "cancel that task", "stop that task", "cancel my task",
+                    "stop my task", "cancel task", "stop task", "cancel the background task",
+                    "stop the background task"),
+    "cancelall":   ("cancel all tasks", "stop all tasks", "cancel all the tasks", "stop all the tasks",
+                    "cancel everything", "stop everything"),
     "time":    ("what time is it", "whats the time", "what is the time",
                 "time check", "what time is it now"),
     "date":    ("whats the date", "what is the date", "whats todays date",

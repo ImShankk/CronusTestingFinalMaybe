@@ -295,8 +295,8 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
     (_p(r"\b(shutdown|restart-computer|stop-computer|logoff|taskkill|stop-process|pkill|killall)\b|(^|[\s;&|])kill\s"),
      "stops programs or the computer"),
     (_p(r"chronos\.json|claude(\.local)?\.md|agents\.md|\.mcp\.json|settings(\.local)?\.json|(^|[\s\"'\\/])\.claude\b|"
-        r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|update|desktop|server|phone)\.py\b|"
-        r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|phone|face)\.json|\bpush_key\b|\brequirements\.txt|"
+        r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|tasks|update|desktop|server|phone)\.py\b|"
+        r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|tasks|phone|face)\.json|\bpush_key\b|\brequirements\.txt|"
         r"(^|[\s\"'\\/])\.git[\\/]|\.obsidian\b"), "touches Chronos's own permission rules"),
 ]
 
@@ -332,7 +332,10 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_remind
                 "memory_search", "list_windows",
                 # routines: looking at them, pausing, deleting, or running one now
                 # (its steps are then judged one by one like any other turn's)
-                "list_routines", "pause_routine", "cancel_routine", "run_routine"}
+                "list_routines", "pause_routine", "cancel_routine", "run_routine",
+                # tasks: starting one grants it nothing (each of its steps is
+                # judged on its own, tasks.judge), and stopping one is always safe
+                "start_task", "list_tasks", "cancel_task", "update_plan", "mark_step"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
                            r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
 
@@ -465,6 +468,21 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str, trail=None) 
     if tool in ("KillShell", "KillBash", "TaskStop"):
         return Risk(MEDIUM, "stops a command it started")
     return Risk(HIGH, f"uses the {tool} tool, which I don't have a rule for")
+
+
+def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
+    """Does this tool's result hold words from outside: a page, an email, a
+    document, the screen, a command's output? They could be trying to give
+    orders, so a task that has read some is held to stricter rules from then
+    on (tasks.judge). Your notes and Chronos's own lists don't count."""
+    ti = tool_input or {}
+    if tool in ("Read", "Grep", "NotebookRead"):
+        path = str(ti.get("file_path") or ti.get("notebook_path") or ti.get("path") or "")
+        return not (path and inside(Path(os.path.expanduser(path)), vault_dir))
+    if tool.startswith("mcp__chronos__"):
+        return tool.split("__")[-1] in ("look_at_screen", "list_windows")
+    return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (
+        "WebSearch", "WebFetch", "ReadMcpResourceTool", "Task", "Agent", "BashOutput", "TaskOutput")
 
 
 def decide(risk: Risk, *, auto: bool, background: bool = False) -> str:

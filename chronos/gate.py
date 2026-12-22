@@ -34,7 +34,13 @@ _MEMORY_WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
 def is_yes(text: str) -> bool:
-    return normalize(text) in YES
+    return _agrees(normalize(text))
+
+
+def _agrees(words: str) -> bool:
+    """One of the phrases above, or two in a row ("yeah, go ahead")."""
+    first, _, rest = words.partition(" ")
+    return words in YES or first in {"yes", "yeah", "yep", "yup", "sure", "ok", "okay"} and rest in YES
 
 
 def wants_details(text: str) -> bool:
@@ -67,10 +73,36 @@ def judge_overheard(text: str, tier: str, name: str = "Chronos") -> tuple[str, s
         return "no", words
     if called:
         # talking to Chronos: a plain yes, or anything else is an answer in words
-        return ("yes", words) if words in YES else ("no", rest or words) if words else ("ignore", "")
+        return ("yes", words) if _agrees(words) else ("no", rest or words) if words else ("ignore", "")
     if words in CLEAR_YES:
         return ("unclear", words) if tier == risk_mod.HIGH else ("yes", words)
-    return ("unclear", words) if words in YES else ("ignore", words)
+    return ("unclear", words) if _agrees(words) else ("ignore", words)
+
+
+# "No, leave it", "don't send that"; but not "don't forget the milk"
+_REFUSAL = re.compile(r"(no|nope|nah)\b|(dont|do not)( (do|send|delete|open|run|use|change|touch|make|write|save|move"
+                      r"|install|close|type|press|click))?( (it|that|this|them|anything))?$")
+
+
+def answer_to_task(text: str, tier: str, name: str = "Chronos", overheard: bool = False) -> tuple[str, str]:
+    """A background task has asked something, and then you said this. It may be
+    the answer, or you may be on to something else entirely: ("yes" | "no" |
+    "details" | "unclear" | "other", the words meant for Chronos). Only
+    something that sounds like an answer counts as one; "other" goes to the
+    conversation, and the question waits."""
+    from chronos.console import wake_split
+    called, rest = wake_split(text)
+    words = normalize(rest if called else text)
+    if words in DETAILS:
+        return "details", words
+    if words in CLEAR_NO or (called or not overheard) and _REFUSAL.match(words):
+        return "no", rest if called else text
+    if _agrees(words):
+        if overheard:
+            verdict = judge_overheard(text, tier, name)[0]
+            return (verdict if verdict in ("yes", "unclear") else "other"), words
+        return "yes", words
+    return "other", rest or text
 
 
 def _inside(path: str, root: str) -> bool:
@@ -132,6 +164,8 @@ def describe(tool: str, tool_input: dict) -> tuple[str, str]:
         return f"send a helper agent to {d}", str(ti.get("prompt", ""))[:1500]
     if tool == "mcp__chronos__create_routine":
         return _routine_phrase(ti)
+    if tool == "mcp__chronos__set_reminder":
+        return f"set a reminder, \u201c{_short(ti.get('text'), 60)}\u201d", repr(ti)[:1500]
     if tool.startswith("mcp__chronos__"):
         said = _computer_phrase(tool.split("__")[-1], ti)
         if said:

@@ -86,6 +86,7 @@ class Trail:
     def reset(self) -> None:
         self.found: dict[str, None] = {}        # pages searches returned, oldest first
         self.said: set[str] = set()             # sites you named
+        self.outside = ""                       # the first tool that brought in words from outside (risk.outside)
 
     def heard(self, text: str) -> None:
         """Something you said or typed (never a page's or an email's words)."""

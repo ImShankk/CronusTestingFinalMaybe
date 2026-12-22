@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -41,7 +41,7 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--night0); color: var(--ink); font: 16px/1.45 var(--ui); }
-  body { height: var(--vh); overflow: hidden; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased;
+  body { position: fixed; top: 0; left: 0; right: 0; height: var(--vh); overflow: hidden; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased;
          caret-color: var(--brass); }
   ::selection { background: rgba(216,174,98,.32); color: var(--ink); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -189,6 +189,7 @@
   .ask.high .allow { background: var(--amber); }
 
   /* ---- bottom: type, or hold to talk ----------------------------------------------------- */
+  body.kb footer { padding-bottom: 8px; }
   footer { padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px) 14px; background: var(--night0);
            display: flex; align-items: flex-end; gap: 10px; flex: none; }
   .field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; padding: 4px 4px 4px 16px; border-radius: 26px;
@@ -396,8 +397,15 @@ function toast(msg, ms = 2600) {
 function fitViewport() {
   const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   document.documentElement.style.setProperty("--vh", h + "px");
+  // iOS scrolls the page up when the keyboard opens even though it already fits; pin it back
+  if (window.scrollY) window.scrollTo(0, 0);
+  document.body.classList.toggle("kb", h < screen.height * 0.75);
+  document.body.style.top =(window.visualViewport ? visualViewport.offsetTop : 0) + "px";
 }
-if (window.visualViewport) visualViewport.addEventListener("resize", fitViewport);
+if (window.visualViewport) {
+  visualViewport.addEventListener("resize", fitViewport);
+  visualViewport.addEventListener("scroll", fitViewport);
+}
 fitViewport();
 
 // the dial shows the real time

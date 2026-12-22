@@ -301,6 +301,7 @@ def test_the_app_lists_moves_and_puts_them_back(down):
     files.move(plan(down, title="Tidy Downloads"))
     m = api.get("/api/moves", {})["moves"][0]
     assert (m["title"], m["folder"], m["n"], m["can_undo"]) == ("Tidy Downloads", "Downloads", 4, 4)
+    assert ["cat.jpg", "Pictures", "moved"] in m["moves"]
     assert "Put 4 back" in api.post("/api/moves/undo", {"id": m["id"]})["said"]
     assert api.get("/api/moves", {})["moves"][0]["can_undo"] == 0
     with pytest.raises(ApiError) as e:

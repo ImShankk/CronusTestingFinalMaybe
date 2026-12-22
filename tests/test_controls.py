@@ -248,6 +248,19 @@ def test_odd_shaped_controls_read_plainly(pc):
     assert "gone" not in controls.act("form", [step(number(said, "Total 42"), "Total 42")])
 
 
+def test_a_file_in_a_list_is_one_line(pc):
+    cell = lambda name, value: Part("Edit", name, value=value, readonly=True)
+    pc.root.kids += [Part("ListItem", "beta", cell("Name", "beta"), cell("Type", "PDF"), cell("Size", "1 KB")),
+                     Part("DataItem", "Sam", Part("Button", "Delete")),
+                     Part("Button", "Up", Part("Text", "Up")), Part("Text", "Up"), Part("Edit", "Code", value="42", readonly=True)]
+    said = controls.read("form")
+    assert "list item \u201cbeta\u201d: \u201cPDF, 1 KB\u201d" in said and "field \u201cType\u201d" not in said
+    assert "row \u201cSam\u201d" in said and "button \u201cDelete\u201d" in said       # something to press is never folded away
+    assert said.count("\u201cUp\u201d") == 1
+    with pytest.raises(ComputerError, match="only be read"):
+        controls.act("form", [step(number(said, "Code"), "Code", "fill", text="1")])
+
+
 def test_find_narrows_it_and_a_miss_says_so(pc):
     assert "Delete" not in controls.read("form", find="save")
     said = controls.read("form", find="aardvark")
@@ -274,6 +287,8 @@ def test_the_question_names_everything_that_would_be_pressed_or_changed(pc):
                                       step(number(said, "Delete everything"), "Delete everything")]}
     what, detail = gate.describe("mcp__chronos__use_window", ti)
     assert what == "change Full name from \u201cAda\u201d to \u201cSam\u201d and press Delete everything in form"
+    assert controls._called(Win(1, "Sign up - Profile 1 - Microsoft\u200b Edge", "msedge", 1)) == "Microsoft Edge, \u201cSign up\u201d"
+    assert controls._called(Win(1, "Liked Songs", "spotify", 1)) == "spotify, \u201cLiked Songs\u201d"
     assert "now: Ada" in detail and "2. press" in detail
     # three alike: it says which
     pc.root.kids += [Part("Button", "Save"), Part("Button", "Save")]

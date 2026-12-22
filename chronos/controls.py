@@ -164,12 +164,19 @@ def items_of(root: Element) -> list[Item]:
                 kind = kind or ("text" if words else "")
             if kind == "document" and inner:
                 kind = ""                           # a web page: its parts say it all
+            if kind == "text" and out and _same(name, out[-1].name):
+                kind = ""                           # a button's own label
+            cells = kind in ("list item", "row") and inner and all(
+                k.type in ("Text", "Image") or k.type == "Edit" and k.readonly and not k.secret for k in inner)
+            if cells:                               # a file in a list: its date, type and size, on its own line
+                got = [_clean(k.value or k.name, 80) for k in inner if k.type != "Image" and not k.kids]
+                words = ", ".join(dict.fromkeys(x for x in got if x and not _same(x, name)))
             if kind in _HEADINGS.values() or (not kind and name and e.type in _HEADINGS):
                 out.append(Item(0, _HEADINGS[e.type], name, e))
             elif kind and (name or kind in _FILLABLE or words):
                 value = "" if e.secret else words or (_clean(e.value, 600) if kind in _FILLABLE | {"slider"} else "")
                 out.append(Item(-1, kind, name, e, "" if value == name else value, _state(e), e.rect))
-        if e.type != "ComboBox":                    # its entries are for "choose" to look through
+        if e.type != "ComboBox" and not (parent is not None and cells):       # a drop-down's entries are for "choose"
             stack.extend((k, e) for k in reversed(e.kids))
     # "City" printed next to a field called City says nothing new
     keep = [x for i, x in enumerate(out) if not (
@@ -340,6 +347,8 @@ def _planned(window: str, raw) -> tuple[Reading, list[tuple[dict, Item]]]:
         if s["do"] == "fill" and i.kind not in _FILLABLE:
             raise ComputerError(f"{label} is a {i.kind}, not a field to fill in." + (
                 " To add to a document, put the cursor there and use type_text." if i.kind == "document" else ""))
+        if s["do"] == "fill" and i.el is not None and "Value" in i.el.can and i.el.readonly:
+            raise ComputerError(f"{label} can only be read, not changed.")
         if s["do"] in ("tick", "untick") and (i.el is None or i.el.ticked is None):
             raise ComputerError(f"{label} isn't something to tick.")
         if s["do"] == "choose" and not (i.kind == "drop-down" and s["text"] or
@@ -359,16 +368,24 @@ def check(ti: dict) -> str:
         return str(e)
 
 
+def _called(w: computer.Win) -> str:
+    """A window's name for saying aloud: Microsoft Edge, "Sign up"."""
+    parts = [p for p in re.split(r" [-\u2013\u2014] ", _clean(w.title, 300)) if p]
+    if len(parts) > 1:
+        return f"{_clean(parts[-1], 30)}, \u201c{_clean(parts[0], 40)}\u201d"
+    return w.app if _same(w.app, w.title) else f"{w.app}, \u201c{_clean(w.title, 40)}\u201d"
+
+
 def phrase(ti: dict, after: bool = False) -> tuple[str, str]:
     """(what to say, every step in full) for the question. Every press is
     named; what a field held before is said when it would be replaced.
     `after`: it's been done, and the reading has moved on."""
-    win, twins = _clean(ti.get("window") or "a window", 40), {}
+    win, twins, where = _clean(ti.get("window") or "a window", 40), {}, ""
     try:
         if after:
             raise ComputerError
         r, plan = _planned(str(ti.get("window") or ""), ti.get("steps"))
-        win = r.win.app if _same(r.win.app, r.win.title) else f"{r.win.app}, \u201c{_clean(r.win.title, 40)}\u201d"
+        win, where = _called(r.win), f"In {r.win.label()}:\n"
         for _, i in plan:                           # three buttons called Delete: say which
             same = [x for x in r.items if x.n and x.kind == i.kind and _same(x.name, i.name)]
             if len(same) > 1:
@@ -397,7 +414,7 @@ def phrase(ti: dict, after: bool = False) -> tuple[str, str]:
         full.append(f"{len(full) + 1}. {s['do']} \u201c{s['name']}\u201d{twins.get(s['item'], '')}" + (f": {text}" if text else "")
                     + (f"  (now: {before})" if before else ""))
     out = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
-    return f"{out} in {win}", "\n".join(full)[:4000]
+    return f"{out} in {win}", (where + "\n".join(full))[:4000]
 
 
 def act(window: str, raw) -> str:
@@ -791,8 +808,10 @@ def _tree(hwnd: int) -> Element:
         _fill_text(root)
         return root
     try:
+        t = time.monotonic()
         root = _on_helper(once)
-        if computer._class(hwnd).startswith(("Chrome_WidgetWin", "Mozilla")):
+        # one that took a while had plenty to say, so it's already talking
+        if time.monotonic() - t < 0.7 and computer._class(hwnd).startswith(("Chrome_WidgetWin", "Mozilla")):
             size, end = _count(root), time.monotonic() + 4
             quiet = 0
             while time.monotonic() < end and quiet < 2:

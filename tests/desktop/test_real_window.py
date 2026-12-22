@@ -206,7 +206,7 @@ def test_a_very_long_page_is_read_in_good_time(tmp_path):
         t = time.monotonic()
         said = controls.read("Long page")
         print(f"{time.monotonic() - t:.1f}s, {len(said)} letters")
-        assert "\u201cDelete 3\u201d" in said and len(said) < 16_000 and time.monotonic() - t < 20
+        assert "\u201cDelete 3\u201d" in said and len(said) < 16_000 and time.monotonic() - t < 15
     finally:
         shut(p)
 
@@ -222,6 +222,7 @@ def test_file_explorer(tmp_path):
         said = wait(lambda: (s := controls.read("Chronos explorer test")) and "alpha" in s and s, 20)
         print(said)
         line = next(l for l in said.splitlines() if "list item" in l and "beta" in l)
+        assert "PDF" in line and "1 KB" in line
         out = controls.act("Chronos explorer test", [step(said, line.split("\u201c")[1].split("\u201d")[0], "choose")])
         print(out)
         assert "selected" in out

@@ -945,13 +945,20 @@ function describeEvent(e) {
 function renderMoves() {
   const f = $("actFilter").value.toLowerCase();
   const rows = actMoves.filter((m) => !f || (m.title + " " + m.moves.map((x) => x[0]).join(" ")).toLowerCase().includes(f));
+  const groups = (m) => {      // by where they went; anything that didn't move is listed with the reason
+    const by = new Map();
+    for (const [name, to, state] of m.moves) {
+      const fine = ["moved", "back", "waiting"].includes(state), key = fine ? to : "Not moved";
+      by.set(key, [...(by.get(key) || []), fine ? name : `${name} (${state})`]);
+    }
+    return [...by];
+  };
   const how = (m) => m.can_undo ? "" : { undone: "put back", "partly undone": "partly put back" }[m.state] || m.state;
   $("actMoves").innerHTML = rows.map((m) =>
     `<details class="past" data-id="${m.id}"${openMoves.has(m.id) ? " open" : ""}><summary><span>${esc(m.title)}</span><span class="out">${esc(how(m))}</span>
       <span class="faint" style="font-size:12px">${m.n} ${m.n === 1 ? "item" : "items"} in ${esc(m.folder)}, ${esc(when(m.t))}</span></summary>
-      <div class="body"><table class="acts"><tbody>${m.moves.map(([name, to, state]) => `<tr><td>${esc(name)}<div class="det">to ${esc(to)}</div></td>
-        <td style="white-space:nowrap;text-align:right" class="${["moved", "back", "waiting"].includes(state) ? "faint" : "no"}">${esc(state === "back" ? "put back" : state === "waiting" ? "moved" : state)}</td></tr>`).join("")}</tbody></table>
-      ${m.can_undo ? `<button class="btn" data-undo="${m.id}" style="margin-top:14px">Put ${m.can_undo === 1 ? "it" : `all ${m.can_undo}`} back</button>` : ""}</div></details>`).join("")
+      <div class="body">${m.can_undo ? `<button class="btn" data-undo="${m.id}" style="margin-bottom:12px">Put ${m.can_undo === 1 ? "it" : `all ${m.can_undo}`} back</button>` : ""}
+      ${groups(m).map(([to, names]) => `<p class="needs" style="margin:0 0 10px;overflow-wrap:anywhere"><b>${esc(to)}</b> (${names.length}): ${esc(names.join(", "))}</p>`).join("")}</div></details>`).join("")
     || `<div class="empty">Nothing moved yet. When Chronos organises files, each batch is listed here and can be put back.</div>`;
   $("actMoves").querySelectorAll("details").forEach((d) => d.ontoggle = () => openMoves[d.open ? "add" : "delete"](+d.dataset.id));
   $("actMoves").querySelectorAll("[data-undo]").forEach((b) => b.onclick = async () => {

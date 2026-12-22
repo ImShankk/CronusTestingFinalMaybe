@@ -524,5 +524,6 @@ def recent(n: int = 10) -> list[dict]:
         out.append({"id": d["id"], "title": str(d.get("title") or ""), "folder": Path(d.get("folder") or ".").name,
                     "t": d.get("t") or 0, "n": sum(1 for r in d["moves"] if r[4] in ("moved", "back") or can and _can_go_back(r)),
                     "can_undo": can, "state": "cut off halfway" if d.get("state") == "moving" else d.get("state") or "",
-                    "moves": [[Path(r[0]).name, str(Path(r[1]).parent), r[4]] for r in moved[:200]]})
+                    "moves": [[Path(r[0]).name + ("" if Path(r[0]).name == Path(r[1]).name else f" (as {Path(r[1]).name})"),
+                               _where(Path(r[1]).parent, Path(d.get("folder") or ".")), r[4]] for r in moved[:500]]})
     return out

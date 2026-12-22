@@ -166,7 +166,7 @@
   .ask summary::-webkit-details-marker { display: none; }
   .ask summary::after { content: "›"; transition: transform .2s; display: inline-block; }
   .ask details[open] summary::after { transform: rotate(90deg); }
-  .ask details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono); max-height: 30vh; overflow-y: auto;
+  .ask details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono); max-height: 22vh; overflow-y: auto;
                      margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--night0); color: var(--ink2); }
   .ask .row { display: flex; gap: 10px; }
   .ask .row button { flex: 1; min-height: 50px; border-radius: 15px; font-weight: 600; font-size: 16px; }
@@ -599,7 +599,7 @@ function render(s) {
     $("#askIcon").firstElementChild.setAttribute("href", p.tier === "high" ? "#i-alert" : "#i-shield");
     $("#askWhat").textContent = p.what.charAt(0).toUpperCase() + p.what.slice(1) + "?";
     $("#askDetail").textContent = p.detail || "";
-    $("#askMore").classList.toggle("hidden", !p.detail); $("#askMore").open = false;
+    $("#askMore").classList.toggle("hidden", !p.detail); $("#askMore").open = /\n/.test(p.detail || "");   // a list to read before saying yes
     if (navigator.vibrate) navigator.vibrate(40);
   }
   updateButtons();

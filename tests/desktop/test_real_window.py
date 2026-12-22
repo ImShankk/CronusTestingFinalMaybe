@@ -91,8 +91,10 @@ def test_what_must_not_happen_doesnt(form):
 def test_words_only_painted_on_are_read_and_clicked(form):
     said = controls.read(TITLE, from_picture=True)
     print(said)
-    assert "words \u201cInvoice total 4729 dollars\u201d" in said
-    print(controls.act(TITLE, [step(said, "Start the engine", kind="words")]))
+    assert "words \u201cInvoice total 4729 dollars\u201d" in said and "words \u201cFull name\u201d" not in said
+    out = controls.act(TITLE, [step(said, "Start the engine", kind="words")])
+    print(out)
+    assert "gone: words" not in out
     assert "painted click" in wait(lambda: "painted click" in form() and form(), 5)
     assert "DELETED" not in form()
 
@@ -120,11 +122,9 @@ def test_a_window_that_hangs_doesnt_hold_anything_up(form, monkeypatch):
     ntdll.NtSuspendProcess(ctypes.c_void_p(h))
     try:
         t = time.monotonic()
-        try:
-            said = controls.read(TITLE)
-            print("frozen window read:", said[:300])
-        except ComputerError as e:
-            print("frozen window:", e)
+        with pytest.raises(ComputerError) as e:
+            controls.read(TITLE)
+        print(e.value)
         took = time.monotonic() - t
         print(f"{took:.1f}s")
         assert took < 45
@@ -159,16 +159,24 @@ def test_notepad_reads_fills_and_types(tmp_path):
         p.kill()
 
 
+def edge(page, tmp_path):
+    exe = next(Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")
+               if (Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe").exists())
+    return subprocess.Popen([str(exe), f"--user-data-dir={tmp_path / 'profile'}", "--no-first-run", "--new-window",
+                             page.as_uri()])
+
+
+def shut(p):
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+
+
 def test_a_web_page_in_a_browser(tmp_path):
     page = tmp_path / "form.html"
     page.write_text("<title>Form page</title><h1>Sign up</h1><label>City <input id=c></label> "
                     "<label>Secret <input type=password value=hunter2></label><p>Some words to read.</p>"
                     "<button onclick=\"document.title='Sent '+c.value;this.textContent='Sent'\">Send form</button>",
                     encoding="utf-8")
-    edge = next(Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")
-                if (Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe").exists())
-    p = subprocess.Popen([str(edge), f"--user-data-dir={tmp_path / 'profile'}", "--no-first-run", "--new-window",
-                          page.as_uri()])
+    p = edge(page, tmp_path)
     try:
         wait(lambda: titled("Form page"), 60)
         said = wait(lambda: (s := controls.read("Form page")) and "field \u201cCity\u201d" in s and s, 20)
@@ -178,7 +186,41 @@ def test_a_web_page_in_a_browser(tmp_path):
         print(out)
         assert wait(lambda: titled("Sent Oslo"), 10)
     finally:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        shut(p)
+
+
+def test_a_very_long_page_is_read_in_good_time(tmp_path):
+    page = tmp_path / "long.html"
+    page.write_text("<title>Long page</title>" + "".join(
+        f"<p>Row {i} <a href='#{i}'>open {i}</a> <button>Delete {i}</button></p>" for i in range(2500)), encoding="utf-8")
+    p = edge(page, tmp_path)
+    try:
+        wait(lambda: titled("Long page"), 60)
+        time.sleep(3)
+        t = time.monotonic()
+        said = controls.read("Long page")
+        print(f"{time.monotonic() - t:.1f}s, {len(said)} letters")
+        assert "\u201cDelete 3\u201d" in said and len(said) < 16_000 and time.monotonic() - t < 20
+    finally:
+        shut(p)
+
+
+def test_file_explorer(tmp_path):
+    folder = tmp_path / "Chronos explorer test"
+    folder.mkdir()
+    for n in ("alpha.txt", "beta.pdf"):
+        (folder / n).write_text(n)
+    subprocess.Popen(["explorer.exe", str(folder)])
+    try:
+        wait(lambda: titled("Chronos explorer test"), 60)
+        said = wait(lambda: (s := controls.read("Chronos explorer test")) and "alpha" in s and s, 20)
+        print(said)
+        line = next(l for l in said.splitlines() if "list item" in l and "beta" in l)
+        out = controls.act("Chronos explorer test", [step(said, line.split("\u201c")[1].split("\u201d")[0], "choose")])
+        print(out)
+        assert "selected" in out
+    finally:
+        computer.window_action("Chronos explorer test", "close")
 
 
 def test_chronos_leaves_its_own_window_alone(form, monkeypatch):

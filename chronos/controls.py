@@ -83,7 +83,6 @@ KINDS = {"Button": "button", "SplitButton": "button", "CheckBox": "tick box", "R
          "ProgressBar": "progress"}
 _HEADINGS = {"List": "list", "Tree": "list", "DataGrid": "table", "Table": "table", "Group": "group", "Tab": "tabs"}
 _SKIP = {"TitleBar", "ScrollBar", "Thumb", "Separator"}      # with everything inside them
-_PRESSABLE = {"button", "tick box", "option", "drop-down", "link", "list item", "row", "tab", "menu", "column", "item"}
 _FILLABLE = {"field", "number box", "drop-down"}
 
 
@@ -121,7 +120,7 @@ _readings: dict[int, Reading] = {}                  # by window, newest last
 
 
 def _clean(text, n: int = 160) -> str:
-    text = " ".join(re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", str(text or "")).split())
+    text = " ".join(re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff\ufffc]", "", str(text or "")).split())
     return text if len(text) <= n else text[:n - 1] + "\u2026"
 
 
@@ -158,18 +157,20 @@ def items_of(root: Element) -> list[Item]:
                 kind = "item"                       # a home-made button
             if kind in ("text", "picture") and (not name or _same(name, parent.name)):
                 kind = ""
+            inner = [k for k in e.kids if k.type not in _SKIP]      # a page of text has its scroll bars inside it
             words = ""
-            if not e.secret and not e.kids and "Text" in e.can and e.type in ("Document", "Edit", "Custom", "Pane", "Text"):
+            if not e.secret and not inner and "Text" in e.can and e.type in ("Document", "Edit", "Custom", "Pane", "Text"):
                 words = _clean(e.text(4000), 4000)
                 kind = kind or ("text" if words else "")
-            if kind == "document" and e.kids:
+            if kind == "document" and inner:
                 kind = ""                           # a web page: its parts say it all
             if kind in _HEADINGS.values() or (not kind and name and e.type in _HEADINGS):
                 out.append(Item(0, _HEADINGS[e.type], name, e))
             elif kind and (name or kind in _FILLABLE or words):
                 value = "" if e.secret else words or (_clean(e.value, 600) if kind in _FILLABLE | {"slider"} else "")
                 out.append(Item(-1, kind, name, e, "" if value == name else value, _state(e), e.rect))
-        stack.extend((k, e) for k in reversed(e.kids))
+        if e.type != "ComboBox":                    # its entries are for "choose" to look through
+            stack.extend((k, e) for k in reversed(e.kids))
     # "City" printed next to a field called City says nothing new
     keep = [x for i, x in enumerate(out) if not (
         x.kind == "text" and i + 1 < len(out) and out[i + 1].kind in _FILLABLE and _same(x.name, out[i + 1].name))]
@@ -238,7 +239,10 @@ def _read(w: computer.Win, from_picture: bool = False) -> Reading:
                 raise ComputerError(f"{trouble} {e}".strip())
             words = []
         known = [i for i in useful if i.kind != "document"]
-        new = [(t, box) for t, box in words if not any(_over(box, i.rect) and _said(t, i) for i in known)]
+        new = [(t, box) for t, box in words if not any(_same(t, i.name) or _over(box, i.rect) and _said(t, i)
+                                                       for i in known)]
+        if known:                                   # the title bar, and its x
+            new = [(t, box) for t, box in new if not _same(t, w.title) and len(re.sub(r"\W", "", t)) > 1]
         n = max((i.n for i in items), default=0)
         for t, box in new[:MAX_ITEMS]:
             n += 1
@@ -410,7 +414,7 @@ def act(window: str, raw) -> str:
             raise ComputerError((" ".join(done) + " Then I stopped: " if done else "I didn't do it: ") + why.rstrip(".")
                                 + f". {'That step' if left == 1 else f'Those {left} steps'} "
                                   f"{'was' if left == 1 else 'were'} not done. Read the window again before trying more.")
-    return " ".join(done) + _after(r.win, r.items, wins)
+    return " ".join(done) + _after(r, wins)
 
 
 def _do(w: computer.Win, s: dict, i: Item) -> str:
@@ -547,14 +551,14 @@ def _click_words(w: computer.Win, i: Item) -> None:
     _click_at(w, box)
 
 
-def _after(w: computer.Win, items: list[Item], wins: set[int]) -> str:
+def _after(before: Reading, wins: set[int]) -> str:
     """What the window says now that it didn't before, so it can be checked
     that a press did what was meant. Only if looking is switched on."""
     from chronos.config import load
     if not load().get("screen_access", True):
         return " (Looking at the screen is switched off, so I can't tell what happened.)"
-    says = lambda i: (i.kind, i.name, i.value, i.state)
-    before = Counter(says(i) for i in items if i.n)
+    w, says = before.win, lambda i: (i.kind, i.name, i.value, i.state)
+    was = Counter(says(i) for i in before.items if i.n)
     changed: list[str] = []
     for wait in (0.4, 0.8):
         time.sleep(wait)
@@ -565,10 +569,10 @@ def _after(w: computer.Win, items: list[Item], wins: set[int]) -> str:
             _readings.pop(w.hwnd, None)
             break
         try:
-            r = _read(w)
+            r = _read(w, from_picture=before.how != "controls")
         except ComputerError:
             break
-        old = before.copy()
+        old = was.copy()
         for i in r.items:
             if i.n and old[says(i)] > 0:
                 old[says(i)] -= 1
@@ -668,7 +672,9 @@ def _com(fn, *args):
             raise Gone() from None
         if code == 0x80070005:
             raise ComputerError("Windows won't let me into that app; it may be running as administrator.") from None
-        raise
+        if code in _SLOW:
+            raise ComputerError("That app isn't answering, so I gave up on it.") from None
+        raise ComputerError(f"Windows couldn't describe that app just now ({hex(code)}).") from None
 
 
 @dataclass
@@ -802,7 +808,7 @@ def _fill_text(root: _Real) -> None:
     stack, left = [root], 30
     while stack and left:
         e = stack.pop()
-        if not e.kids and not e.secret and "Text" in e.can and e.type in ("Document", "Edit", "Custom", "Pane", "Text"):
+        if all(k.type in _SKIP for k in e.kids) and not e.secret and "Text" in e.can and e.type in ("Document", "Edit", "Custom", "Pane", "Text"):
             got = _Real.text(e, 4000)
             e.text = lambda limit, got=got: got[:limit]
             left -= 1

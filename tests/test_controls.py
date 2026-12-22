@@ -229,6 +229,23 @@ def test_a_picture_adds_only_what_the_controls_left_out(pc):
     assert "words \u201cTotal 42\u201d" in said and "words \u201cSave\u201d" not in said
 
 
+def test_odd_shaped_controls_read_plainly(pc):
+    """Things real windows do: a page of text with its scroll bar inside it, a
+    drop-down with a button in it, an empty web field holding a marker."""
+    page = Part("Document", "Text Editor", Part("ScrollBar", "Vertical", Part("Button", "Line up")), can=frozenset({"Text"}))
+    page.text = lambda limit: "first line\nsecond line"
+    pc.country.kids.append(Part("Button", "Open"))
+    pc.name.value = "\ufffc"
+    pc.root.kids.append(page)
+    pc.words = [("Form", (0, 0, 40, 10)), ("x", (90, 0, 95, 10)), ("Full name", (0, 20, 40, 30)), ("Total 42", (0, 90, 50, 99))]
+    said = controls.read("form", from_picture=True)
+    assert "document \u201cText Editor\u201d: \u201cfirst line second line\u201d" in said and "Line up" not in said
+    assert "\u201cOpen\u201d" not in said and "field \u201cFull name\u201d\n" in said
+    assert said.count("] words") == 1 and "words \u201cTotal 42\u201d" in said
+    # after a press, what was only painted on isn't reported as gone
+    assert "gone" not in controls.act("form", [step(number(said, "Total 42"), "Total 42")])
+
+
 def test_find_narrows_it_and_a_miss_says_so(pc):
     assert "Delete" not in controls.read("form", find="save")
     said = controls.read("form", find="aardvark")

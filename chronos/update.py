@@ -300,6 +300,6 @@ def apply(result: dict, root: Path = ROOT) -> dict:
     ok, why = self_test(root)
     if not ok:
         log(f"[update] self-test failed: {why}")
-        undo(f"it failed the self-test: {why[-160:]}", root)
+        undo(f"it failed the self-test: {(why.splitlines() or [''])[0][:160]}", root)
         return dict(result, updated=False, undone=True, why="the new version failed its self-test")
     return dict(result, shell=any(f in SHELL_FILES for f in files))

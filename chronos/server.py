@@ -41,6 +41,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -280,7 +281,8 @@ class FaceServer:
         class Server(ThreadingHTTPServer):
             # On Windows "reuse address" lets a SECOND process bind a port that
             # is already being served, so two Chronoses would run at once.
-            allow_reuse_address = False
+            # Elsewhere it only skips the minute's wait after a restart.
+            allow_reuse_address = sys.platform != "win32"
 
         self._httpd = Server(("127.0.0.1", self.port), Handler)
         self._httpd.daemon_threads = True

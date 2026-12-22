@@ -179,6 +179,24 @@ def test_a_program_on_this_pc_cannot_answer_for_you(face):
     assert face.got == [("permit", "abcd1234", True)]
 
 
+def test_the_port_is_free_again_right_after_a_restart(face, tmp_path):
+    """The pages are polling when the engine restarts, so connections are open."""
+    import http.client
+    from chronos.bus import Bus
+    from chronos.server import FaceServer
+    c = http.client.HTTPConnection("127.0.0.1", face.port, timeout=3)
+    c.request("GET", "/state")
+    c.getresponse().read()
+    with pytest.raises(OSError):
+        FaceServer(Bus(), face.port, publish=False).start()          # never two at once
+    face.stop()
+    c.close()
+    again = FaceServer(Bus(), face.port, publish=False)
+    again.start()
+    assert _call(again, "state")[0] == 200
+    again.stop()
+
+
 def test_what_the_published_token_is_for(face):
     lesser = json.loads(face.file.read_text())["token"]
     assert _call(face, "card", {"title": "T", "text": "hello"}, lesser)[0] == 200

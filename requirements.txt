@@ -29,6 +29,10 @@ winrt-Windows.Globalization>=3.0; sys_platform == "win32"
 winrt-Windows.Graphics.Imaging>=3.0; sys_platform == "win32"
 winrt-Windows.Media.Ocr>=3.0; sys_platform == "win32"
 winrt-Windows.Storage.Streams>=3.0; sys_platform == "win32"
+# Heads-ups: reading calendars (and working out what repeats), and how this PC is doing
+icalendar>=6.0
+recurring-ical-events>=3.3
+psutil>=5.9
 # Notifications: trust Windows' certificate store when reaching Apple's push service
 truststore>=0.9; sys_platform == "win32"
 certifi>=2024.2

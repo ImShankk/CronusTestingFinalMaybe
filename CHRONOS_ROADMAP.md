@@ -31,6 +31,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 1: safety and updates** (below) |
 | Dec 2026 | **Phase 2: task manager** (below) |
 | Dec 2026 | **Phase 3: better computer control and screen understanding** (below) |
+| Dec 2026 | **Phase 4: proactive help** (below) |
 
 ### Phase 1: safety and updates
 
@@ -92,13 +93,35 @@ it ignored and mentioned.
 Still to confirm on the real PC: the same by voice, with the apps used every day
 (some describe themselves poorly), more than one monitor, and scaled displays.
 
+### Phase 4: proactive help
+
+| Problem | Now |
+|---|---|
+| Chronos only spoke when spoken to, or at a set time | It brings up what it notices: a shift that moved or went, things that overlap, a drive filling up or failing, memory running out, an overheating graphics card |
+| Watching a calendar would have meant asking Claude again and again | Fixed rules on the PC read the calendar's own private address; Claude is only involved if you answer |
+| Speaking up by itself could easily become nagging | Quiet hours, a daily limit, everything waiting said in one go, nothing twice, not over a game or a film, and a switch for each kind |
+| A website's bad moment could look like a cancelled week | A change is believed on the second look; an empty calendar after six hours |
+| An assistant that notices things might act on them | It can only tell or ask. A yes goes through the same questions as anything else |
+| With no time zone set, times after the clocks change were an hour off | They follow the PC's own clock changes |
+| Searching Chronos's `state` folder could show its keys without asking | That's asked now, like reading them |
+
+Tested by replaying days of changes, including two weeks with restarts, nights
+asleep and evenings out, and with a real secure web server standing in for the
+calendar's. The PC readings run on a real Windows machine at GitHub. Rehearsed
+with the real Claude program: a moved shift, questions about it, a yes to a
+warning, "leave me alone for two hours", and an order hidden in an event's name,
+which it pointed out and didn't follow.
+
+Still to confirm on the real PC: the real rota and calendar addresses and how
+quickly they pass on a change, the graphics card's temperature, and staying quiet
+during a game.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **4. Proactive help** | Schedule changes, clashes and PC warnings, with quiet hours, daily limits and no repeats. It suggests; it doesn't act | medium, low |
 | **5. Memory you control** | Review, delete and expire what it remembers; search by meaning | medium, low |
 | **6. Natural voice** | Interrupting by voice, better turn-taking | medium to large, high |
 | **7. Football** | Fixtures, results, comparisons and predictions, with facts kept apart from opinions | medium, low |
@@ -106,6 +129,10 @@ Each phase starts only when it's been agreed.
 
 ## Open problems
 
+- Important emails aren't watched. Telling what matters needs Claude each time, so
+  it would use the plan all day; a routine that looks twice a day is the cheaper way.
+- Heads-ups about calendars need the calendar's private address. A calendar that
+  has none can only be read in conversation or by a routine.
 - A cancelled task leaves what it had already done. File moves can be put back
   (Activity › File moves); other changes can't.
 - Icons without a name can only be clicked by position, from a picture.

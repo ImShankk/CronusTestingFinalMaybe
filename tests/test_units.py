@@ -338,3 +338,26 @@ def test_store_is_safe_across_threads(tmp_path):
         t.join()
     items = store.all()
     assert len(items) == 12 and len({r.id for r in items}) == 12
+
+
+def test_with_no_zone_set_the_pcs_own_clock_changes_are_followed(monkeypatch):
+    """A blank time zone means this PC's, on the day in question: not today's offset all year."""
+    import time as time_
+    from datetime import datetime, timezone
+
+    from chronos import clock
+    tz = clock.zone("")
+    for month in (1, 7, 12):
+        moment = datetime(2026, month, 15, 23, 30, tzinfo=timezone.utc)
+        local = moment.astimezone(tz)
+        assert local.replace(tzinfo=None) == moment.astimezone().replace(tzinfo=None) and local == moment
+    if hasattr(time_, "tzset"):
+        try:
+            with monkeypatch.context() as m:
+                m.setenv("TZ", "America/Edmonton")
+                time_.tzset()
+                hours = [datetime(2026, m, 15, 17, tzinfo=tz).utcoffset().total_seconds() / 3600 for m in (1, 7)]
+                shift = datetime(2026, 3, 10, 23, tzinfo=timezone.utc).astimezone(tz)
+                assert hours == [-7, -6] and shift.hour == 17 and shift.tzname() == "MDT"
+        finally:
+            time_.tzset()

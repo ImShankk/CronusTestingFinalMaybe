@@ -54,10 +54,11 @@ NEEDS = {
 # ---- what a task may do ----------------------------------------------------------------
 
 _FREE = {"current_time", "set_reminder", "list_reminders", "show_on_screen", "memory_search", "list_routines",
-         "list_tasks", "mark_step", "update_plan", "list_folder"}
+         "list_tasks", "mark_step", "update_plan", "list_folder", "computer_health"}
 _HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click",
           "read_window", "use_window"}
 _FILES = {"plan_files", "move_files", "undo_files"}
+_ACCOUNTS = {"read_calendar"}
 # these only look, so they don't count as something the task did
 _LOOKS = {f"mcp__chronos__{n}" for n in ("look_at_screen", "list_windows", "read_window", "plan_files")}
 
@@ -67,7 +68,8 @@ def need_for(tool: str, r: risk.Risk) -> str | None:
     for what no task may."""
     if tool.startswith("mcp__chronos__"):
         name = tool.split("__")[-1]
-        return "" if name in _FREE else "computer" if name in _HANDS else "files" if name in _FILES else None
+        return ("" if name in _FREE else "computer" if name in _HANDS else "files" if name in _FILES else
+                "accounts" if name in _ACCOUNTS else None)
     if tool.startswith("mcp__claude-in-chrome__"):
         return "computer"
     if tool.startswith("mcp__") or tool == "ReadMcpResourceTool":

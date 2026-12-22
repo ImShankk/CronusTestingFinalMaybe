@@ -197,9 +197,10 @@ def _private_dirs() -> list[Path]:
     return dirs
 
 
-# Chronos's own keys: the open window's, the phones', the notification key.
+# Chronos's own keys: the open window's, the phones', the notification key,
+# and the private addresses of the calendars it watches.
 def _own_keys() -> list[Path]:
-    return [ROOT / "state" / n for n in ("face.json", "phone.json", "push_key.pem")]
+    return [ROOT / "state" / n for n in ("face.json", "phone.json", "push_key.pem", "watch.json")]
 
 
 def _private(path: str | Path) -> bool:
@@ -229,6 +230,10 @@ def classify_look(tool: str, ti: dict) -> Risk:
         path = str(ti.get("path") or ROOT)
         globs = [g.replace("\\", "/").rsplit("/", 1)[-1] for g in re.split(r"[\s,{}]+", str(ti.get("glob") or "")) if g]
         if _private(path) or any(_aims_at_secrets(g) for g in globs):
+            return secret
+        # its own keys are in state/. A search from further up passes that folder by (.gitignore)
+        if _norm(path) == _norm(ROOT / "state") and not (globs and not any(
+                fnmatch.fnmatch(k.name, g) for k in _own_keys() for g in globs)):
             return secret
         if inside(_home(), path):
             return Risk(MEDIUM, "searches inside everything in your user folder")
@@ -326,6 +331,11 @@ _MCP_READ = re.compile(
     r"export|preview|whoami)(_|$)", re.I)
 
 
+def changes_account(tool: str) -> bool:
+    """Whether a connected account's tool changes something there."""
+    return tool.startswith("mcp__") and bool(_MCP_CHANGE.search(tool.split("__")[-1]))
+
+
 # ---- Chronos's own tools, including its hands on the computer ---------------------
 
 _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_reminder", "show_on_screen",
@@ -338,7 +348,10 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_remind
                 "start_task", "list_tasks", "cancel_task", "update_plan", "mark_step",
                 # files: seeing what's in a folder, and working out a plan that
                 # moves nothing (move_files is the one that's asked)
-                "list_folder", "plan_files"}
+                "list_folder", "plan_files",
+                # how this PC is doing (it only looks), and what Chronos may
+                # bring up by itself (being quieter is always safe)
+                "computer_health", "heads_ups"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
                            r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
 
@@ -394,6 +407,8 @@ def classify_chronos(name: str, ti: dict) -> Risk:
         return Risk(MEDIUM, "moves a file") if files.one_file(ti.get("plan")) else Risk(HIGH, "moves several files at once")
     if name == "undo_files":
         return Risk(MEDIUM, "puts files back where they were")
+    if name == "read_calendar":
+        return Risk(MEDIUM, ACCOUNT_READ)
     if name == "type_text":
         return Risk(HIGH, "types into another app", True)
     if name == "press_keys":
@@ -493,7 +508,8 @@ def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
         return not (path and inside(Path(os.path.expanduser(path)), vault_dir))
     if tool.startswith("mcp__chronos__"):
         return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window",
-                                        "list_folder", "plan_files")       # a downloaded file's name is anyone's words
+                                        "list_folder", "plan_files",       # a downloaded file's name is anyone's words
+                                        "read_calendar", "computer_health")
     return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (
         "WebSearch", "WebFetch", "ReadMcpResourceTool", "Task", "Agent", "BashOutput", "TaskOutput")
 

@@ -78,7 +78,7 @@ def kind(tool: str, tool_input: dict | None, r: risk.Risk) -> str | None:
         parts = tool.split("__")
         server, name = (parts[1], parts[-1]) if len(parts) >= 3 else ("", tool)
         if r.reason == risk.ACCOUNT_READ:
-            return f"read:{server}"
+            return "read:the calendars I watch" if server == "chronos" else f"read:{server}"
         if server == "chronos" and name in ("open_app", "open"):
             target = str(ti.get("name") or ti.get("app") or ti.get("target") or ti.get("url") or "").strip().lower()
             host = urlsplit(target).hostname if "://" in target else None

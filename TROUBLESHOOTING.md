@@ -182,6 +182,24 @@ A routine that runs on its own holds its result until you're at the computer, ju
 
 If a routine said it couldn't do something, that's the rule for routines on their own: they can read, search, use memory and set reminders (plus read your accounts if you allowed that), and anything else becomes a question for you. Say yes when you hear it, or set the routine up to run "with you there".
 
+## Chronos didn't tell me something had changed
+
+Look at **Heads-ups** › Noticed lately. If it's listed, the right-hand side says why you didn't hear it: waiting for quiet hours to end, over the daily limit, a kind you've switched off, or over before there was a good moment. If it isn't listed:
+
+- The website may not have passed it on yet. Chronos looks every ten minutes, but some websites only refresh that address every few hours. Google Calendar and 7shifts don't say how often.
+- A change is only believed on the second look, a couple of minutes later. A calendar that's suddenly empty is given six hours.
+- In a calendar where "Someone else makes this one" is off, only what other people move or cancel counts, and things that overlap. To change that, stop watching it and add it again with the box ticked.
+- Changes more than four weeks ahead, and overlaps more than two weeks ahead, aren't brought up.
+- Nothing is said while a full-screen game, film or presentation is running, or while you're away without a phone that has notifications on. It waits.
+
+## Chronos says it can't read my calendar
+
+The private address was probably reset, or the calendar's owner switched sharing off. Get a fresh address (**Heads-ups** › Where to find the address), press **Stop watching** on the old one and add the new one. "That address answered, but not with a calendar" means it's the address of a web page: look for the one ending in `.ics`, or marked iCal. If it only says it couldn't reach the website, your internet or that website was down, and it tries again by itself.
+
+## Chronos brings up too much, or at the wrong time
+
+On the **Heads-ups** page, switch off the kinds you don't want, lower the number a day, or change the quiet hours. Or say it: "stop telling me about memory", "leave me alone until six". The switch at the top (or in Settings) turns all of it off, and then nothing is watched. Reminders, routines and task results aren't heads-ups and don't follow the quiet hours.
+
 ## A folder routine didn't fire
 
 It reacts to new files directly in that folder (not subfolders), once a file's size has stopped changing for about 10 seconds. Files that were already there when the routine was set up don't count, and neither do half-finished downloads (`.crdownload`, `.part`, `.tmp`). Check the pattern on the Routines page (`*.pdf` won't match `.PDF.lnk` shortcuts). Watching the vault or Chronos's own `state` folder is refused, since its own notes would set it off.

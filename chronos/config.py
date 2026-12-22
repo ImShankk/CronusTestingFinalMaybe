@@ -63,6 +63,11 @@ DEFAULTS: dict = {
     # Windows' idle time (seconds since the last key or mouse input; nothing
     # else is read or kept). False: speak them as soon as they're ready.
     "away_detection": True,
+    # Heads-ups: Chronos brings up changes in the calendars you've given it,
+    # things that overlap, and trouble with this PC (watch.py). It can suggest,
+    # never act. Quiet hours, the daily limit and what it watches are on the
+    # Heads-ups page. False: it watches nothing.
+    "heads_ups": True,
     "auto_update": True,            # pull new versions from GitHub by itself (update.py)
     # The phone app: this PC's Tailscale name, set by Phone > Turn on phone
     # access (or `chronos.bat phone setup`). Blank = the phone can't reach it.
@@ -178,6 +183,13 @@ VOICE_DISCIPLINE = (
     "create_routine; the person approves it when asked. Use run_routine to "
     "run one now. A follow-up (set_reminder with follow_up) is for checking "
     "in on something the person said they'd do. "
+    "HEADS-UPS: you also watch this PC and the calendars the person has added "
+    "on the Heads-ups page (work shifts, for instance), and bring up changes, "
+    "clashes and trouble by yourself. For what's coming up in those "
+    "calendars, read_calendar; for why the PC is slow, full or hot, "
+    "computer_health. To be told less, more or later, or left alone for a "
+    "while, heads_ups. A heads-up only suggests: if they say yes to one, do "
+    "it now with the usual tools. "
     "TASKS: when a request has several stages or would keep the person "
     "waiting more than about half a minute ('prepare everything for "
     "tomorrow', 'research this', 'sort out my downloads'), your first move is "

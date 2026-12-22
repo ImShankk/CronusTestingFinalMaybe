@@ -17,6 +17,10 @@ reads included). Everything stays on this machine.
   GET  /api/health       what's loaded and how it's doing
   GET  /api/activity     the engine log's tail
   GET  /api/moves        files moved lately       POST /api/moves/undo {id}
+  GET  /api/watch        heads-ups, calendars     POST /api/watch/calendar {url, name, others}
+                                                  POST /api/watch/calendar/remove {id}
+                                                  POST /api/watch/check, /api/watch/set {...}
+  GET  /api/watch/pc     how the PC is doing now
   GET  /api/actions      the action log: permission decisions and tools that ran
 """
 from __future__ import annotations
@@ -25,8 +29,9 @@ import json
 import os
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from chronos import activity, clock, files, history, memory, qr, routines, tailscale, tasks, update
+from chronos import activity, calendars, clock, files, health, history, memory, qr, routines, tailscale, tasks, update, watch
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -56,17 +61,18 @@ SETTINGS = {
     "tasks": ("bool", None, "Work on longer jobs in the background while you talk", "live"),
     "routines": ("bool", None, "Run routines (off pauses all of them)", "live"),
     "follow_ups": ("bool", None, "Let Chronos set follow-ups on things you said you'd do", "live"),
+    "heads_ups": ("bool", None, "Let Chronos bring things up by itself (more on the Heads-ups page)", "live"),
     "away_detection": ("bool", None, "Hold routine results and follow-ups until you're at the computer", "live"),
 }
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
-             "media and volume keys, looking through a folder and planning how to tidy it, pausing or deleting a routine, starting or stopping a background task (the task "
+             "media and volume keys, looking through a folder and planning how to tidy it, seeing how this PC is doing, pausing or deleting a routine, starting or stopping a background task (the task "
              "still asks for whatever it does). A web page only if a search found it, you named "
              "the site, or it's a well-known reference site."},
     {"tier": "medium", "asks": "unless you've said \u201cstop asking for permission\u201d",
      "what": "Ordinary changes: editing files in your folders, running commands, helper agents, "
-             "reading your connected accounts, opening apps, pages and files, closing a window, "
+             "reading your connected accounts and watched calendars, opening apps, pages and files, closing a window, "
              "looking at the screen, reading what's in a window, moving one file, opening or reading pages in your Chrome, a website it hasn't been to."},
     {"tier": "high", "asks": "always, in every mode",
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
@@ -181,6 +187,12 @@ class DesktopApi:
             return {"events": activity.recent(min(int(q.get("limit", 400)), 3000))}
         if path == "/api/moves":
             return {"moves": files.recent()}
+        if path == "/api/watch":
+            return self._watch()
+        if path == "/api/watch/pc":
+            r = health.read()
+            return dict(r, top=health.biggest(), health=self.app.watcher.health,
+                        disks=[dict(d, short=bool(health._short_of_space(d))) for d in r["disks"]])
         if path == "/api/voices":
             return self._voices()
         if path == "/api/phone":
@@ -201,6 +213,8 @@ class DesktopApi:
         app = self.app
         if path.startswith("/api/phone/"):
             return self._phone_post(path, data)
+        if path.startswith("/api/watch/"):
+            return self._watch_post(path, data)
         if path == "/api/reminders/cancel":
             r = app.store.cancel(int(data.get("id", 0)))
             if r is None:
@@ -277,6 +291,51 @@ class DesktopApi:
             return {"trying": voice}
         raise ApiError(404, "not found")
 
+    # ---- heads-ups (watch.py) ----------------------------------------------------------
+    def _watch(self) -> dict:
+        """A calendar's address is a key to it, so only the site's name is ever shown."""
+        app, now = self.app, self.app.now()
+        on, p, d = bool(app.cfg.get("heads_ups", True)), app.heads.prefs(), app.heads.data()
+        until = watch.quiet_until(p, now)
+        feeds = []
+        for f in d["feeds"]:
+            ahead = sorted((e for g, e in app.heads.events(app.tz, d) if g is f and e.end > now), key=lambda e: e.start)
+            feeds.append({"id": f["id"], "name": f["name"], "others": bool(f.get("others")), "ok": f.get("ok"),
+                          "error": f.get("error") or "", "site": urlsplit(f["url"]).hostname or "", "n": len(ahead),
+                          "next": f"{ahead[0].title}, {clock.spoken_when(ahead[0].start, now)}" if ahead else ""})
+        return {"on": on, "prefs": p, "topics": [{"key": k, "label": v, "on": k not in p["muted"],
+                                                  "pc": k in watch.PC} for k, v in watch.TOPICS.items()],
+                "feeds": feeds, "notices": app.heads.listed(now, on),
+                "quiet_until": clock.spoken_when(until, now) if until else ""}
+
+    def _watch_post(self, path: str, data: dict) -> dict:
+        app = self.app
+        try:
+            if path == "/api/watch/calendar":
+                f = app.heads.add_feed(str(data.get("url") or ""), str(data.get("name") or ""), bool(data.get("others")), app.now())
+                activity.record("heads_up", event="calendar added", what=f["name"], site=urlsplit(f["url"]).hostname, by="app")
+                return {"id": f["id"], "name": f["name"],
+                        "n": sum(g["id"] == f["id"] and e.end > app.now() for g, e in app.heads.events(app.tz))}
+            if path == "/api/watch/calendar/remove":
+                f = app.heads.remove_feed(int(data.get("id", 0)))
+                if f is None:
+                    raise ApiError(404, "no such calendar")
+                activity.record("heads_up", event="calendar removed", what=f["name"], by="app")
+                return {"removed": f["id"]}
+            if path == "/api/watch/check":
+                app.watcher.soon()
+                return {"checking": True}
+            if path == "/api/watch/set":
+                new = {k: v for k, v in data.items() if k in watch.PREFS}
+                p = app.heads.set(**new)
+                words = {"quiet_from": "quiet hours", "quiet_to": "quiet hours", "limit": "the daily limit",
+                         "muted": "what it brings up", "snooze": "left alone for now"}
+                activity.record("heads_up", event="changed", what=", ".join(sorted({words[k] for k in new})), by="app")
+                return {"prefs": p}
+        except (calendars.CalendarError, ValueError, TypeError) as e:
+            raise ApiError(400, str(e))
+        raise ApiError(404, "not found")
+
     # ---- the phone ------------------------------------------------------------------
     def _phone_url(self) -> str:
         host = self.app.cfg.get("phone_host") or ""
@@ -348,7 +407,7 @@ class DesktopApi:
             app.loop.call_soon_threadsafe(app.set_mic_mode, value)
             return True
         if key in ("thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
-                   "computer_control", "screen_access"):
+                   "computer_control", "screen_access", "heads_ups"):
             return True                  # read fresh from cfg each time
         return False
 

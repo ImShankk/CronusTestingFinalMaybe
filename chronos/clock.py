@@ -1,18 +1,47 @@
 """Time, the one thing Chronos must never get wrong.
 
 Windows ships no timezone database, so zoneinfo needs the tzdata package.
-If the configured zone can't load we fall back to the machine's own local
-offset rather than guessing a city.
+If the configured zone can't load (or none is set) we go by the machine's
+own clock rather than guessing a city.
 """
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, tzinfo
+import time
+from datetime import datetime, timedelta, timezone, tzinfo
 
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # pragma: no cover
     ZoneInfo = None
+
+
+class _ThisPC(tzinfo):
+    """The machine's own zone, as it is on the day in question: a shift after
+    the clocks change is an hour off if today's offset is used for it."""
+
+    def _at(self, dt: datetime) -> time.struct_time:
+        try:
+            return time.localtime(time.mktime((dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, 0, 0, -1)))
+        except (OverflowError, ValueError, OSError):         # before 1970, or absurdly far off
+            return time.localtime()
+
+    def utcoffset(self, dt):
+        return timedelta(seconds=self._at(dt or datetime.now()).tm_gmtoff)
+
+    def dst(self, dt):
+        return timedelta(hours=1 if self._at(dt or datetime.now()).tm_isdst > 0 else 0)
+
+    def tzname(self, dt):
+        return self._at(dt or datetime.now()).tm_zone
+
+    def fromutc(self, dt):
+        utc = dt.replace(tzinfo=timezone.utc)
+        try:
+            off = time.localtime(utc.timestamp()).tm_gmtoff
+        except (OverflowError, ValueError, OSError):
+            off = time.localtime().tm_gmtoff
+        return (utc.replace(tzinfo=None) + timedelta(seconds=off)).replace(tzinfo=self)
 
 
 def zone(name: str | None) -> tzinfo:
@@ -21,7 +50,7 @@ def zone(name: str | None) -> tzinfo:
             return ZoneInfo(name)
         except Exception:
             pass
-    return datetime.now().astimezone().tzinfo
+    return _ThisPC()
 
 
 def now(tz: tzinfo) -> datetime:

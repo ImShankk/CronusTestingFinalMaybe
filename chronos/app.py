@@ -32,11 +32,12 @@ import time
 import webbrowser
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, approvals, checkpoint, clock, console, files, gate, history, phone, presence, risk, routines,
-                     tasks, webpush, window)
+                     tasks, watch, webpush, window)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
@@ -52,6 +53,9 @@ SETTLE_S = 4                # quiet for this long before Chronos brings somethin
 SETTLE_ASKED_S = 20         # ...if what it said last was a question
 ROUTINE_LIMIT_S = 20 * 60
 TICK_S = 3                  # how often it looks for a routine to run or a result to hand over
+WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
+HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
+HEADS_UP_AFTER_S = 120      # not in the first moments after starting
 ATTENTIVE_S = 20        # wake mode: how long after a reply follow-ups need no name
 GRACE_S = 1.2           # silence mid-reply before the face says "thinking"
 
@@ -123,6 +127,9 @@ TOOL_LABELS = {
     "mcp__chronos__start_task": "starting a task",
     "mcp__chronos__list_tasks": "checking on tasks",
     "mcp__chronos__cancel_task": "stopping a task",
+    "mcp__chronos__read_calendar": "checking your calendar",
+    "mcp__chronos__computer_health": "checking your PC",
+    "mcp__chronos__heads_ups": "changing what I bring up",
 }
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
@@ -203,6 +210,12 @@ class Chronos:
             changed=self._show_work, others=lambda: int(self.alone is not None),
             stamp=lambda: clock.stamp(self.now()), user=cfg.get("user_name") or "", vault=cfg["vault_dir"])
         chronos_tools.MANAGER = self.tasks
+        # what Chronos brings up by itself (watch.py)
+        self.heads = watch.Heads(STATE_DIR / "watch.json")
+        self.watcher = watch.Watcher(self.heads, self.tz, changed_by_you=self._calendar_changed_here)
+        chronos_tools.WATCHER = self.watcher
+        self.up_since = time.monotonic()
+        self._heads_at = 0.0             # when it last looked for something to bring up
         self.saying = ""                 # your words in the turn that's running
         self.said_last = ""              # the last sentence Chronos said
         self.told: list[str] = []        # said to you since the last turn, unknown to its session
@@ -689,7 +702,7 @@ class Chronos:
     def _catch_up(self) -> None:
         """At launch: whatever was handed over just before Chronos restarted."""
         for t in reversed(history.recent(8)):
-            if t.get("source") not in ("routine", "task") or time.time() - float(t.get("t") or 0) > 12 * 3600:
+            if t.get("source") not in ("routine", "task", "heads-up") or time.time() - float(t.get("t") or 0) > 12 * 3600:
                 break
             self.told.insert(0, f"{t.get('you', '')}: {t.get('chronos', '')}"[:3000])
 
@@ -851,14 +864,17 @@ class Chronos:
         return None
 
     def notify(self, kind: str, title: str, body: str, tag: str = "", only: int | None = None,
-               fallback: str = "") -> None:
+               fallback: str = "", missed=None) -> None:
         """A notification on every paired phone that has them switched on.
         Sent from a thread; a subscription the phone has dropped is forgotten.
-        If none gets through, `fallback` is said out loud on the PC instead."""
+        If none gets through, `fallback` is said out loud on the PC instead,
+        and `missed` is called."""
         targets = [d for d in self.devices.all() if d.get("push") and (only is None or d["id"] == only)]
         if not targets:
             if fallback:
                 self.speak(fallback, caption=False, to="pc")
+            if missed:
+                missed()
             return
         body = body if len(body) <= 600 else body[:597].rstrip() + "..."
         msg = {"title": title, "body": body, "tag": tag or kind, "url": "/m/"}
@@ -883,6 +899,8 @@ class Chronos:
             if fallback and not delivered and self.loop and not self.loop.is_closed():
                 log(f"[phone] no phone took the {kind}; saying it on the PC")
                 self.loop.call_soon_threadsafe(lambda: self.speak(fallback, caption=False, to="pc"))
+            if missed and not delivered:
+                missed()
         threading.Thread(target=send, name="notify", daemon=True).start()
 
     def phone_ears(self):
@@ -994,7 +1012,8 @@ class Chronos:
 
     async def _hand_over(self) -> None:
         """Tell you what a routine or a task found, oldest first, one at a
-        time: out loud where you are, or as a notification."""
+        time: out loud where you are, or as a notification. When there's
+        nothing of that, whatever Chronos has noticed itself (watch.py)."""
         if not self._settled():
             return
         where = self._where()
@@ -1011,6 +1030,55 @@ class Chronos:
         elif done:
             await self.tasks.told(done)
             self.deliver_task(done, to=self._where_for(done))
+        elif self.cfg.get("heads_ups", True) and time.monotonic() - max(
+                self._heads_at + HEADS_UP_S, self.up_since + HEADS_UP_AFTER_S) > 0:
+            self._heads_at = time.monotonic()
+            await self._heads_up(where)
+
+    # ---- heads-ups: what Chronos notices by itself (watch.py) --------------------------------------
+    def _calendar_changed_here(self) -> bool:
+        """Chronos changed a calendar for you in the last hour, so a change in
+        your own calendar isn't news to you."""
+        since = time.time() - 3600
+        return any(e.get("kind") == "tool" and e.get("ok") and "calendar" in str(e.get("tool")).lower()
+                   and risk.changes_account(str(e.get("tool"))) for e in activity.recent(400) if float(e.get("t") or 0) > since)
+
+    async def watch_loop(self) -> None:
+        """Looks at the calendars and the PC, in a thread: a slow website or
+        a slow disk never holds up the conversation."""
+        while not self.stopping.is_set():
+            await asyncio.sleep(WATCH_S)
+            if not self.cfg.get("heads_ups", True):
+                continue
+            try:
+                await asyncio.to_thread(self.watcher.tick, self.now(), time.monotonic())
+            except Exception as e:
+                log(f"[watch] tick failed: {e!r}")
+
+    async def _heads_up(self, where: str) -> None:
+        notify = await asyncio.to_thread(self._can_notify)
+        busy = where == "pc" and await asyncio.to_thread(presence.full_screen, self.name)
+        batch, via = await asyncio.to_thread(partial(self.heads.ready, self.now(), where=where, can_notify=notify, busy=busy))
+        if not batch or not self._settled():
+            return
+        batch = await asyncio.to_thread(self.heads.told, [n["id"] for n in batch], via, self.now())
+        if batch:
+            self.deliver_heads_up(batch, via, notify)
+
+    def deliver_heads_up(self, batch: list[dict], via: str, notify: bool = False) -> None:
+        """Say it, or send it (`notify`: there's a phone to send it to). It only ever tells or asks: what you answer
+        goes to the conversation, where anything it leads to is judged as
+        usual."""
+        text, card = watch.compose(batch, self.now())
+        cards = [card] if card else []
+        ids, kinds = [n["id"] for n in batch], ", ".join(sorted({watch.TOPICS[n["topic"]] for n in batch}))
+        if via in ("pc", "phone"):
+            self._tell("heads-up", kinds, text, cards, via, tag="heads-up")
+        else:                                    # not out loud: a notification, and on screen
+            self._tell("heads-up", kinds, text, cards, "away", tag="heads-up", title=self.name,
+                       missed=(lambda: self.heads.missed(ids)) if notify else None)
+        activity.record("heads_up", event="told", what=text[:400], about=kinds, via=via, n=len(batch))
+        log(f"[watch] brought up {', '.join(f'#{i}' for i in ids)} ({via})")
 
     async def run_routine(self, r: routines.Routine, job: dict) -> None:
         now = self.now()
@@ -1091,7 +1159,8 @@ class Chronos:
             except Exception as e:
                 log(f"[routine] session didn't close cleanly: {e!r}")
 
-    def _tell(self, kind: str, name: str, text: str, cards: list[dict], to: str, tag: str) -> None:
+    def _tell(self, kind: str, name: str, text: str, cards: list[dict], to: str, tag: str, *, title: str = "",
+              missed=None) -> None:
         """Hand over what was found beside the conversation: spoken on the PC
         or the phone, or (to="away") sent as a notification. Either way it's
         kept in the conversation, and the conversation's session is told."""
@@ -1099,7 +1168,7 @@ class Chronos:
             self.bus.card(c.get("title", ""), c.get("text", ""))
         if to == "away":
             self.bus.caption("chronos", text)
-            self.notify(kind, name or self.name, text, tag=tag)
+            self.notify(kind, title or name or self.name, text, tag=tag, missed=missed)
         else:
             self.speak(text, to=to)
             self._active()
@@ -1295,7 +1364,7 @@ class Chronos:
         return True
 
     async def reminder_loop(self) -> None:
-        for store in (self.store, self.routines, self.tasks.store, self.devices, files.LOG):
+        for store in (self.store, self.routines, self.tasks.store, self.devices, files.LOG, self.heads):
             await asyncio.to_thread(store.back_up)
         first = True
         while not self.stopping.is_set():
@@ -1339,7 +1408,8 @@ class Chronos:
 
     async def _mention_restored(self) -> None:
         for store, what in ((self.store, "reminders"), (self.routines, "routines"), (self.tasks.store, "tasks"),
-                            (self.devices, "paired phones"), (files.LOG, "record of moved files")):
+                            (self.devices, "paired phones"), (files.LOG, "record of moved files"),
+                            (self.heads, "watched calendars and heads-ups")):
             note = await asyncio.to_thread(store.restored)
             if note:
                 self.bus.card("A file was damaged", f"The file with your {what} was damaged. " + (
@@ -1541,7 +1611,7 @@ class Chronos:
             self.bus.set_state("idle")
 
         loops = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop()),
-                 asyncio.create_task(self.routine_loop())]
+                 asyncio.create_task(self.routine_loop()), asyncio.create_task(self.watch_loop())]
         if self.ears is not None:
             from chronos.keys import TalkKey
             try:

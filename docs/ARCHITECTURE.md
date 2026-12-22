@@ -13,6 +13,7 @@ Engine (app.py: one loop, one inbox)
   ├─ in:    talk key + microphone (keys, ears) · typing · iPhone (phone)
   ├─ brain: one warm Claude Code session for the conversation (brain)
   ├─ beside it: up to two more sessions, for tasks and unattended routines (tasks, routines)
+  ├─ watch: calendars and this PC, by plain rules, in a thread (watch, calendars, health)
   ├─ gate:  every tool call (risk → approvals → gate) → activity log
   ├─ tools: reminders, routines, memory, Windows, screen, files (tools, computer, controls, files)
   ├─ out:   voice (speakable → mouth) · captions and cards (bus) · notifications (webpush)
@@ -100,6 +101,32 @@ Rules to keep when adding a tool:
 - If its input can be wrong in a way that only shows when it runs, add a check to
   `gate.refusal`, which runs before you're asked. A malformed call never reaches you.
 
+## Heads-ups
+
+```
+Watcher.tick (a thread, every 30 s) ─ calendar due? ─ fetch ─ compare with the last look ─ seen twice? ─┐
+                                    └ PC due? ─ read ─ wrong for ten minutes? ─────────────────────────┤
+                                                                                                       ▼
+    said, sent or shown ◀─ ready(): quiet hours, limit, spacing, where you are ◀─ the list (Heads, watch.json)
+```
+
+- `calendars.py` and `health.py` are functions of their input: text in, events and
+  changes out; readings in, troubles out. `watch.py` decides whether and when.
+  None of them knows about voice or screens. `test_watch.py` replays days minute
+  by minute against pretend calendars, with no waiting.
+- Everything noticed gets a key, and a key is only ever used once (`_note`). What's
+  said is marked as told before it's said: after a crash, something may go unsaid,
+  never said twice. The words are worked out again at that moment, so "tomorrow"
+  is still right the next morning.
+- The app asks `ready()` last in `_hand_over`, so a heads-up never comes before a
+  result you asked for. It's told through `_tell`, like those, so the
+  conversation knows about it.
+- Quiet hours and the limit are for heads-ups only. Reminders, routines, tasks and
+  follow-ups keep their own rules.
+- To watch something new: a function that turns a reading into a key and a
+  sentence, a topic in `watch.TOPICS`, a call in `Watcher.tick`. If it needs Claude
+  to judge it (email would), it isn't a heads-up but a routine.
+
 ## Working in apps, and with files
 
 Three ways to do something on the computer, surest first. The order is in
@@ -147,6 +174,7 @@ the app's memory.
 | File | Written by | If it's damaged |
 |---|---|---|
 | `reminders.json`, `routines.json`, `tasks.json`, `moves.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
+| `watch.json` (holds the calendars' private addresses, so it's guarded like `phone.json`) | `LockedJson` | the same |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `history/`, `activity/` | one line per entry, only ever added to | the bad line is skipped |
@@ -181,11 +209,13 @@ any "no" after taking it ─ git reset --keep to the last good version, skip thi
 (`conftest.py` points both at temporary files, and fails the run if either
 changed), and can't start a real Claude session. `test_flow.py` runs a whole
 simulated session; `test_tasks.py` runs tasks with a scripted Claude through the
-real gate. GitHub runs all of them
+real gate; `test_watch.py` replays days of changes, and `test_heads_up.py` has them
+said by the running app. GitHub runs all of them
 on Windows and Linux without PyTorch; the voice, the GPU and the phone are
 checked by hand.
 
 `tests/desktop` works real windows: a throwaway form, Notepad, Edge, File
-Explorer, and an app frozen on purpose. An ordinary run skips it. GitHub runs it
+Explorer, and an app frozen on purpose. It also reads that PC's health and a public
+calendar. An ordinary run skips it. GitHub runs it
 on a spare Windows desktop (the `desktop` job); here it needs
 `CHRONOS_REAL_DESKTOP=1` and your hands off the keyboard for a minute.

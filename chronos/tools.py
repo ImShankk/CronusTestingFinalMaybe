@@ -15,16 +15,18 @@ whose call it is: `server_config(call, tools)`.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import urllib.error
 import urllib.request
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock, routines
+from chronos import clock, routines, watch
 from chronos.config import STATE_DIR, load
 from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore
 
@@ -51,6 +53,10 @@ CALL: ContextVar[Call | None] = ContextVar("chronos_call", default=None)
 # The engine's task manager (tasks.Manager). None in a typed session, which has
 # nothing that could run one.
 MANAGER = None
+# What Chronos brings up by itself (watch.py), and the engine's watcher; None
+# in a typed session, which only reads the calendars.
+HEADS = watch.Heads(STATE_DIR / "watch.json")
+WATCHER = None
 
 
 def _origin() -> dict:
@@ -714,33 +720,125 @@ async def undo_files(args):
     return await _files(files.undo, args.get("move"))
 
 
+# ---- what Chronos watches by itself (watch.py) ------------------------------------------------
+
+@tool("read_calendar",
+      "What's coming up in the calendars you watch for the person (the ones added on the Heads-ups page: work "
+      "shifts, their own calendar). It only reads. For another calendar, or to change one, use their connected "
+      "calendar account.",
+      _schema({"days": {**_NUMBER, "description": "How many days ahead, today included (default 7, at most 45)"}}, []),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def read_calendar(args):
+    from chronos import calendars
+    try:
+        days = max(1, min(45, int(args.get("days") or 7)))
+    except (TypeError, ValueError):
+        return _text("How many days ahead? Give a number.", error=True)
+    now = clock.now(TZ)
+    feeds = HEADS.feeds()
+    if not feeds:
+        return _text("No calendars are being watched. They're added in the app, on the Heads-ups page, with the "
+                     "calendar's private address. A connected calendar account can still be read with its own tools.")
+    events, notes = await asyncio.to_thread((WATCHER or watch.Watcher(HEADS, TZ)).coming, now)
+    ahead = calendars.agenda(events, now, days)
+    names = " and ".join(f["name"] for f in feeds)
+    span = "today" if days == 1 else f"the next {days} days"
+    return _text("\n".join([*notes, ahead or f"Nothing in {names} for {span}."]))
+
+
+@tool("computer_health",
+      "How this PC is doing right now: what's keeping it busy, memory and what's using it, space on each drive, "
+      "drive health and the graphics card. It only looks. Takes a couple of seconds.",
+      {}, annotations=ToolAnnotations(readOnlyHint=True))
+async def computer_health(args):
+    from chronos import health
+    try:
+        r, top, busy = await asyncio.gather(*(asyncio.to_thread(f) for f in (health.read, health.biggest, health.busiest)))
+    except Exception as e:
+        return _text(f"Couldn't read how the PC is doing ({type(e).__name__}).", error=True)
+    return _text(health.report(r, top, WATCHER.health if WATCHER else None, busy))
+
+
+@tool("heads_ups",
+      "What you may bring up by yourself, and when. With nothing given, it says how that's set now. Change only what "
+      "the person asked for.",
+      _schema({"quiet_until": {"type": "string", "description": "Bring nothing up until then: '15:00', 'in 2 hours' or "
+                                                                "2026-10-24T09:00. 'now' ends that"},
+               "quiet_from": {"type": "string", "description": "Every night from, like 22:00"},
+               "quiet_to": {"type": "string", "description": "...to, like 08:00"},
+               "a_day": {**_NUMBER, "description": "At most this many a day, 0 to 20"},
+               "stop": {"type": "string", "enum": list(watch.TOPICS), "description": "A kind not to bring up any more"},
+               "start": {"type": "string", "enum": list(watch.TOPICS), "description": "A kind to bring up again"}}, []))
+async def heads_ups(args):
+    now, p, new = clock.now(TZ), HEADS.prefs(), {}
+    try:
+        if args.get("quiet_until"):
+            word = str(args["quiet_until"]).strip().lower()
+            if word == "now":
+                new["snooze"] = 0
+            else:
+                try:                                     # a time of day: the next one
+                    h, m = map(int, watch.clock_time(word).split(":"))
+                    then = now.replace(hour=h, minute=m, second=0, microsecond=0)
+                    then += timedelta(days=then <= now)
+                except ValueError:
+                    then = clock.parse_when(word, now)
+                if then <= now:
+                    raise ValueError("that's already past")
+                new["snooze"] = then.timestamp()
+        for k in ("quiet_from", "quiet_to"):
+            if args.get(k):
+                new[k] = args[k]
+        if args.get("a_day") not in (None, ""):
+            new["limit"] = args["a_day"]
+        if args.get("stop") or args.get("start"):
+            new["muted"] = (set(p["muted"]) | {args.get("stop")}) - {args.get("start"), None, ""}
+        p = HEADS.set(**new) if new else p
+    except (ValueError, TypeError) as e:
+        return _text(f"Couldn't change that: {e}", error=True)
+    on = [v for k, v in watch.TOPICS.items() if k not in p["muted"]]
+    out = [f"Quiet from {p['quiet_from']} to {p['quiet_to']}, at most {p['limit']} a day.",
+           "Brings up: " + (", ".join(on) or "nothing") + "."]
+    if p["snooze"] > now.timestamp():
+        out.insert(0, f"Nothing until {clock.spoken_when(datetime.fromtimestamp(p['snooze'], TZ), now)}.")
+    if p["muted"]:
+        out.append("Not: " + ", ".join(watch.TOPICS[k] for k in p["muted"]) + ".")
+    out.append("Calendars watched: " + (", ".join(f["name"] for f in HEADS.feeds()) or "none yet; they're added on the Heads-ups page") + ".")
+    if not load().get("heads_ups", True):
+        out.append("Heads-ups are switched off altogether in Settings, so nothing is brought up.")
+    return _text("\n".join(out))
+
+
 ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
-             read_window, use_window, list_folder, plan_files, move_files, undo_files]
+             read_window, use_window, list_folder, plan_files, move_files, undo_files,
+             read_calendar, computer_health, heads_ups]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, plan_files]
+              list_windows, list_folder, plan_files, computer_health, heads_ups]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 
-# An unattended routine: everything but starting tasks.
-ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in (start_task, cancel_task)]
-ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in (start_task, cancel_task)]
+# An unattended routine: everything but starting tasks and changing what
+# Chronos brings up.
+_YOURS = (start_task, cancel_task, heads_ups)
+ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
+ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, mark_step, update_plan]
+             list_folder, computer_health, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]
-TASK_TOOLS = TASK_SAFE + TASK_HANDS + TASK_FILES
+TASK_TOOLS = TASK_SAFE + TASK_HANDS + TASK_FILES + [read_calendar]
 
 
 def names(tools: list) -> set[str]:

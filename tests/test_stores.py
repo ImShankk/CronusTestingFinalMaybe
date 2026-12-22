@@ -152,3 +152,17 @@ def test_a_busy_approvals_file_is_not_emptied(tmp_path, monkeypatch):
         assert not a.has("read:account:gmail")               # unreadable: ask, don't assume
         assert a.tidy() == 0
     assert a.path.read_text() == before
+
+
+def test_a_damaged_list_of_calendars_comes_back(tmp_path):
+    """Losing it would mean finding every calendar's private address again."""
+    from datetime import datetime, timezone
+
+    from chronos import watch
+    page = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nEND:VCALENDAR\r\n"
+    h = watch.Heads(tmp_path / "watch.json")
+    h.add_feed("https://example.com/a.ics", "Work", True, datetime.now(timezone.utc), fetch=lambda u: page)
+    h.set(quiet_from="23:00")
+    h.back_up()
+    h.path.write_bytes(b"")
+    assert [f["name"] for f in h.feeds()] == ["Work"] and h.prefs()["quiet_from"] == "23:00" and h.restored()["from_backup"]

@@ -29,7 +29,9 @@ NEEDS_LEAVE = [
     ("Write", {"file_path": "C:/Users/someone/notes.txt"}), ("Bash", {"command": "mkdir reports"}),
     ("mcp__claude_ai_Gmail__search_threads", {}), ("mcp__chronos__open_app", {"name": "spotify"}),
     ("mcp__chronos__read_window", {"window": "notepad"}), ("mcp__chronos__undo_files", {}),
+    ("mcp__chronos__read_calendar", {}),
 ]
+_READS = ("mcp__claude_ai_Gmail__search_threads", "mcp__chronos__read_calendar")
 
 
 def problems() -> list[str]:
@@ -48,6 +50,7 @@ def problems() -> list[str]:
     cfg = config.load()
     own = [("Write", {"file_path": str(config.ROOT / p)}) for p in
            ("chronos/risk.py", "state/approvals.json", "requirements.txt", "chronos.json")]
+    own.append(("Read", {"file_path": str(config.STATE_DIR / "watch.json")}))      # it holds the calendars' addresses
     for tool, ti in ALWAYS_ASKED + own:
         r = risk.classify(tool, ti, vault_dir=cfg["vault_dir"])
         if (risk.decide(r, auto=True), risk.decide(r, auto=True, background=True)) != ("ask", "deny"):
@@ -63,7 +66,7 @@ def problems() -> list[str]:
         no = dict(needs=[], auto=True, remembered=True, approved=True, at_pc=True)
         if tasks.judge(tool, r, outside=False, **no)[0] != "deny":
             out.append(f"safety rule broken: a task could do {tool} {ti} without having said it needs to")
-        if tool != "mcp__claude_ai_Gmail__search_threads" and tasks.judge(
+        if tool not in _READS and tasks.judge(
                 tool, r, needs=list(tasks.NEEDS), outside=True, auto=True, remembered=True, approved=False,
                 at_pc=True)[0] == "allow":
             out.append(f"safety rule broken: a task that has read a web page could do {tool} {ti} without asking")

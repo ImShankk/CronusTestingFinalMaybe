@@ -31,7 +31,8 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import activity, brain, checkpoint, computer, config, controls, files, history, log, memory, tools
+    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, files, health, history, log,
+                         memory, tools, watch)
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
     (tmp_path / "private").mkdir()
@@ -44,6 +45,15 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(controls, "_asked", {})
     monkeypatch.setattr(files, "_plans", {})
     monkeypatch.setattr(files, "LOG", files.MoveLog(tmp_path / "private" / "moves.json"))
+
+    # nothing is fetched, and this computer's own troubles are nobody's test
+    def no_calendar(url, timeout=0):
+        raise calendars.CalendarError("tests don't fetch anything")
+    monkeypatch.setattr(calendars, "fetch", no_calendar)
+    monkeypatch.setattr(health, "read", lambda: {"disks": [], "memory": {}, "graphics": None})
+    monkeypatch.setattr(health, "drives", lambda: None)
+    monkeypatch.setattr(tools, "HEADS", watch.Heads(tmp_path / "private" / "watch.json"))
+    monkeypatch.setattr(tools, "WATCHER", None)
 
     def no_claude(*a, **k):
         raise AssertionError("a test tried to start a real Claude session")

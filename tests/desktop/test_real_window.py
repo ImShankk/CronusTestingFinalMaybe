@@ -127,7 +127,13 @@ def test_a_window_that_hangs_doesnt_hold_anything_up(form, monkeypatch):
         print(e.value)
         took = time.monotonic() - t
         print(f"{took:.1f}s")
-        assert took < 45
+        assert took < 10 and "frozen" in str(e.value)
+        for action in ("focus", "maximize", "left"):
+            with pytest.raises(ComputerError, match="frozen"):
+                computer.window_action(TITLE, action)
+        text, data, _ = computer.look(TITLE)              # a picture still works: it's taken from the screen
+        assert len(data) > 1000 and "taken from the screen" in text
+        print(f"{time.monotonic() - t:.1f}s with the rest")
     finally:
         ntdll.NtResumeProcess(ctypes.c_void_p(h))
         k.CloseHandle(ctypes.c_void_p(h))

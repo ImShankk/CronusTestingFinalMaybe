@@ -68,6 +68,8 @@ def pc(monkeypatch):
     monkeypatch.setattr(computer, "dpi_aware", lambda: None)
     monkeypatch.setattr(computer, "list_windows", lambda: list(p.wins))
     monkeypatch.setattr(computer, "focus", lambda h: True)
+    p.frozen = set()
+    monkeypatch.setattr(computer, "_responds", lambda h, ms=0: h not in p.frozen)
     monkeypatch.setattr(computer, "ON_LOOK", lambda: setattr(p, "signs", p.signs + 1))
     monkeypatch.setattr(computer, "click_point", lambda w, x, y: p.clicks.append((x, y)))
     monkeypatch.setattr(controls, "_tree", lambda h: p.root)
@@ -318,6 +320,17 @@ def test_chronos_never_types_or_presses_keys_in_its_own_window(pc):
         assert not computer.is_own(w)
     with pytest.raises(ComputerError, match="my own window"):
         computer._target("chronos")
+
+
+def test_a_frozen_app_is_called_that_and_not_touched(pc):
+    n = number(controls.read("form"), "Save")
+    pc.frozen.add(7)
+    for go in (lambda: controls.read("form"), lambda: controls.act("form", [step(n, "Save")]),
+               lambda: computer._target("form"), lambda: computer.window_action("form", "maximize")):
+        with pytest.raises(ComputerError, match="the app has frozen"):
+            go()
+    assert not pc.log
+    assert "not responding" in computer.describe_windows([Win(7, "Form", "form", 1, frozen=True)])
 
 
 def test_an_app_that_hangs_is_left_behind():

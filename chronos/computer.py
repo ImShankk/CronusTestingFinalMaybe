@@ -110,6 +110,9 @@ if WINDOWS:
     _sig(user32.keybd_event, [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ULONG_PTR], None)
     _sig(user32.GetSystemMetrics, [I], I)
     _sig(user32.WindowFromPoint, [wintypes.POINT], H)
+    _sig(user32.SendMessageTimeoutW, [H, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                                      ctypes.POINTER(ctypes.c_size_t)], ctypes.c_ssize_t)
+    _sig(user32.IsHungAppWindow, [H], wintypes.BOOL)
     _sig(user32.VkKeyScanW, [wintypes.WCHAR], ctypes.c_short)
     _sig(user32.GetWindowDC, [H], wintypes.HDC)
     _sig(user32.ReleaseDC, [H, wintypes.HDC], I)
@@ -173,6 +176,7 @@ class Win:
     focused: bool = False
     minimized: bool = False
     maximized: bool = False
+    frozen: bool = False
 
     def label(self) -> str:
         return f"{self.app} \u201c{self.title}\u201d"
@@ -284,7 +288,8 @@ def list_windows() -> list[Win]:
             if app.lower() in ("python", "pythonw") and title == "Chronos":
                 app = "Chronos"
             out.append(Win(int(hwnd), title, app, pid, focused=(hwnd == fg_root),
-                           minimized=bool(user32.IsIconic(hwnd)), maximized=bool(user32.IsZoomed(hwnd))))
+                           minimized=bool(user32.IsIconic(hwnd)), maximized=bool(user32.IsZoomed(hwnd)),
+                           frozen=bool(user32.IsHungAppWindow(hwnd))))
         except Exception:
             pass
         return True
@@ -325,6 +330,20 @@ def find_window(query: str, wins: list[Win] | None = None) -> tuple[Win, list[Wi
     raise ComputerError(f"No open window matches \u201c{query}\u201d. Open apps: {open_now}.")
 
 
+def _responds(hwnd, ms: int = 3000) -> bool:
+    """Is the program behind this window answering? One that has frozen would
+    freeze whoever draws, moves or focuses its window as well."""
+    ctypes.set_last_error(0)
+    got = user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 0x2, ms, ctypes.byref(ctypes.c_size_t()))   # WM_NULL: "are you there?"
+    return bool(got) or ctypes.get_last_error() == 5          # 5: it's there, but may not be spoken to
+
+
+def _alive(w: Win) -> None:
+    if not _responds(w.hwnd):
+        raise ComputerError(f"{w.label()} isn't responding: the app has frozen. Closing it, or waiting, is up to the "
+                            f"person.")
+
+
 def _front(hwnd) -> bool:
     fg = user32.GetForegroundWindow()
     return bool(fg) and (fg == hwnd or user32.GetAncestor(fg, 2) == hwnd)
@@ -348,6 +367,8 @@ def focus(hwnd) -> bool:
     last used change the front window, so this borrows that right the two
     usual ways: sharing input with the current front window, then a tap of
     Alt. Neither changes any setting."""
+    if not _responds(hwnd):
+        return False
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)                       # SW_RESTORE
     if _front(hwnd):
@@ -357,7 +378,7 @@ def focus(hwnd) -> bool:
     me = kernel32.GetCurrentThreadId()
     fg = user32.GetForegroundWindow()
     fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
-    attached = bool(fg_tid and fg_tid != me and user32.AttachThreadInput(me, fg_tid, True))
+    attached = bool(fg_tid and fg_tid != me and _responds(fg, 500) and user32.AttachThreadInput(me, fg_tid, True))
     try:
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
@@ -392,6 +413,8 @@ def window_action(query: str, action: str) -> str:
     w, others = find_window(query)
     h = w.hwnd
     also = f" (there are {len(others) + 1} matches; I used the front one)" if others else ""
+    if action != "close":
+        _alive(w)
     if action == "focus":
         if not focus(h):
             raise ComputerError(f"Windows wouldn't let me bring {w.label()} to the front. "
@@ -436,7 +459,7 @@ def describe_windows(wins: list[Win]) -> str:
     lines = []
     for i, w in enumerate(wins, 1):
         flags = [f for f, on in (("in front", w.focused), ("minimized", w.minimized),
-                                 ("maximized", w.maximized)) if on]
+                                 ("maximized", w.maximized), ("not responding: it has frozen", w.frozen)) if on]
         lines.append(f"{i}. {w.app}: {w.title}" + (f" ({', '.join(flags)})" if flags else ""))
     return "Open windows, front to back:\n" + "\n".join(lines)
 
@@ -670,7 +693,7 @@ def _grab_window(hwnd, rect, frame):
     from PIL import Image
     l, t, r, b = rect
     w, h = r - l, b - t
-    if w <= 0 or h <= 0:
+    if w <= 0 or h <= 0 or not _responds(hwnd):
         return None
     hdc_win = user32.GetWindowDC(hwnd)
     hdc = gdi32.CreateCompatibleDC(hdc_win)
@@ -873,6 +896,7 @@ def _target(window: str) -> Win:
     w, _ = find_window(window)
     if is_own(w):
         raise ComputerError(OWN)
+    _alive(w)
     if not focus(w.hwnd):
         raise ComputerError(f"Couldn't bring {w.label()} to the front, so I didn't touch the keyboard.")
     time.sleep(0.12)

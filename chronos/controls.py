@@ -219,6 +219,7 @@ def read(window: str | None = None, find: str = "", from_picture: bool = False) 
     w = _window(window)
     if w.minimized:
         raise ComputerError(f"{w.label()} is minimized; restore it first, then read it.")
+    computer._alive(w)
     computer.lit()
     r = _read(w, from_picture)
     return describe(r, find)
@@ -403,6 +404,7 @@ def act(window: str, raw) -> str:
     computer._need_windows()
     computer.dpi_aware()
     r, plan = _planned(window, raw)
+    computer._alive(r.win)
     wins = {w.hwnd for w in computer.list_windows()}
     done: list[str] = []
     for s, i in plan:

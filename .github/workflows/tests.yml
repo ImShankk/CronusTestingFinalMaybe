@@ -59,4 +59,5 @@ jobs:
       - name: Real windows
         env:
           CHRONOS_REAL_DESKTOP: "1"
-        run: python -m pytest tests/desktop -q -rA --durations=0
+        timeout-minutes: 5
+        run: python -u -m pytest tests/desktop -v -rA --durations=0 -o faulthandler_timeout=60

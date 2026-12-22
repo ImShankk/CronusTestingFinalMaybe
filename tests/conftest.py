@@ -41,6 +41,7 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "MANAGER", None)
     # what's been read, planned and moved is this test's own
     monkeypatch.setattr(controls, "_readings", {})
+    monkeypatch.setattr(controls, "_asked", {})
     monkeypatch.setattr(files, "_plans", {})
     monkeypatch.setattr(files, "LOG", files.MoveLog(tmp_path / "private" / "moves.json"))
 

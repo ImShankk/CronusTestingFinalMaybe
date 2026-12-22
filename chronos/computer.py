@@ -191,7 +191,7 @@ def is_own(w: Win) -> bool:
     those: the Allow button is in there."""
     title, app = w.title.strip().casefold(), w.app.casefold()
     return app == "chronos" or w.pid in (os.getpid(), os.getppid()) or \
-        app in _MAY_SHOW_CHRONOS and re.match(r"chronos( - |$)", title) is not None
+        app in _MAY_SHOW_CHRONOS and re.match(r"chronos( - | and \d+ more pages?|$)", title) is not None
 
 
 OWN = "That's my own window, so I don't click or type in it. The person answers my questions, not me."

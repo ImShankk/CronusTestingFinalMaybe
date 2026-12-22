@@ -58,12 +58,26 @@ def _holds(folder: Path) -> str:
     return ""
 
 
+OFF_LIMITS = "it's a system, private or settings file, or Chronos's own"
+
+
 def _guarded(p: Path, vault: str) -> str:
-    """Why this can't be moved, or moved to. "" if it can."""
+    """Why this folder or file can't be moved, or moved to. "" if it can."""
     if risk.inside(p, vault) or risk.inside(vault, p):
         return "it's part of Chronos's memory"
-    r = risk.classify_path(str(p), vault)
-    return "" if r.tier == risk.MEDIUM else "it's a system, private or settings file, or Chronos's own"
+    return "" if risk.classify_path(str(p), vault).tier == risk.MEDIUM and not risk.inside(p, ROOT) else OFF_LIMITS
+
+
+def _guarded_file(p: Path, vault: str, places: dict[Path, str]) -> str:
+    """The same for a file, quickly: where it is only has to be judged once
+    for each folder (`places`), and then its name."""
+    if p.parent not in places:
+        places[p.parent] = _guarded(p.parent / "a file.dat", vault)
+    if places[p.parent]:
+        return places[p.parent]
+    if p.name.startswith("."):                     # ~/.claude.json is protected by its exact address
+        return _guarded(p, vault)
+    return OFF_LIMITS if risk._steers(p) or risk._SENSITIVE_NAMES.search(str(p)) or risk._PRIVATE_NAMES.match(p.name) else ""
 
 
 _LIBRARIES = {"desktop", "documents", "downloads", "pictures", "music", "videos", "onedrive", "appdata", "favorites",
@@ -173,7 +187,7 @@ def plan(folder: str, groups, title: str = "", vault: str = "") -> str:
     except OSError as e:
         raise FilesError(f"Windows won't let me look in {base.name} ({e.strerror or e}).")
     by_fold = {n.casefold(): p for n, p in here.items()}
-    moves, skipped, taken, targets = [], [], set(), set()
+    moves, skipped, taken, targets, places = [], [], set(), set(), {}
 
     def skip(name, why):
         skipped.append((name, why))
@@ -221,7 +235,8 @@ def plan(folder: str, groups, title: str = "", vault: str = "") -> str:
                        else "it's hidden" if _hidden(p, st)
                        else "it's still downloading" if p.suffix.lower() in PARTIAL
                        else "it's one of Windows' own folders" if folder_ and _is_library(p)
-                       else (folder_ and _holds(p)) or _guarded(p, vault) or _guarded(new, vault)
+                       else (_holds(p) or _guarded(p, vault) or _guarded(new, vault) if folder_ else "")
+                       or _guarded_file(p, vault, places) or _guarded_file(new, vault, places)
                        or ("a new name has to keep the same ending" if rename and new.suffix.lower() != p.suffix.lower() else "")
                        or ("it would go inside itself" if folder_ and risk.inside(new, p) else ""))
                 if not why and os.path.normcase(new) == os.path.normcase(p) and new.name == p.name:

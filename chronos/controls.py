@@ -118,6 +118,7 @@ class Reading:
 
 
 _readings: dict[int, Reading] = {}                  # by window, newest last
+_asked: dict[str, int] = {}                         # which window each question was about
 
 
 def _clean(text, n: int = 160) -> str:
@@ -398,6 +399,9 @@ def phrase(ti: dict, after: bool = False) -> tuple[str, str]:
             raise ComputerError
         r, plan = _planned(str(ti.get("window") or ""), ti.get("steps"))
         win, where = _called(r.win), f"In {r.win.label()}:\n"
+        _asked[repr((ti.get("window"), ti.get("steps")))] = r.win.hwnd
+        while len(_asked) > 50:
+            _asked.pop(next(iter(_asked)))
         for _, i in plan:                           # three buttons called Delete: say which
             same = [x for x in r.items if x.n and x.kind == i.kind and _same(x.name, i.name)]
             if len(same) > 1:
@@ -433,6 +437,9 @@ def act(window: str, raw) -> str:
     computer._need_windows()
     computer.dpi_aware()
     r, plan = _planned(window, raw)
+    if _asked.pop(repr((window, raw)), r.win.hwnd) != r.win.hwnd:
+        raise ComputerError(f"A different window, {r.win.label()}, is in front since you were asked, so I left it. Name the "
+                            f"window more exactly and ask again.")
     computer._alive(r.win)
     wins = {w.hwnd for w in computer.list_windows()}
     done: list[str] = []

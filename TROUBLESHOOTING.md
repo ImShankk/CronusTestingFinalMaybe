@@ -133,6 +133,22 @@ After `checkpoint_idle_minutes` (default 10) of quiet and at least three new tur
 
 Windows blocks a normal program from typing into, clicking or focusing a window that runs as administrator (Task Manager, installers, an admin terminal). Chronos never runs as administrator and doesn't get around that protection, so do those steps yourself. Games in exclusive full screen also ignore it. If a window is on another virtual desktop, Chronos can't see it; switch to that desktop first. The Activity page's **Computer and screen** filter shows every attempt and its result.
 
+## Chronos can't find a button or field in an app
+
+It works by the names the app gives its parts (the ones screen readers use). Some apps give none, or leave some out:
+
+- Ask it to "read it from a picture". It then reads the words off the window with Windows' text recognition and can click on those. Icons without words can't be found this way; it can still look at the screen and click by position.
+- "Windows has no text recognition for your language": Settings › Time & language › Language & region › Add a language, and add English (or yours).
+- "Reading buttons and fields isn't available": a package didn't install. Close Chronos, run `setup.bat` again, and start it.
+- A password field is never filled in, by design. Type it yourself.
+- "The app has frozen": Windows says it isn't answering. Wait, or close it yourself (or ask Chronos to close it).
+
+## Files I had organised aren't where I expect
+
+**Activity › File moves** lists each batch: what went where, and what stayed and why. **Put all back** returns them. A file stays where it is if its old place has been taken by another file with the same name, or if it has been moved again since; move or rename the other one, then press it again. Chronos never deletes or overwrites a file while organising.
+
+If it said some weren't moved, the usual reason is that they're open in another program: close it and ask again.
+
 ## A screen picture comes out black or shows the wrong thing
 
 Some apps block screen capture (protected video, some games and graphics apps). For one window, Chronos captures the window itself, so things covering it don't matter. If that capture is blank it falls back to the screen area, and then anything on top shows too (it says so). A minimized window has nothing to capture; restore it first. To stop Chronos looking at the screen entirely, switch off **Let Chronos look at the screen** in Settings.

@@ -14,7 +14,7 @@ Engine (app.py: one loop, one inbox)
   ├─ brain: one warm Claude Code session for the conversation (brain)
   ├─ beside it: up to two more sessions, for tasks and unattended routines (tasks, routines)
   ├─ gate:  every tool call (risk → approvals → gate) → activity log
-  ├─ tools: reminders, routines, memory, Windows, screen (tools, computer)
+  ├─ tools: reminders, routines, memory, Windows, screen, files (tools, computer, controls, files)
   ├─ out:   voice (speakable → mouth) · captions and cards (bus) · notifications (webpush)
   └─ server (server, api): the desktop pages, and the phone app via Tailscale
 ```
@@ -92,10 +92,38 @@ Rules to keep when adding a tool:
 - If a yes should be remembered, give it a narrow key in `approvals.kind`, and
   teach `_still_good` that the key is allowed.
 - Decide what happens in background work. The default is refused. For tasks, that
-  means `tasks.need_for` and `tools.TASK_TOOLS`; if it brings in words from
+  means `tasks.need_for` and `tools.TASK_HANDS` or `TASK_FILES`; if it brings in words from
   outside, `risk.outside` too.
 - Add it to `selftest.ALWAYS_ASKED` if it must never go ahead by itself. An
   update that breaks one of those is undone.
+
+- If its input can be wrong in a way that only shows when it runs, add a check to
+  `gate.refusal`, which runs before you're asked. A malformed call never reaches you.
+
+## Working in apps, and with files
+
+Three ways to do something on the computer, surest first. The order is in
+`config.VOICE_DISCIPLINE`; the code doesn't force it.
+
+1. Direct: open an app, a file or a page, arrange a window, press a media key
+   (`computer.py`), move files (`files.py`).
+2. By name (`controls.py`), through UI Automation, or words read by Windows' text
+   recognition when the app describes nothing.
+3. Keys, then a picture and a click by position (`computer.py`).
+
+`controls.py` keeps the last reading of each window (`_readings`). A step carries
+a number and a name, and both must match the reading (`_planned`): once before
+you're asked, once before anything is touched. Each part is then looked at again
+before it's used. `Element` is what a part of a window looks like; `_Real` is
+Windows' version, and the tests have a pretend one. Everything that talks to
+another program runs on one helper thread (`_Helper`), which is left behind and
+replaced if that program hangs. `computer._responds` asks first, because drawing
+or moving a frozen window freezes whoever tries.
+
+`files.py`: `plan` → an exact list in memory → one question → `move`. The record
+is written before the first file moves, and undo works from the files themselves,
+so it's right even if Chronos stopped halfway. Only `os.rmdir` ever removes
+anything: a folder it made, if it's empty again.
 
 ## Who can talk to the engine
 
@@ -118,7 +146,7 @@ the app's memory.
 
 | File | Written by | If it's damaged |
 |---|---|---|
-| `reminders.json`, `routines.json`, `tasks.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
+| `reminders.json`, `routines.json`, `tasks.json`, `moves.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `history/`, `activity/` | one line per entry, only ever added to | the bad line is skipped |
@@ -154,5 +182,10 @@ any "no" after taking it ─ git reset --keep to the last good version, skip thi
 changed), and can't start a real Claude session. `test_flow.py` runs a whole
 simulated session; `test_tasks.py` runs tasks with a scripted Claude through the
 real gate. GitHub runs all of them
-on Windows and Linux without PyTorch; the voice, the GPU, real windows and the
-phone are checked by hand.
+on Windows and Linux without PyTorch; the voice, the GPU and the phone are
+checked by hand.
+
+`tests/desktop` works real windows: a throwaway form, Notepad, Edge, File
+Explorer, and an app frozen on purpose. An ordinary run skips it. GitHub runs it
+on a spare Windows desktop (the `desktop` job); here it needs
+`CHRONOS_REAL_DESKTOP=1` and your hands off the keyboard for a minute.

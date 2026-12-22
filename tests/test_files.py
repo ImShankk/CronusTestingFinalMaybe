@@ -302,6 +302,41 @@ def test_the_tools_themselves(down):
     assert call(tools.plan_files, folder=str(down), groups="everything")["is_error"]
 
 
+def test_the_quick_check_says_the_same_as_the_full_one(down, tmp_path):
+    home, vault = down.parent, down.parent / "Documents" / "vault"
+    folders = [home, down, home / "Documents", vault, vault / "People", home / ".ssh", home / ".claude", home / ".git" / "hooks",
+               home / "credentials", files.ROOT, files.ROOT / "chronos", files.ROOT / "state", home / "AppData" / "Roaming" / "x"]
+    names = ["a.txt", ".claude.json", "photo.JPG", "CLAUDE.md", "claude.md", "AGENTS.md", "settings.json", ".mcp.json", ".env", ".env.example", "id_rsa",
+             "server.pem", "passwords.xlsx", "secrets.txt", "token.json", "cookies", ".bashrc", "profile.ps1", ".gitconfig", "notes.md"]
+    places = {}
+    for d in folders:
+        for n in names:
+            p = d / n
+            assert bool(files._guarded_file(p, str(vault), places)) == bool(files._guarded(p, str(vault))), p
+    assert not files._guarded_file(home / "Documents" / "a.txt", str(vault), {})       # beside the vault is fine
+
+
+def test_a_very_full_folder_is_quick(down):
+    import time
+    for i in range(995):
+        (down / f"scan {i:04}.tif").write_text("x")
+    t = [time.perf_counter()]
+    lap = lambda: (t.append(time.perf_counter()), round(t[-1] - t[-2], 1))[1]
+    n = plan(down, [{"files": ["*.tif"], "to": "Scans"}])
+    took = [lap()]
+    assert "Moved all 995" in files.move(n)
+    took.append(lap())
+    assert "Put 995 back" in files.undo()
+    took.append(lap())
+    print("plan, move, undo:", took)
+    assert max(took) < 15
+    (down / "a.txt").write_text("x")
+    for i in range(files.MAX_FILES):
+        (down / f"more {i}.dat").write_text("x")
+    with pytest.raises(FilesError, match="at most 1000"):
+        plan(down, [{"files": ["*"], "to": "All"}])
+
+
 def test_the_record_keeps_the_last_moves_and_survives_damage(down):
     for i in range(files.KEEP_MOVES + 3):
         n = plan(down, [{"files": ["cat.jpg"], "to": "Pictures"}])

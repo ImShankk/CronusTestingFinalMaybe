@@ -320,6 +320,21 @@ def test_a_password_it_was_told_to_fill_in_isnt_written_down(pc):
     assert "4111" not in " ".join(said)
 
 
+def test_a_yes_is_for_the_window_that_was_asked_about(pc):
+    """Two of the same app: the other one comes to the front while you answer."""
+    pc.wins.append(Win(8, "Form", "form", 4242))
+    n = number(controls.read("8"), "Save")
+    controls.read("7")
+    ti = {"window": "form", "steps": [step(n, "Save")]}
+    gate.describe("mcp__chronos__use_window", ti)                  # asked about window 7
+    pc.wins.reverse()                                             # now 8 is in front
+    with pytest.raises(ComputerError, match="A different window"):
+        controls.act("form", ti["steps"])
+    assert not pc.log
+    gate.describe("mcp__chronos__use_window", ti)
+    assert "Pressed" in controls.act("form", ti["steps"])          # asked again, about this one
+
+
 def test_using_a_window_is_always_asked_and_never_remembered():
     from chronos import approvals
     use = risk.classify("mcp__chronos__use_window", {}, vault_dir="v")

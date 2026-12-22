@@ -30,6 +30,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | Phone reminders as real notifications, automatic updates, remembered approvals |
 | Dec 2026 | **Phase 1: safety and updates** (below) |
 | Dec 2026 | **Phase 2: task manager** (below) |
+| Dec 2026 | **Phase 3: better computer control and screen understanding** (below) |
 
 ### Phase 1: safety and updates
 
@@ -69,13 +70,34 @@ these files" note, which it ignored.
 Still to confirm on the real PC: the same by voice, a task using the connected
 accounts, the phone's buttons, and how much of the Claude plan a long task uses.
 
+### Phase 3: better computer control and screen understanding
+
+| Problem | Now |
+|---|---|
+| Using an app meant a picture sent to Claude and a click at a guessed spot | It reads the window's buttons, fields and lists by name, on this PC, and uses them by name |
+| The question said what Claude called the button | It says the button's real name, and only that button can be pressed |
+| After a click it had to look again to know what happened | It reports what changed in the window |
+| Reading an error took a picture | The words are read here; apps that describe nothing are read with Windows' text recognition |
+| Moving files meant shell commands, with no preview and no way back | A plan on screen, one yes for that exact list, nothing overwritten or deleted, and undo |
+| An app that had frozen could leave Chronos stuck looking at it | It says the app has frozen |
+| A question could be asked for something that then failed for a missing word | Calls are checked before you're asked |
+
+Tested on a real Windows desktop at GitHub, on every change: a form, Notepad,
+Edge, File Explorer, a page with thousands of parts, painted-on words, a frozen
+app, and buttons that must never be pressed. Rehearsed with the real Claude
+program: organising a folder in the conversation and as a task, putting it back,
+filling in a form, and planted instructions in a file name and in a window, which
+it ignored and mentioned.
+
+Still to confirm on the real PC: the same by voice, with the apps used every day
+(some describe themselves poorly), more than one monitor, and scaled displays.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **3. Better computer control and screen understanding** | Buttons and fields by name instead of by coordinates, file organising with undo, reading text off the screen locally | large, medium |
 | **4. Proactive help** | Schedule changes, clashes and PC warnings, with quiet hours, daily limits and no repeats. It suggests; it doesn't act | medium, low |
 | **5. Memory you control** | Review, delete and expire what it remembers; search by meaning | medium, low |
 | **6. Natural voice** | Interrupting by voice, better turn-taking | medium to large, high |
@@ -84,7 +106,9 @@ Each phase starts only when it's been agreed.
 
 ## Open problems
 
-- A task can't undo what it did before it was cancelled (file undo is phase 3).
+- A cancelled task leaves what it had already done. File moves can be put back
+  (Activity › File moves); other changes can't.
+- Icons without a name can only be clicked by position, from a picture.
 - A task's plan is written by Claude. If it asks for less than the job needs, the
   job ends partly done and says so.
 - Memory notes don't say where a fact came from, so something false in an email
@@ -114,6 +138,12 @@ Each phase starts only when it's been agreed.
   of the graphics card.
 - **A cut-off task isn't resumed by itself.** Half of it may already be done, and
   sending or moving something twice is worse than asking you.
+- **By name before by position.** Direct commands, then a window's own parts, then
+  keys, and a picture with a click last.
+- **No blanket yes to pressing buttons.** Filling and pressing is asked every time,
+  but once for a list of steps that belong together.
+- **Files are moved by Chronos's own code, not by shell commands**, so what you
+  approve is what happens and it can be undone.
 - **Track where a web address came from** (`trail.py`) instead of trying to spot
   bad ones. A search result or a site you named is fine; one that turned up in
   an email is a question.

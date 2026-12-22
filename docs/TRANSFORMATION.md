@@ -1,5 +1,9 @@
 # Chronos transformation: plan and status
 
+> The first build, kept as history. For what's next see
+> [CHRONOS_ROADMAP.md](../CHRONOS_ROADMAP.md); for how it works now see
+> [ARCHITECTURE.md](ARCHITECTURE.md).
+
 The working plan for turning Chronos from a voice assistant into a personal AI
 environment. Kept short and current: each phase is ticked off as it lands, with
 what was verified. Started 2026-12-20 from commit `9cc34bb` (tag

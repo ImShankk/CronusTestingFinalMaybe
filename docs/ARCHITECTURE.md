@@ -1,0 +1,120 @@
+# How Chronos is built
+
+For whoever changes it next. What it does is in the [README](../README.md);
+what's planned is in the [roadmap](../CHRONOS_ROADMAP.md).
+
+## The shape
+
+```
+Desktop app (desktop.py: windows, tray, updates)
+  │  starts, watches and restarts the engine; talks to it over 127.0.0.1
+  ▼
+Engine (app.py: one loop, one inbox)
+  ├─ in:    talk key + microphone (keys, ears) · typing · iPhone (phone)
+  ├─ brain: one warm Claude Code session (brain)
+  ├─ gate:  every tool call (risk → approvals → gate) → activity log
+  ├─ tools: reminders, routines, memory, Windows, screen (tools, computer)
+  ├─ out:   voice (speakable → mouth) · captions and cards (bus) · notifications (webpush)
+  └─ server (server, api): the desktop pages, and the phone app via Tailscale
+```
+
+The desktop app does no heavy work. The engine runs in a Windows job object, so
+it can't outlive the app. Exit code 0 from the engine means "goodbye" and closes
+the app; anything else is a crash and it's started again. An engine the app
+stopped on purpose is marked first, so its exit is never read as goodbye.
+
+Typed sessions (`chronos.bat chat`) are ordinary Claude Code sessions with
+Chronos's tools (`python -m chronos mcp`), a separate process that shares the
+same files. Claude Code's own permission prompts apply there.
+
+## One turn
+
+1. Speech becomes text locally, or text arrives from a window or the phone.
+2. `app.handle_text`: a waiting question gets the words first, then the instant
+   commands (`console.py`), then Claude.
+3. `brain.ask` streams sentences. Each is spoken as soon as it's complete.
+4. A tool call goes to the gate, and may stop there for your answer.
+5. Everything said is saved to history. Every decision goes to the activity log.
+
+New speech cancels the running turn. Background work (memory checkpoints,
+routines) uses the same session when nothing else is happening and gives way
+the moment you speak.
+
+## Permissions
+
+`Brain._route` (a hook that runs before every tool) → `Chronos._gate` (`app.py`) → your answer.
+
+| File | Its job |
+|---|---|
+| `risk.py` | Fixed rules: a tool call in, a tier out (low, medium, high) with the reason. Unknown tools are high |
+| `trail.py` | Which web addresses came from a search or from you. Reset with the session |
+| `approvals.py` | What a yes to a medium-risk question covers from then on. High risk never gets a key here |
+| `gate.py` | The spoken question, and what counts as a yes. `judge_overheard` is the stricter version for an always-on microphone |
+| `activity.py` | The log, with keys and passwords masked |
+
+Rules to keep when adding a tool:
+
+- Give it a tier in `risk.py`. Leave it out and it's high.
+- If a yes should be remembered, give it a narrow key in `approvals.kind`, and
+  teach `_still_good` that the key is allowed.
+- Decide what happens in background work. The default is refused.
+- Add it to `selftest.ALWAYS_ASKED` if it must never go ahead by itself. An
+  update that breaks one of those is undone.
+
+## Who can talk to the engine
+
+It listens on 127.0.0.1 only.
+
+| Who | How it proves itself | What it can do |
+|---|---|---|
+| Chronos's windows | this launch's key, after the `#` in their address (or from the desktop app's bridge) | everything in the app |
+| A browser window (`chronos.bat browser`) | a one-time ticket, good for two minutes, swapped for the key | the same |
+| Typed sessions | the lesser key in `state/face.json` | show a card, show the face, close |
+| The phone, via Tailscale | its paired device's cookie | the phone pages and requests only |
+| Anything else on the PC | nothing | see that Chronos is running, and whether it's busy |
+
+The full key is never in a page, a file, the log, or the environment of commands
+Chronos runs. This keeps ordinary programs and web pages out. It can't stop
+malicious software already running under your Windows account, which could read
+the app's memory.
+
+## Files in `state/`
+
+| File | Written by | If it's damaged |
+|---|---|---|
+| `reminders.json`, `routines.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
+| `approvals.json` | `approvals.py` | nothing is approved; it asks again |
+| `update.json` | `update.py` | treated as no update in progress |
+| `history/`, `activity/` | one line per entry, only ever added to | the bad line is skipped |
+| `memory.db` | `memory.py` | deleted and rebuilt from the vault |
+
+A file that can't be read (as opposed to a damaged one) raises an error rather
+than looking empty, so it can't be overwritten with nothing. An entry that makes
+no sense is skipped and left in place.
+
+## Updates
+
+```
+every 20 min ─ new version? ─ tests passed on GitHub? ─ no local edits? ─ take it
+   ─ install packages ─ self-test in another process ─ wait for 3 quiet minutes
+   ─ restart the engine silently ─ up for 3 minutes? ─ keep it
+any "no" after taking it ─ git reset --keep to the last good version, skip this one
+```
+
+- `state/update.json` records what's being tried and what to go back to. A
+  second update arriving before the first is proven keeps the older, proven one
+  as the way back.
+- When the desktop app's own files changed, only an app running them can
+  confirm the update. A version that's launched three times without staying up is
+  undone at the next launch.
+- `git reset --keep` refuses if it would lose an edit of yours.
+- Pushing to `main` is what ships. Push to another branch first and let the
+  tests run there.
+
+## Tests
+
+`python -m pytest tests`. They never touch your real settings or state
+(`conftest.py` points both at temporary files, and fails the run if either
+changed). `test_flow.py` runs a whole simulated session. GitHub runs all of them
+on Windows and Linux without PyTorch; the voice, the GPU, real windows and the
+phone are checked by hand.

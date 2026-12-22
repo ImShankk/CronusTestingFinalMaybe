@@ -21,7 +21,7 @@ from chronos.speakable import speakable  # noqa: E402
 OUT = ROOT / "state" / "voicelab"
 AUDIO = OUT / "audio"
 REFS = OUT / "refs"
-HOME = Path(os.environ["USERPROFILE"]) / ".chronos"
+HOME = Path.home() / ".chronos"
 LAB = HOME / "voicelab"
 
 LINES = [

@@ -247,3 +247,12 @@ def test_a_restart_nobody_asked_for_makes_no_sound(chronos, monkeypatch):
         assert said == ["Reminder: stretch."]
 
     asyncio.run(scenario())
+
+
+def test_the_health_page_says_how_updates_are_going(chronos, monkeypatch):
+    from chronos import update
+    from chronos.api import DesktopApi
+    monkeypatch.setattr(update, "record", lambda root=None: {"status": "undone", "why": "went back to abc1234: it never came up",
+                                                             "checked": 5.0})
+    u = DesktopApi(chronos)._health()["update"]
+    assert u["status"] == "undone" and "went back" in u["why"] and u["checked"] == 5.0 and u["on"] is True

@@ -72,7 +72,26 @@ The time to first word is roughly: transcription + Claude's first sentence (1 to
 
 ## The face says "Chronos is resting"
 
-The face lost the voice line: Chronos isn't running or crashed. Start it again. If the browser shows nothing, open `http://127.0.0.1:8790/` yourself.
+The face lost the voice line: Chronos isn't running or crashed. Start it again.
+
+## A window says "Chronos needs reopening"
+
+That window doesn't have this launch's key, so it can't show or do anything. It happens once after an update that changes the desktop app, and whenever you open Chronos's address in a browser yourself. Quit Chronos from its icon by the clock, then start it again.
+
+## An update went wrong
+
+Chronos normally notices and goes back by itself; **Health › Updates** in the full window (and lines starting `[update]` in `state/chronos.log`) say what happened. To go back by hand, in the Chronos folder:
+
+```
+git log --oneline -5
+git reset --keep THE_VERSION_THAT_WORKED
+```
+
+It would then update again, so also set `"auto_update": false` in `chronos.json` until there's a fix. If it says "this folder has edits of its own", `git status` shows which file: Chronos won't update over your changes.
+
+## A card says a file was damaged
+
+The list it names was put back from its second copy, and the damaged file is kept next to it in `state/` as `.damaged.json`. Check that nothing's missing. If it keeps happening, check the disk (`chkdsk`).
 
 ## "Chronos already seems to be running"
 
@@ -80,7 +99,7 @@ Another copy holds the face port, usually one started with `chronos.bat browser`
 
 ## Reminders didn't fire
 
-Reminders are spoken only while the voice line is running; missed ones are announced at the next launch. Inspect `state/reminders.json`. Times are in `timezone` from `chronos.json`.
+Reminders are spoken only while the voice line is running; missed ones are announced at the next launch. Inspect `state/reminders.json`; an entry that makes no sense is skipped, and the log says so. Times are in `timezone` from `chronos.json`.
 
 ## Typed sessions don't have the chronos tools
 
@@ -93,6 +112,14 @@ The brain re-aligns its message stream after every interruption, and rebuilds th
 ## Chronos still asks after "stop asking for permission"
 
 By design. That phrase only covers ordinary changes (medium risk). Deleting, installing, downloading, sending, publishing, registry, system or security settings, credentials, and Chronos's own code and permission rules are high risk and are always asked; the question says why ("this one deletes files"). The tiers are fixed rules in `chronos/risk.py`. The full window's **Activity** page shows every decision, its tier, and who made it.
+
+## Chronos ignores my "yes" in hands-free mode
+
+When the microphone is always on, anyone or anything in the room could say "okay". So a high-risk question needs its name: "Chronos, yes". Clicking Allow, the phone, and holding the talk key work as before. For ordinary questions say "yes" or "go ahead"; "okay" and "sure" aren't clear enough.
+
+## It asks again about something I already allowed
+
+A yes is remembered for one folder, one app, one website, or a command that only looks at things. Running code, chained commands and everything high-risk are asked each time. Broader approvals from before December 2026 were dropped, so some questions come back once.
 
 ## Memory search misses something, or seems out of date
 

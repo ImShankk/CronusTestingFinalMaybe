@@ -9,7 +9,7 @@ Chronos knows exactly what it's playing, so it can take that back out:
   Echo     learns how the speakers and the room change the voice on its way
            to the microphone, subtracts that, and turns down what's left
 
-Plain numpy, on the processor: about 1% of one core, and only while
+Plain numpy, on the processor: about 3% of one core, and only while
 something's playing. Nothing is recorded: it works on the last second or so
 in memory.
 
@@ -161,6 +161,7 @@ class Echo:
         self.off = 0                                 # how far it has been moved
         self.slips = 0
         self._X = np.zeros((PARTS, f), complex)      # what was played lately
+        self._loud = np.zeros((PARTS, f))            # ...and how loud that was
         self._W = np.zeros((PARTS, f), complex)      # what the room does to it
         self._P = np.ones((PARTS, f))                # ...and how unsure that is
         self._x = np.zeros(2 * N)
@@ -177,46 +178,67 @@ class Echo:
         self.level = 0.0                             # how loud the echo is, by its own account
 
     def clean(self, mic: np.ndarray, played: np.ndarray) -> np.ndarray:
+        """numpy lets other threads have Python during every Fourier transform,
+        and any step on more than 500 numbers. If one of them is busy, it's a
+        millisecond before this one gets it back, and there are only 16 for all
+        of this. So the transforms are done together where they can be, and the
+        rest a row at a time."""
         # 1: what should have come back, and what did
         self._x = np.concatenate([self._x[N:], played])
         self._X = np.roll(self._X, 1, axis=0)
         self._X[0] = np.fft.rfft(self._x)
-        y = np.fft.irfft((self._X * self._W).sum(0))[N:]
-        if self._follow(mic, y):
-            y = np.fft.irfft((self._X * self._W).sum(0))[N:]
+        self._loud = np.roll(self._loud, 1, axis=0)
+        self._loud[0] = _power(self._X[0])
+        y, should = self._expected()
+        if self._follow(mic, y, should):
+            y, _ = self._expected()
         e = mic - y
-        E = np.fft.rfft(np.concatenate([np.zeros(N), e]))
-        # 2: learn from the difference, less when somebody else is talking
-        self._noise = .7 * self._noise + .3 * np.abs(E) ** 2
-        PX = self._P * np.abs(self._X) ** 2
-        mu = 1 / (PX.sum(0) + .2 * self._noise + 1e-9)
-        g = np.fft.irfft(self._P * self._X.conj() * mu * E, axis=1)
-        g[:, N:] = 0
-        a = .9984 if np.abs(self._x).max() > 1e-4 else 1.0       # nothing's playing: nothing to unlearn
-        self._W = a * (self._W + np.fft.rfft(g, axis=1))
-        self._P = a * a * (1 - .5 * PX * mu) * self._P + (1 - a * a) * np.abs(self._W) ** 2
-        # 3: turn down what's still explained by the voice (and only that)
         self._e = np.concatenate([self._e[N:], e])
         self._y = np.concatenate([self._y[N:], y])
-        S = np.fft.rfft(self._e * self._window)
-        self._E = .55 * self._E + .45 * np.abs(S) ** 2
-        self._Y = .55 * self._Y + .45 * np.abs(np.fft.rfft(self._y * self._window)) ** 2
+        E, S, Y = np.fft.rfft(np.stack([np.concatenate([np.zeros(N), e]), self._e * self._window, self._y * self._window]))
+        # 2: learn from the difference, less when somebody else is talking
+        self._noise = .7 * self._noise + .3 * _power(E)
+        PX = self._P * self._loud
+        mu = 1 / (PX.sum(0) + .2 * self._noise + 1e-9)
+        back = np.empty((PARTS + 1, N + 1), complex)             # (the last is what comes out, from 3)
+        muE = (mu * E).conj()
+        for i in range(PARTS):
+            back[i] = (self._X[i] * muE).conj() * self._P[i]
+        # 3: turn down what's still explained by the voice (and only that)
+        self._E = .55 * self._E + .45 * _power(S)
+        self._Y = .55 * self._Y + .45 * _power(Y)
         seen = self._E / (self._Y + 1e-9)
         left = np.where(seen < self._left, .86 * self._left + .14 * seen, np.minimum(self._left * 1.016, seen))
         self._left = np.where(self._Y > 1e-5, left, self._left)
         self._R = np.maximum(self._left * self._Y, .63 * self._R)
         gain = np.maximum(1 - 3 * self._R / (self._E + 1e-9), .05)
         self._gain = np.where(gain > self._gain, .4 * self._gain + .6 * gain, gain)
-        out = np.fft.irfft(S * self._gain) * self._window
+        back[PARTS] = S * self._gain
+        back = np.fft.irfft(back, axis=1)
+        out, g = back[PARTS] * self._window, back[:PARTS]
+        g[:, N:] = 0
+        a = .9984 if np.abs(self._x).max() > 1e-4 else 1.0       # nothing's playing: nothing to unlearn
+        g = np.fft.rfft(g, axis=1)
+        PX *= mu
+        for i in range(PARTS):
+            W, P = self._W[i], self._P[i]
+            W += g[i]
+            W *= a
+            P *= a * a * (1 - .5 * PX[i])
+            P += (1 - a * a) * _power(W)
         done = out[:N] + self._ola
         self._ola = out[N:]
         self.level = max(float(np.sqrt(np.mean(y * y))), .8 * self.level)
         return done.astype(np.float32)
 
-    def _follow(self, mic: np.ndarray, y: np.ndarray) -> bool:
+    def _expected(self) -> np.ndarray:
+        """What should come back by the filter as it is, and by the known one."""
+        W = self._W if self._known is None else self._known
+        return np.fft.irfft(np.stack([(self._X * self._W).sum(0), (self._X * W).sum(0)]))[:, N:]
+
+    def _follow(self, mic: np.ndarray, y: np.ndarray, should: np.ndarray) -> bool:
         """Has the echo moved? True if the filter was moved with it."""
         known = self._known
-        should = y if known is None else np.fft.irfft((self._X * known).sum(0))[N:]
         self._came = np.concatenate([self._came[N:], mic])
         self._should = np.concatenate([self._should[N:], should])
         if float(np.mean(should * should)) < 1e-7:
@@ -285,6 +307,10 @@ class Echo:
         if c[k] < .4:
             return 0, False
         return (k - SLIP, True) if c[k] > c[SLIP] + .02 else (0, True)
+
+
+def _power(x: np.ndarray) -> np.ndarray:
+    return x.real ** 2 + x.imag ** 2
 
 
 def delay(mic: np.ndarray, played: np.ndarray, before: int = 960, after: int = 12000) -> int | None:

@@ -318,6 +318,8 @@ class RoutineBrain:
                                                                  "text": "9:00 standup\n14:00 dentist"})
         if self.mode == "hang":
             await asyncio.sleep(60)
+        while self.mode == "wait":
+            await asyncio.sleep(.01)
         if self.mode == "error":
             yield "error", "usage limit reached"
         yield "say", self.reply
@@ -441,7 +443,8 @@ def test_away_detection_off_speaks_right_away(tmp_path, monkeypatch):
 
 
 def test_the_scheduler_runs_due_routines_and_skips_stale_ones(tmp_path, monkeypatch):
-    a = _app(tmp_path, monkeypatch)
+    brain = RoutineBrain(mode="wait")
+    a = _app(tmp_path, monkeypatch, brain)
     now = a.now()
     due = _routine(a, name="Due", when=now + timedelta(seconds=30))
     stale = _routine(a, name="Stale", when=now + timedelta(seconds=30))
@@ -457,6 +460,7 @@ def test_the_scheduler_runs_due_routines_and_skips_stale_ones(tmp_path, monkeypa
         assert a.alone and a.alone[0].id == due.id        # one that runs on its own needn't wait for that
         assert [t["title"] for t in a.bus.snapshot()["tasks"]] == ["Due"] and a.bus.snapshot()["quiet_s"] == 0
         assert not a._turn_running()
+        brain.mode = "ok"
         await a.alone[1]
         assert a.routines.notices() and a.bus.snapshot()["tasks"] == []
         await a._routine_tick()                           # ...but its result does

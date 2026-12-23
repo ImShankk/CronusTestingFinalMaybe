@@ -152,7 +152,7 @@ the real vault.
 | A yes could have been its own voice | One that starts while it's talking never approves anything, whatever the risk |
 | Health always showed the speech recognition's device as missing | It shows it, and whether it can be interrupted |
 
-No new packages, and nothing more on the graphics card: about 3% of one processor
+No new packages, and nothing more on the graphics card: about 4% of one processor
 core while it talks, less when it's quiet.
 
 Tested with recorded speech in simulated rooms and simulated Windows sound devices,

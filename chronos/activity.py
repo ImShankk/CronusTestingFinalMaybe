@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from chronos.config import STATE_DIR
+from chronos.history import read_lines
 from chronos.reminders import _replace, _write_through
 
 ACT_DIR = STATE_DIR / "activity"
@@ -82,7 +83,7 @@ def recent(limit: int = 300, directory: Path | None = None) -> list[dict]:
     d = directory or ACT_DIR
     out: list[dict] = []
     for f in sorted(d.glob("*.jsonl"), reverse=True) if d.exists() else []:
-        for line in reversed(f.read_text(encoding="utf-8", errors="replace").splitlines()):
+        for line in reversed(read_lines(f)):
             try:
                 out.append(json.loads(line))
             except ValueError:
@@ -103,7 +104,7 @@ def blank(match, gone: str, directory: Path | None = None) -> int:
     for p in sorted(d.glob("*.jsonl")) if d.exists() else []:
         with _lock:
             out, changed = [], False
-            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            for line in read_lines(p):
                 try:
                     e = json.loads(line)
                     hit = isinstance(e, dict) and match(e)

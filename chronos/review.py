@@ -24,7 +24,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from chronos import memory, risk
+from chronos import history, memory, risk
 from chronos.config import STATE_DIR
 from chronos.log import log
 from chronos.reminders import _replace, _write_through
@@ -66,7 +66,7 @@ class Learned:
     def _read(self) -> list[dict]:
         out = []
         try:
-            for line in self.path.read_text(encoding="utf-8").splitlines():
+            for line in history.read_lines(self.path):
                 try:
                     e = json.loads(line)
                     float(e["t"]), str(e["note"]), list(e["new"])

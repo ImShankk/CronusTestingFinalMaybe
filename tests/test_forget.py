@@ -218,6 +218,8 @@ def test_put_back_restores_every_byte(index, vault, tmp_path):
     now = time.time()
     for i, (you, reply) in enumerate([("Hi", "Hello."), ("My dentist is Dr Novak", "Got it."), ("Bye", "Bye.")]):
         said(now - 300 + i * 100, you, reply)
+    for p in history.HIST_DIR.glob("*"):                                   # as Python writes them on Windows
+        p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     before = {p: p.read_bytes() for p in list(vault.rglob("*.md")) + list(history.HIST_DIR.glob("*"))}
     f = forget.find(index, "dentist")
     done = forget.forget(index, {"find": f.id})
@@ -229,6 +231,21 @@ def test_put_back_restores_every_byte(index, vault, tmp_path):
     assert not forget.recent() and index.search("Novak")
     with pytest.raises(forget.ForgetError):
         forget.put_back(index, done.id)
+
+
+@pytest.mark.parametrize("odd", ["\u2028", "\u2029", "\x85", "\x0c", "\x0b"])
+def test_odd_line_separators_hide_nothing(index, vault, tmp_path, odd):
+    """Text copied from a web page can have these in it."""
+    history.record(f"Zebedee called{odd}about the zither", f"Noted{odd}zither")
+    activity.record("tool", tool="Read", what=f"a page{odd}about Zebedee")
+    (vault / "Car.md").write_bytes(((vault / "Car.md").read_bytes().decode() + f"- Zebedee{odd}borrowed it\r\n- Blue\r\n").encode())
+    before = {p: p.read_bytes() for p in [*vault.rglob("*.md"), *history.HIST_DIR.glob("*")]}
+    assert history.recent()[-1]["chronos"] == f"Noted{odd}zither"
+    done = forget.forget(index, {"find": forget.find(index, "Zebedee").id})
+    left = everywhere(tmp_path)
+    assert "zebedee" not in left and "zither" not in left, done.said
+    forget.put_back(index, done.id)
+    assert {p: p.read_bytes() for p in before} == before
 
 
 def test_put_back_into_a_note_that_changed_meanwhile(index, vault):

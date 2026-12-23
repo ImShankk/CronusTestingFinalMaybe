@@ -217,7 +217,7 @@ def _in_words(title: str, head: str, text: str) -> str:
 
 def conversation_chunks(path: Path) -> list[tuple[str, str]]:
     out = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in history.read_lines(path):
         try:
             turn = json.loads(line)
         except ValueError:

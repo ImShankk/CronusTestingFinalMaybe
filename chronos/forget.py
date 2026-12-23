@@ -401,10 +401,15 @@ def _raw(p: Path) -> str:
         return f.read()
 
 
+def _bare(line: str) -> str:
+    """Without whatever ends it."""
+    return (line.splitlines() or [""])[0]
+
+
 def _still_there(lines: list[str], c: Thing) -> int:
     """Where these lines are now, or -1 if they've changed."""
     want = c.text.split("\n")
-    here = lambda i: [x.rstrip("\r\n") for x in lines[i:i + len(want)]] == want
+    here = lambda i: [_bare(x) for x in lines[i:i + len(want)]] == want
     if here(c.at):
         return c.at
     return next((i for i in range(len(lines) - len(want) + 1) if here(i)), -1)
@@ -635,14 +640,14 @@ def put_back(index: memory.MemoryIndex, rid: str, *, tasks=None) -> str:
             lines = _raw(p).splitlines(keepends=True) if p.exists() else []
             end = "\n" if lines and not any(y.endswith("\r\n") for y in lines) else ""     # its endings were changed since
             for c in x["cuts"]:                          # first to last, so each lands on its old line number
-                at, same = min(c["at"], len(lines)), c["after"].rstrip("\r\n")
-                here = [i for i, y in enumerate(lines) if y.rstrip("\r\n") == same]
+                at, same = min(c["at"], len(lines)), _bare(c["after"])
+                here = [i for i, y in enumerate(lines) if _bare(y) == same]
                 if at and here and at - 1 not in here:   # the note's changed: after the same line as before
                     at = min(here, key=lambda i: abs(i + 1 - c["at"])) + 1
-                back = [y.rstrip("\r\n") + end if end else y for y in c["text"].splitlines(keepends=True)]
-                if at and not lines[at - 1].endswith("\n"):
+                back = [_bare(y) + end if end and y.endswith("\n") else y for y in c["text"].splitlines(keepends=True)]
+                if at and lines[at - 1] == _bare(lines[at - 1]):          # the last line, with nothing to end it
                     lines[at - 1] += end or "\r\n"
-                if at < len(lines) and not back[-1].endswith("\n"):
+                if at < len(lines) and back[-1] == _bare(back[-1]):
                     back[-1] += end or "\r\n"
                 lines[at:at] = back
             p.parent.mkdir(parents=True, exist_ok=True)

@@ -32,13 +32,20 @@ def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: 
         pass
 
 
+def read_lines(path: Path) -> list[str]:
+    """One entry a line, as it's on disk. Only a line feed ends an entry:
+    splitlines() would also break one at the odd separators that turn up in
+    text copied from web pages, and neither half could be read."""
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+        return [x for x in f.read().split("\n") if x.strip()]
+
+
 def recent(limit: int = 200, directory: Path | None = None) -> list[dict]:
     """The newest `limit` turns, oldest first."""
     d = directory or HIST_DIR
     out: list[dict] = []
     for f in sorted(d.glob("*.jsonl"), reverse=True) if d.exists() else []:
-        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
-        for line in reversed(lines):
+        for line in reversed(read_lines(f)):
             try:
                 out.append(json.loads(line))
             except ValueError:
@@ -61,7 +68,7 @@ def every(directory: Path | None = None):
     for f in sorted(d.glob("*.jsonl")) if d.exists() else []:
         if not _DAY.fullmatch(f.stem):
             continue
-        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in read_lines(f):
             if _t(line) is not None:
                 yield f.stem, json.loads(line)
 
@@ -69,10 +76,9 @@ def every(directory: Path | None = None):
 def lines(day: str, times: set[float], directory: Path | None = None) -> list[str]:
     """These turns, exactly as they're written."""
     try:
-        text = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8")
+        return [x for x in read_lines((directory or HIST_DIR) / f"{day}.jsonl") if _t(x) in times]
     except OSError:
         return []
-    return [x for x in text.splitlines() if _t(x) in times]
 
 
 def _save(day: str, keep: list[str], directory: Path | None) -> None:
@@ -88,15 +94,14 @@ def _save(day: str, keep: list[str], directory: Path | None) -> None:
 
 def remove(day: str, times: set[float], directory: Path | None = None) -> None:
     with _lock:
-        text = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8")
-        _save(day, [x for x in text.splitlines() if _t(x) not in times], directory)
+        _save(day, [x for x in read_lines((directory or HIST_DIR) / f"{day}.jsonl") if _t(x) not in times], directory)
 
 
 def restore(day: str, back: list[str], directory: Path | None = None) -> None:
     """Put turns back in their place in the day."""
     with _lock:
         try:
-            have = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8").splitlines()
+            have = read_lines((directory or HIST_DIR) / f"{day}.jsonl")
         except OSError:
             have = []
         _save(day, sorted(have + [x for x in back if x not in have], key=lambda x: _t(x) or 0), directory)

@@ -44,6 +44,7 @@ BLOCK = 960            # 40ms at 24kHz
 SYNTH_LOCK = threading.Lock()   # one voice model; the phone's voice takes turns with this one
 LOOK_S, LOOK_MAX_S = 1, 8       # no speakers: look again after this long, then less often (and only to say something)
 GPU_AGAIN_S = 300      # the graphics card was full: use the processor for this long, then try it again
+STOOD_STILL = .25      # seconds: the player looks far more often than this
 IDLE_BLOCK = 240       # 10ms of silence while idle: new speech waits at most this long
 
 
@@ -243,7 +244,7 @@ class Mouth:
         self.played = None                # echo.Played, while the microphone is always on
         self.saying = ""                  # the sentence you're hearing now...
         self.said: collections.deque = collections.deque(maxlen=6)   # ...and the last few
-        self._held_until = 0.0
+        self._held_until = self._looked = 0.0     # ...and when the player last looked at it
         self._stream = None
         self._waits, self._again_at = 0, 0.0      # times there was no output, and when to look again
         threading.Thread(target=self._synth_loop, name="mouth-synth", daemon=True).start()
@@ -303,6 +304,16 @@ class Mouth:
         """Somebody's talking: stop where it is, ready to carry on. It wears
         off by itself unless it's renewed, so nothing can leave it holding."""
         self._held_until = max(self._held_until, time.monotonic() + seconds)
+
+    def _still(self) -> bool:
+        """The player asks, every few hundredths of a second. If the whole PC
+        stood still for a moment, nobody could renew it: that time doesn't
+        count, or half a word would slip out on top of you."""
+        now = time.monotonic()
+        gap, self._looked = now - self._looked, now
+        if gap > STOOD_STILL and self._held_until > now - gap:
+            self._held_until += gap
+        return now < self._held_until
 
     def release(self) -> None:
         self._held_until = 0.0
@@ -445,10 +456,11 @@ class Mouth:
     def _play(self):
         silence = np.zeros(IDLE_BLOCK, dtype=np.float32)
         while not self._stop.is_set():
+            still = self._still()
             try:
                 gen, audio, on_start = self._audio_q.get(timeout=0.005)
             except queue.Empty:
-                if self._ticking and not self.speaking and not self.held:
+                if self._ticking and not self.speaking and not still:
                     end = self._tick_pos + IDLE_BLOCK
                     if end > self._tick.size:
                         self._tick_pos, end = 0, IDLE_BLOCK
@@ -457,7 +469,7 @@ class Mouth:
                 elif self._stream is not None:
                     self._write(silence)          # keep the device warm, no pops
                 continue
-            while self.held and gen == self._gen and not self._stop.is_set():
+            while self._still() and gen == self._gen and not self._stop.is_set():
                 self._write(silence)              # you're talking: don't start on top of you
             if gen != self._gen:
                 continue
@@ -472,7 +484,7 @@ class Mouth:
             i, paused = 0, False
             while i < audio.size and gen == self._gen and not self._stop.is_set():
                 block = audio[i:i + BLOCK]       # the last one may be short; no padding
-                if self.held:
+                if self._still():
                     self._write(silence if paused else block * np.linspace(1, 0, block.size, dtype=np.float32))
                     paused = True
                     continue

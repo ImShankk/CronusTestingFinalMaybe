@@ -40,6 +40,7 @@ class Desk:
         self.broken = False
         self.opened = 0
         self.hiccup_s = 0.0                                        # the speakers lose this long at the next write
+        self.behind = []                                           # (when, how far behind the app's listening was)
 
     def now(self) -> float:
         return time.perf_counter() - self.t0
@@ -53,6 +54,14 @@ class Desk:
     def loud(self, a: float, b: float) -> bool:
         """Did anything come out of the speakers between these times?"""
         return bool(np.abs(self.air[int(a * 24000):int(b * 24000)]).max(initial=0) > .01)
+
+    def story(self, t0: float, s: float = 3.0) -> str:
+        """What came out from half a second before t0, and how the listening kept up: for when a test fails."""
+        steps = [k / 20 - .5 for k in range(int((s + .5) * 20))]
+        late = [(t - t0, b) for t, b in self.behind if -.5 <= t - t0 < s]
+        return (f"heard from the speakers at {[round(k, 2) for k in steps if self.loud(t0 + k, t0 + k + .05)]}; "
+                f"listening behind by {[(round(t, 2), round(b, 2)) for t, b in late[::6]]}, "
+                f"at most {max((b for _, b in self.behind), default=0):.2f} s in all")
 
     def silent_for(self) -> float:
         """How long the speakers have been quiet."""
@@ -93,6 +102,7 @@ class Desk:
                 if desk.broken:
                     raise OSError("no such microphone")
                 self.m = int(desk.now() * RATE)
+                self.ready = np.zeros(0, np.float32)
 
             def start(self):
                 pass
@@ -104,10 +114,15 @@ class Desk:
                 return 0 if desk.broken else max(0, int((desk.now() - desk.in_s) * RATE) - self.m)
 
             def read(self, n):
-                while self.read_available < n:
+                while (there := self.read_available) < n:
                     time.sleep(.002)
-                m, self.m = self.m, self.m + n
-                return desk.hear(m, n)[:, None], False
+                if self.ready.size < n:        # everything there is, in one go: a sound card's work isn't the app's
+                    more = (there - self.ready.size) // 2 * 2
+                    self.ready = np.concatenate([self.ready, desk.hear(self.m + self.ready.size, more)])
+                x, self.ready = self.ready[:n], self.ready[n:]
+                self.m += n
+                desk.behind.append((desk.now(), self.read_available / RATE))
+                return x[:, None], False
 
         return types.SimpleNamespace(OutputStream=Out, InputStream=In, query_hostapis=lambda: [], query_devices=lambda: [],
                                      _terminate=lambda: None, _initialize=lambda: None)

@@ -367,6 +367,24 @@ def test_held_and_released(mouth):
     assert not mouth.held and not mouth.speaking
 
 
+def test_nothing_slips_out_after_the_pc_stood_still(mouth, monkeypatch):
+    mouth.say("One.")
+    time.sleep(.2)
+    write, wrote = mouth._write, []
+
+    def frozen(block):                       # the PC stops for a second, just after you began to speak
+        wrote.append((time.monotonic(), bool(np.abs(block).max() > .01)))
+        if len(wrote) == 4:
+            time.sleep(1)
+        write(block)
+    mouth.hold(.5)
+    monkeypatch.setattr(mouth, "_write", frozen)
+    time.sleep(2)
+    back = next(t for (was, _), (t, _) in zip(wrote, wrote[1:]) if t - was > .9)
+    after = [t - back for t, loud in wrote if loud and t >= back]
+    assert .2 < after[0] < .6                # it still had that long to be renewed, and then carries on by itself
+
+
 def test_it_carries_on_from_a_gap_between_words():
     a = np.ones(48000, np.float32)
     a[24000:25500] = 0
@@ -592,7 +610,7 @@ def test_a_conversation_at_the_desk(desk, busy):
         desk.talk(sound("wait"))                                            # a real interruption
         await until(lambda: len(app.brain.asked) == 2, 8)
         assert "They cut your last reply off" in app.brain.asked[1] and app.brain.asked[1].endswith(WORDS["wait"])
-        assert not desk.loud(t0 + 1.0, t0 + sound("wait").size / RATE)      # it had gone quiet to listen
+        assert not desk.loud(t0 + 1.0, t0 + sound("wait").size / RATE), desk.story(t0)      # it had gone quiet to listen
         await asyncio.sleep(1.5)
         desk.talk(sound("stop"))
         await until(lambda: not app.mouth.speaking, 6)

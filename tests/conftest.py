@@ -15,6 +15,18 @@ def _private_files() -> dict:
             if f.is_file() and not f.name.startswith(("chronos.log", "memory.db"))}
 
 
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """A test that fails shows what Chronos wrote in its log."""
+    out = yield
+    if out.excinfo:
+        from chronos import log
+        if log._file and not log._file.closed:
+            log._file.flush()
+            said = Path(log._file.name).read_text(encoding="utf-8").splitlines()[-60:]
+            item.add_report_section("call", "Chronos's log", "\n".join(said))
+
+
 @pytest.fixture(autouse=True, scope="session")
 def your_files_are_never_touched():
     """The suite may run on a PC where Chronos is in use: a test that writes

@@ -2,6 +2,7 @@
 terminal. Never raises."""
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
@@ -44,6 +45,46 @@ def log(msg: str, echo: bool = False) -> None:
                 print(msg, flush=True)
             except (OSError, UnicodeEncodeError):
                 print(msg.encode("ascii", "replace").decode(), flush=True)
+
+
+_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\[[^\]]*\])?(.*)", re.S)
+
+
+def rewrite(match, gone: str) -> int:
+    """Take the words out of every line that match(when, words) picks, here
+    and in what a windowless Chronos prints (chronos.out). The time and the
+    line's label stay. Changed in place: other programs have these open."""
+    n, seen = 0, set()
+    with _lock:
+        for name in ("chronos.log", "chronos.log.1", "chronos.out"):
+            try:
+                with open(STATE_DIR / name, "r+", encoding="utf-8", errors="replace", newline="") as f:
+                    out, stamp, blanked = [], "", False
+                    for line in f.read().splitlines():
+                        m = _LINE.fullmatch(line)
+                        if m:
+                            stamp, words = m.group(1), (m.group(2) or "") + m.group(3)
+                            blanked = gone not in words and match(stamp, words)
+                            if blanked:
+                                seen.add(words.strip())
+                                line = f"{stamp} {m.group(2) or ''} {gone}"
+                                n += 1
+                            out.append(line)
+                        elif blanked and name != "chronos.out":
+                            seen.add(line.strip())      # the rest of the same entry
+                        elif line.strip() and (line.strip() in seen or gone not in line and match(stamp, line)):
+                            out.append(gone)
+                            n += 1
+                        else:
+                            out.append(line)
+                    f.seek(0)
+                    f.write("".join(x + "\n" for x in out))
+                    f.truncate()
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                print(f"[log] couldn't rewrite {name}: {e!r}", file=sys.stderr)
+    return n
 
 
 def say(msg: str) -> None:

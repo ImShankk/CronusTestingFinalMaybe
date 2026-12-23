@@ -14,6 +14,12 @@ reads included). Everything stays on this machine.
   GET  /api/memory/search?q=&scope=   full-text search over notes and conversations
   GET  /api/memory/stats              the search index      POST /api/memory/reindex
   GET  /api/memory/duplicates         notes that look written twice (review only)
+  GET  /api/memory/review             what's unconfirmed, out of date and newly learned (review.py)
+                                      POST /api/memory/confirm {note, text, what}
+  GET  /api/memory/find?about=        everything about something, to forget (forget.py; nothing is deleted)
+                                      POST /api/memory/forget {find, items} or {kind, ref, text, t}
+  GET  /api/memory/forgotten          what can still be put back   POST .../back {id}   POST .../erase {id}
+  GET  /api/approvals                 what's allowed without asking      POST /api/approvals/drop {key}
   GET  /api/health       what's loaded and how it's doing
   GET  /api/activity     the engine log's tail
   GET  /api/moves        files moved lately       POST /api/moves/undo {id}
@@ -31,7 +37,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import activity, calendars, clock, files, health, history, memory, qr, routines, tailscale, tasks, update, watch
+from chronos import (activity, approvals, calendars, clock, files, forget, health, history, memory, qr, review, routines,
+                     tailscale, tasks, update, watch)
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -55,6 +62,8 @@ SETTINGS = {
     "resume_last_session": ("bool", None, "Pick up the last conversation", "restart"),
     "resume_within_hours": ("number", [0, 168], "\u2026if it's newer than (hours)", "restart"),
     "checkpoint_idle_minutes": ("number", [0, 240], "Memory checkpoint after this many quiet minutes (0 = off)", "live"),
+    "search_by_meaning": ("bool", None, "Search memory by meaning too, with a small model on this PC (80 MB, fetched once)", "live"),
+    "keep_history_days": ("number", [0, 3650], "Delete conversations and the activity log after this many days (0 = keep them; otherwise 30 or more)", "live"),
     "computer_control": ("bool", None, "Let Chronos work windows, apps, the keyboard and mouse", "live"),
     "screen_access": ("bool", None, "Let Chronos look at the screen when asked", "live"),
     "chrome_browser": ("bool", None, "Let Chronos use your Chrome (Claude in Chrome extension)", "restart"),
@@ -78,8 +87,8 @@ TIERS = [
      "what": "Deleting, installing, downloading, sending or publishing, system and security settings, "
              "reading or changing passwords and keys, Chronos's own files and permission rules, running code "
              "written on the spot, running a program file, typing, "
-             "pressing keys or buttons or filling things in in another app, moving several files at once, clicking, typing or running code on a website, and "
-             "setting up a routine (it acts later on its own)."},
+             "pressing keys or buttons or filling things in in another app, moving several files at once, clicking, typing or running code on a website, "
+             "setting up a routine (it acts later on its own), and making Chronos forget something."},
 ]
 KOKORO_UK = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 TRY_LINE = "Morning. You've got a couple of things coming up today. Want me to run through them?"
@@ -113,6 +122,8 @@ def coerce(key: str, value):
             raise ApiError(400, "expected a number")
         if not opts[0] <= v <= opts[1]:
             raise ApiError(400, f"between {opts[0]} and {opts[1]}")
+        if key == "keep_history_days" and 0 < v < forget.LEAST_DAYS:
+            raise ApiError(400, f"0 to keep everything, or at least {forget.LEAST_DAYS} days")
         return round(v, 2)
     v = str(value).strip()[:200]
     if kind == "choice" and v not in opts:
@@ -183,6 +194,22 @@ class DesktopApi:
             return self.index.stats()
         if path == "/api/memory/duplicates":
             return {"pairs": self.index.duplicates()}
+        if path == "/api/memory/review":
+            return review.look(self.vault, float(q.get("days") or review.DAYS))
+        if path == "/api/memory/find":
+            try:
+                f = forget.find(self.index, str(q.get("about", "")), tasks=self.app.tasks.store,
+                                others=forget.mentions(self.app.store.all(), self.app.routines.all()))
+            except forget.ForgetError as e:
+                raise ApiError(400, str(e))
+            return {"find": f.id, "also": f.also, "more": f.more, "about": f.about,
+                    "things": [{"i": i, "kind": c.kind, "where": c.where, "text": c.shown(400), "sure": c.sure}
+                               for i, c in enumerate(f.things, 1)]}
+        if path == "/api/memory/forgotten":
+            return {"forgotten": forget.recent()}
+        if path == "/api/approvals":
+            return {"approvals": [{"key": k, "what": approvals.describe(k), "since": v.get("since")}
+                                  for k, v in self.app.approvals.all().items() if isinstance(v, dict)]}
         if path == "/api/actions":
             return {"events": activity.recent(min(int(q.get("limit", 400)), 3000))}
         if path == "/api/moves":
@@ -272,6 +299,22 @@ class DesktopApi:
             os.replace(tmp, p)
             activity.record("memory_edit", path=str(data.get("path")), by="app")
             return {"saved": data.get("path"), "mtime": p.stat().st_mtime}
+        if path.startswith("/api/memory/forg"):
+            return self._forget(path, data)
+        if path == "/api/memory/confirm":
+            p, what = vault_path(self.vault, data.get("note", "")), str(data.get("what", ""))
+            if what not in ("unsure", "over") or not str(data.get("text", "")).strip() or not p.exists():
+                raise ApiError(400, "which line?")
+            if not review.confirm(self.vault, p.relative_to(self.vault.resolve()).as_posix(), str(data["text"]), what):
+                raise ApiError(409, "the note has changed since; reload the page")
+            activity.record("memory", event="confirmed", note=str(data["note"]), by="app")
+            return {"confirmed": True}
+        if path == "/api/approvals/drop":
+            key = str(data.get("key", ""))
+            if not app.approvals.drop(key):
+                raise ApiError(404, "that isn't remembered any more")
+            activity.record("permission_mode", mode="forgot approvals", by="app", count=1, what=approvals.describe(key))
+            return {"dropped": key}
         if path == "/api/memory/reindex":
             r = self.index.rebuild()
             return dict(r, **self.index.stats())
@@ -289,6 +332,26 @@ class DesktopApi:
             app.mouth.stop()
             app.mouth.say(TRY_LINE)
             return {"trying": voice}
+        raise ApiError(404, "not found")
+
+    # ---- forgetting (forget.py) ---------------------------------------------------------
+    def _forget(self, path: str, data: dict) -> dict:
+        """You clicked it, having seen exactly what goes: that's the yes."""
+        app, rid = self.app, str(data.get("id", ""))
+        try:
+            if path == "/api/memory/forget":
+                ti = {"find": data.get("find"), "items": data.get("items") or []} if data.get("find") else forget.pick(
+                    self.index, str(data.get("kind", "")), str(data.get("ref", "")), text=str(data.get("text", "")),
+                    t=float(data.get("t") or 0))
+                done = forget.forget(self.index, ti, tasks=app.tasks.store, by="app")
+                app.on_forgot(done)
+                return {"said": done.said, "id": done.id, "n": done.n}
+            if path == "/api/memory/forgotten/back":
+                return {"said": forget.put_back(self.index, rid, tasks=app.tasks.store)}
+            if path == "/api/memory/forgotten/erase":
+                return {"said": forget.erase(rid)}
+        except forget.ForgetError as e:
+            raise ApiError(409, str(e))
         raise ApiError(404, "not found")
 
     # ---- heads-ups (watch.py) ----------------------------------------------------------
@@ -406,7 +469,10 @@ class DesktopApi:
                 return False
             app.loop.call_soon_threadsafe(app.set_mic_mode, value)
             return True
-        if key in ("thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
+        if key == "keep_history_days":
+            app._tidied = 0.0            # at the next quiet moment, not half a day from now
+            return True
+        if key in ("search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
                    "computer_control", "screen_access", "heads_ups"):
             return True                  # read fresh from cfg each time
         return False

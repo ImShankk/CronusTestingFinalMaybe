@@ -31,8 +31,8 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, files, health, history, log,
-                         memory, tools, watch)
+    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, files, forget, health, history,
+                         log, meaning, memory, review, tools, watch)
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
     (tmp_path / "private").mkdir()
@@ -60,6 +60,7 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "ClaudeSDKClient", no_claude)
     monkeypatch.setattr(log, "_file", open(tmp_path / "test.log", "a", encoding="utf-8"))
     monkeypatch.setattr(log, "QUIET", True)
+    monkeypatch.setattr(log, "STATE_DIR", tmp_path / "private")        # what rewrite() changes
     # ...and record conversations in a temp folder, never the real history
     monkeypatch.setattr(history, "HIST_DIR", tmp_path / "conversations")
     # ...and the action log, the memory index and checkpoint state likewise
@@ -67,5 +68,16 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "DB_PATH", tmp_path / "memory.db")
     monkeypatch.setattr(memory, "_DEFAULT", {})
     monkeypatch.setattr(checkpoint, "STATE_FILE", tmp_path / "checkpoint.json")
+    # ...and what's been learned or forgotten; and Claude Code's own records are never looked at
+    monkeypatch.setattr(review, "LOG", review.Learned(tmp_path / "private" / "learned.jsonl"))
+    monkeypatch.setattr(forget, "FOLDER", tmp_path / "private" / "forgotten")
+    monkeypatch.setattr(forget, "_finds", {})
+    monkeypatch.setattr(forget, "_claude_home", lambda: tmp_path / "claude")
+
+    # the search model is 80 MB: ordinary tests search by words, or use a pretend one
+    def no_download(self, timeout=0):
+        raise meaning.MeaningError("tests don't download anything")
+    monkeypatch.setattr(meaning.Meaning, "fetch", no_download)
+    monkeypatch.setattr(meaning, "FOLDER", tmp_path / "models")
     yield
     log._file.close()

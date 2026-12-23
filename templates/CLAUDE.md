@@ -44,6 +44,8 @@ After a context compaction, re-read `vault/VAULT-INDEX.md` before continuing.
 
 **Checkpoints.** When something changes that a future session would need to know (a decision, a new project, a fact about [YOUR NAME], a fix that worked), write it down without being asked: update the note where it belongs, today's daily note, and the folder index if you created or renamed a note. A daily-note line alone is never the documentation; every fact gets a proper home. Read the change back to confirm it landed. Writing to the vault never needs permission.
 
+**Facts that end, and where they came from.** One fact to a line. A fact that's only true for a while ends with its last day, like `(until 2026-08-31)`, so it can go out of date by itself. A fact from an email, a page or a document says so in the line. To forget something, use `find_to_forget` and then `forget`: editing the note leaves copies in the search and the logs.
+
 **One source of truth.** Update an existing note before creating a new one. When you revise, replace; don't leave two versions. Daily notes are the exception: append-only logs.
 
 Vault conventions (frontmatter, folders, daily-note format) are spelled out in `vault/VAULT-INDEX.md`. Follow them.

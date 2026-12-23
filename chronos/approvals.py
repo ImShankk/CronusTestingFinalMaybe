@@ -161,6 +161,15 @@ class Approvals:
     def all(self) -> dict:
         return self._read()
 
+    def drop(self, key: str) -> bool:
+        """Ask about this one again."""
+        data = self._read(to_change=True)
+        if key not in data:
+            return False
+        del data[key]
+        self._save(data)
+        return True
+
     def tidy(self) -> int:
         """Drop approvals the current rules wouldn't have given."""
         try:

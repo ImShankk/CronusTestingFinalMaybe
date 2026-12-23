@@ -30,7 +30,7 @@ try:
 except ImportError:
     pass
 
-from chronos import activity, risk, tools
+from chronos import activity, review, risk, tools
 from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
@@ -58,6 +58,9 @@ class Brain:
         self.effort = (side or {}).get("effort") or cfg.get("effort") or None
         self._can_use_tool = can_use_tool
         self.trail = Trail()             # where this conversation's web addresses came from
+        self.learned = review.Watch(cfg["vault_dir"])    # what it writes to memory, and from what
+        self.doing = ""                  # set for a turn that isn't conversation ("checkpoint")
+        self._outside = ""               # what it has read from outside in this turn
         self._client: ClaudeSDKClient | None = None
         self.session_id: str | None = None
         # True while a query's response hasn't been read through its
@@ -107,6 +110,10 @@ class Brain:
         return (self.side or {}).get("allowed") or pre_allowed()
 
     async def _route(self, data, tool_use_id, context) -> dict:
+        try:
+            self.learned.before(str(tool_use_id), str(data.get("tool_name", "")), data.get("tool_input"))
+        except Exception as e:
+            log(f"[memory] couldn't look at the note first: {e!r}")
         return await _route(data, tool_use_id, context, vault_dir=self.cfg["vault_dir"], trail=self.trail,
                             allowed=self.allowed)
 
@@ -116,8 +123,12 @@ class Brain:
         await _ran(data, tool_use_id, context, label=side.get("label", ""))
         try:
             tool, ti = str(data.get("tool_name", "")), data.get("tool_input") or {}
-            if not self.trail.outside and risk.outside(tool, ti, self.cfg["vault_dir"]):
-                self.trail.outside = tool
+            if risk.outside(tool, ti, self.cfg["vault_dir"]):
+                self._outside = tool
+                self.trail.outside = self.trail.outside or tool
+            # a checkpoint or a task sums up all of its session; a turn of talk, only what it has just read
+            self.learned.after(str(tool_use_id), by=side.get("label") or self.doing or "conversation",
+                               outside=self._outside or (self.trail.outside if side or self.doing else ""))
             if side.get("on_ran"):
                 failed = data.get("hook_event_name") == "PostToolUseFailure"
                 side["on_ran"](tool, ti, (str(data.get("error") or "it failed")[:200]) if failed else "")
@@ -264,7 +275,7 @@ class Brain:
         """One turn. Yields ("say", sentence), ("tool", name), ("error", msg),
         and finally ("done", ResultMessage)."""
         assert self._client is not None, "brain not started"
-        self._dirty = True
+        self._dirty, self._outside = True, ""
         await self._client.query(text)
         stream = SentenceStream()
         saw_delta = False

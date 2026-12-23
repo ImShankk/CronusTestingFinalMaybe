@@ -127,6 +127,41 @@ Watcher.tick (a thread, every 30 s) ─ calendar due? ─ fetch ─ compare with
   sentence, a topic in `watch.TOPICS`, a call in `Watcher.tick`. If it needs Claude
   to judge it (email would), it isn't a heads-up but a routine.
 
+## Memory
+
+The vault's notes are the memory; everything else about it can be rebuilt.
+
+```
+memory_search ─┬ words: SQLite full text, best match first ─────────┬─ ranks added up ─▶ hits, each saying
+               └ meaning: the question and every piece as numbers ──┘   how it matched, and if it's out of date
+```
+
+- `memory.py` cuts a note into pieces: a heading with its text, and each line that
+  has an end date by itself. A piece's numbers are kept until its text changes, so a
+  search costs a few milliseconds. `CLOSE` is how alike a question and a piece must
+  be. `tests/desktop/test_real_meaning.py` measures it: 38 questions that avoid the
+  notes' words, and 12 with no answer. With the real model 33 come first (19 by words
+  alone) and 36 in the first three; 3 of the 12 still find something unrelated.
+- `meaning.py` runs the model on two processor threads, never the graphics card. The
+  libraries came with speech recognition. The download is checked against a fixed
+  fingerprint. `Chronos.memory_loop` fetches it, and learns new text a little at a time
+  while nobody's talking.
+- `review.py`: `Watch` compares a note before and after each write and logs a
+  fingerprint of each new line with who wrote it and what had been read from outside.
+  The words themselves aren't in that log. A line that's edited later has no source.
+- `forget.py`: `find` → a numbered list, good once → `forget`. Before anything goes, all of
+  it is written to `state/forgotten/`, so a crash halfway can be put back. Then the
+  notes, lines, turns and tasks go, and `scrub` clears what quoted them: the index (and
+  the file's unused space), the action log, `chronos.log`. `Chronos.after_forgetting` starts
+  the conversation afresh if it held any of it, and deletes Claude Code's transcripts
+  that do, only ones Chronos itself made.
+- Only words you gave decide what's picked. A match by meaning is offered, never ticked.
+- `forget` and `put_back_forgotten` are high risk, refused in tasks and routines, and not
+  given to routines at all: an email can't talk its way into deleting your notes.
+  Claude can't read `state/forgotten`.
+- A new place that stores what was said needs a line in `forget.scrub`.
+  `test_forgotten_words_are_in_no_file_at_all` searches every file for them.
+
 ## Working in apps, and with files
 
 Three ways to do something on the computer, surest first. The order is in
@@ -177,7 +212,9 @@ the app's memory.
 | `watch.json` (holds the calendars' private addresses, so it's guarded like `phone.json`) | `LockedJson` | the same |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `update.json` | `update.py` | treated as no update in progress |
-| `history/`, `activity/` | one line per entry, only ever added to | the bad line is skipped |
+| `history/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
+| `learned.jsonl` | `review.py`: how each remembered line was learned (fingerprints, not words) | the bad line is skipped |
+| `forgotten/` | `forget.py`: one file per time, for seven days | it can't be put back |
 | `memory.db` | `memory.py` | deleted and rebuilt from the vault |
 
 A file that can't be read (as opposed to a damaged one) raises an error rather
@@ -216,6 +253,6 @@ checked by hand.
 
 `tests/desktop` works real windows: a throwaway form, Notepad, Edge, File
 Explorer, and an app frozen on purpose. It also reads that PC's health and a public
-calendar. An ordinary run skips it. GitHub runs it
+calendar, and downloads the search model to ask it known questions. An ordinary run skips it. GitHub runs it
 on a spare Windows desktop (the `desktop` job); here it needs
 `CHRONOS_REAL_DESKTOP=1` and your hands off the keyboard for a minute.

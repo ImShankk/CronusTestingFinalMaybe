@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from chronos.config import STATE_DIR
+from chronos.reminders import _replace, _write_through
 
 ACT_DIR = STATE_DIR / "activity"
 _lock = threading.Lock()
@@ -91,9 +92,41 @@ def recent(limit: int = 300, directory: Path | None = None) -> list[dict]:
     return list(reversed(out))
 
 
+# what an entry keeps when the rest of it has been forgotten
+_KEPT = {"t", "kind", "tool", "tier", "decision", "by", "mode", "event", "ok", "ms", "helper", "turns", "n", "id"}
+
+
+def blank(match, gone: str, directory: Path | None = None) -> int:
+    """Take the words out of every entry that `match`es: that something
+    happened stays on record, what it was about doesn't."""
+    d, n = directory or ACT_DIR, 0
+    for p in sorted(d.glob("*.jsonl")) if d.exists() else []:
+        with _lock:
+            out, changed = [], False
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    e = json.loads(line)
+                    hit = isinstance(e, dict) and match(e)
+                except ValueError:
+                    out.append(line)
+                    continue
+                words = [k for k, v in e.items() if isinstance(v, str) and v and v != gone and k not in _KEPT] if hit else []
+                if words:
+                    line = json.dumps({**e, **{k: gone for k in words}}, ensure_ascii=False)
+                    changed, n = True, n + 1
+                out.append(line)
+            if changed:
+                tmp = p.with_suffix(".tmp")
+                _write_through(tmp, "\n".join(out) + "\n")
+                _replace(tmp, p)
+    return n
+
+
 def summarize(tool: str, ti: dict | None) -> str:
     """One line saying what a tool call touched, for the log."""
     ti = ti or {}
+    if tool.endswith(("__find_to_forget", "__forget")):
+        return ""                        # what you want forgotten isn't written down once more
     if tool in ("Bash", "PowerShell"):
         return str(ti.get("command", ""))
     for key in ("file_path", "notebook_path", "url", "query", "pattern", "path", "description"):

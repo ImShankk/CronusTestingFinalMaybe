@@ -1,15 +1,22 @@
-"""Searchable memory: a full-text index over the vault and past conversations.
+"""Searchable memory: an index over the vault and past conversations.
 
 The vault stays the source of truth: plain markdown, readable and editable in
 Obsidian or the app. This index is a disposable cache in state/memory.db.
 Delete it and it rebuilds. Edit a note and the next search picks the change
 up, because a file is re-read whenever its size or modified time changes.
 
-Search is keyword search with stemming (SQLite FTS5, BM25 ranking): "decide"
-finds "decided", and a note's title and headings count for more than its
-body. It is not meaning-based (semantic) search: "car" won't find "vehicle".
-Each hit says exactly where it came from, so nothing is ever presented as
-remembered that isn't written down.
+Two searches run side by side and their results are merged:
+  by words    with stemming (SQLite FTS5, BM25 ranking): "decide" finds
+              "decided", and a note's title and headings count for more
+  by meaning  (meaning.py) "how much is my rent" finds "due on the first,
+              640 pounds". Every bullet, paragraph and exchange has its own
+              numbers, worked out in the background (`learn`). Without the
+              model, words alone are used.
+Each hit says exactly where it came from and which search found it, so
+nothing is ever presented as remembered that isn't written down.
+
+A fact that's only true for a while ends with "(until 2026-12-30)". After
+that day it's still found, but further down and marked as out of date.
 """
 from __future__ import annotations
 
@@ -20,16 +27,20 @@ import re
 import sqlite3
 import threading
 import time
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 
-from chronos import history
+from chronos import history, meaning
 from chronos.config import STATE_DIR
+from chronos.log import log
 
 DB_PATH = STATE_DIR / "memory.db"
-SCHEMA = "3"                    # bump when chunking changes: the cache rebuilds itself
+SCHEMA = "4"                    # bump when chunking changes: the cache rebuilds itself
 CHUNK_CHARS = 1400
 CHAT = "chat:"                    # key prefix for conversation days
+RANK = 10                       # how much a place further down either list costs (smaller: more)
+CLOSE = 0.25                    # how alike a question and a piece have to be (tests/desktop/test_real_meaning.py)
 
 STOP = set("""a an the and or but of to in on at for with about from by as into is are was were be been being
 it its this that these those what which who whom whose when where why how did do does done doing we i me my
@@ -39,6 +50,8 @@ say said tell told talk talked mention mentioned remember know knew think though
 _WORD = re.compile(r"\w+", re.UNICODE)
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _DATE_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
+UNTIL = re.compile(r"\s*\((?:only |true |valid )?(?:until|till|expires?)(?: on)?:? (\d{4}-\d{2}-\d{2})\)", re.I)
+_BULLET = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
 
 
 # ---- reading notes ----------------------------------------------------------------
@@ -110,6 +123,98 @@ def chunk_note(body: str) -> list[tuple[str, str]]:
     return sections or [("", "")]
 
 
+@dataclass
+class Piece:
+    """One thing a note says: a bullet, a paragraph, a table row."""
+    head: str                       # the headings it's under
+    text: str                       # exactly as it is in the file
+    start: int                      # its first line in the file, from 0
+    end: int                        # the line after its last
+    tail: int                       # ...and after everything nested under it
+    until: str = ""                 # the last day it's true, if it says so
+
+    @property
+    def words(self) -> str:
+        return " ".join(_BULLET.sub("", self.text).split())
+
+    def over(self, today: str) -> bool:
+        return bool(self.until) and self.until < today
+
+
+def _until(text: str) -> str:
+    m = UNTIL.search(text)
+    try:
+        return date.fromisoformat(m.group(1)).isoformat() if m else ""
+    except ValueError:
+        return ""
+
+
+def pieces(text: str) -> list[Piece]:
+    """What a note says, piece by piece, with where each one is in the file."""
+    lines = text.splitlines()
+    fields, body = parse_frontmatter(text)
+    whole = _until(f"(until {fields['until']})") if fields.get("until") else ""
+    i = len(lines) - len(body.splitlines()) if body != text else 0
+    out: list[Piece] = []
+    trail: list[tuple[int, str]] = []
+
+    def add(start: int, end: int, tail: int = 0) -> None:
+        head = " \u203a ".join(t for lvl, t in trail if lvl > 1 or len(trail) == 1)
+        said = "\n".join(lines[start:end])
+        if _WORD.search(said):
+            out.append(Piece(head, said, start, end, tail or end, _until(said) or whole))
+
+    while i < len(lines):
+        line = lines[i]
+        m = _HEADING.match(line)
+        if m:
+            while trail and trail[-1][0] >= len(m.group(1)):
+                trail.pop()
+            trail.append((len(m.group(1)), m.group(2).strip()))
+            i += 1
+        elif not line.strip():
+            i += 1
+        elif line.lstrip().startswith(("```", "~~~")):
+            j = i + 1
+            while j < len(lines) and not lines[j].lstrip().startswith(line.lstrip()[:3]):
+                j += 1
+            add(i, min(j + 1, len(lines)))
+            i = j + 1
+        elif (m := _BULLET.match(line)):
+            deep = len(m.group(1).expandtabs(4))
+            j = i + 1                       # its own words: up to the next bullet, blank line or heading
+            while j < len(lines) and lines[j].strip() and not _BULLET.match(lines[j]) and not _HEADING.match(lines[j]):
+                j += 1
+            k = j                           # what's nested under it
+            while k < len(lines) and (n := _BULLET.match(lines[k])) and len(n.group(1).expandtabs(4)) > deep:
+                k += 1
+                while k < len(lines) and lines[k].strip() and not _BULLET.match(lines[k]) and not _HEADING.match(lines[k]):
+                    k += 1
+            add(i, j, k)
+            i = j
+        elif line.lstrip().startswith("|"):
+            if not re.fullmatch(r"[\s|:-]+", line):
+                add(i, i + 1)
+            i += 1
+        else:
+            j = i + 1
+            while j < len(lines) and lines[j].strip() and not _BULLET.match(lines[j]) and not _HEADING.match(lines[j]) \
+                    and not lines[j].lstrip().startswith(("|", "```", "~~~")):
+                j += 1
+            add(i, j)
+            i = j
+    return out
+
+
+def _in_words(title: str, head: str, text: str) -> str:
+    """A piece as the meaning model reads it: with the note and heading it's
+    under, because "Allergic to peanuts" doesn't say who is."""
+    names = [] if _DATE_NAME.search(title) or title.lower() in ("vault-index", "active priorities", "conversation") else [title]
+    if names and head and head.lower() != title.lower():
+        names.append(head)
+    return (", ".join(names) + ": " if names else "") + " ".join(text.split())[:1500]
+
+
 def conversation_chunks(path: Path) -> list[tuple[str, str]]:
     out = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -138,7 +243,7 @@ def fts_query(q: str, op: str = "AND", loose: bool = False) -> str | None:
     phrases = [p for p in re.findall(r'"([^"]+)"', q or "") if _WORD.search(p)]
     rest = re.sub(r'"[^"]*"', " ", q or "")
     words = [w.lower() for w in _WORD.findall(rest)]
-    content = [w for w in words if w not in STOP] or words
+    content = [w for w in words if w not in STOP and (len(w) > 1 or w.isdigit())] or words    # not the t of "can't"
     if loose:
         content = [w[:4] if len(w) >= 6 and w.isalpha() else w for w in content]
     terms = ['"' + " ".join(_WORD.findall(p.lower())) + '"' for p in phrases]
@@ -157,16 +262,22 @@ def _shingles(text: str, n: int = 3) -> set[str]:
 
 class MemoryIndex:
     def __init__(self, vault: str | Path, db: str | Path | None = None,
-                 conversations: str | Path | None = None):
+                 conversations: str | Path | None = None, model: meaning.Meaning | None = None):
         self.vault = Path(vault)
         self.db = Path(db or DB_PATH)
         self._conv = Path(conversations) if conversations else None
+        self._model = model
         self._lock = threading.Lock()
         self._fresh_at = 0.0
 
     @property
     def conversations(self) -> Path:
         return self._conv or history.HIST_DIR
+
+    def model(self) -> meaning.Meaning | None:
+        """The meaning model, if it's here and switched on."""
+        m = self._model or meaning.ENGINE
+        return m if m.here() and (self._model or meaning.on()) else None
 
     # -- storage
     def _connect(self) -> sqlite3.Connection:
@@ -175,15 +286,20 @@ class MemoryIndex:
         try:
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA secure_delete=ON")      # what's deleted is overwritten, not just unlisted
             con.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
             row = con.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
             if row is None or row[0] != SCHEMA:
                 con.executescript("""
-                    DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS chunks;
+                    DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS pieces;
                     CREATE TABLE docs(path TEXT PRIMARY KEY, source TEXT, mtime REAL, size INTEGER,
-                                      title TEXT, status TEXT, project TEXT, type TEXT, date TEXT);
+                                      title TEXT, status TEXT, project TEXT, type TEXT, date TEXT, until TEXT);
                     CREATE VIRTUAL TABLE chunks USING fts5(path UNINDEXED, source UNINDEXED, title, heading,
-                                      body, date UNINDEXED, tokenize='porter unicode61 remove_diacritics 2');
+                                      body, date UNINDEXED, until UNINDEXED,
+                                      tokenize='porter unicode61 remove_diacritics 2');
+                    CREATE TABLE pieces(id INTEGER PRIMARY KEY, path TEXT, source TEXT, title TEXT, heading TEXT,
+                                      body TEXT, date TEXT, until TEXT, vec BLOB);
+                    CREATE INDEX pieces_path ON pieces(path);
                 """)
                 con.execute("INSERT OR REPLACE INTO meta VALUES('schema', ?)", (SCHEMA,))
             return con
@@ -206,22 +322,40 @@ class MemoryIndex:
 
     def _index(self, con, key: str, source: str, path: Path, st) -> None:
         con.execute("DELETE FROM chunks WHERE path=?", (key,))
+        today, ends = date.today().isoformat(), ""
         if source == "note":
-            fm, body = parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+            text = path.read_text(encoding="utf-8", errors="replace")
+            said = pieces(text)
+            over = [p for p in said if p.over(today)]
+            ends = min((p.until for p in said if p.until and not p.over(today)), default="")
+            if over:                        # out of date: apart from the rest, so it can be marked
+                lines = text.splitlines()
+                for p in over:
+                    lines[p.start:p.end] = [""] * (p.end - p.start)
+                text = "\n".join(lines)
+            fm, body = parse_frontmatter(text)
             title = path.stem
             m = _DATE_NAME.search(path.stem)
-            date = m.group(1) if m else datetime.fromtimestamp(st.st_mtime).date().isoformat()
-            parts = chunk_note(body)
+            day = m.group(1) if m else datetime.fromtimestamp(st.st_mtime).date().isoformat()
+            parts = [(h, t, "") for h, t in chunk_note(body) if t or not over] + [(p.head, p.text, p.until) for p in over]
+            small = [(p.head, p.words, p.until) for p in said]
             meta = (fm.get("status", ""), fm.get("project", ""), fm.get("type", ""))
         else:
             title = f"Conversation {path.stem}"
-            date = path.stem
-            parts = conversation_chunks(path)
+            day = path.stem
+            parts = small = [(h, t, "") for h, t in conversation_chunks(path)]
             meta = ("", "", "conversation")
-        con.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?,?,?,?,?,?)",
-                    (key, source, st.st_mtime, st.st_size, title, *meta, date))
-        con.executemany("INSERT INTO chunks(path, source, title, heading, body, date) VALUES(?,?,?,?,?,?)",
-                        [(key, source, title, head, text, date) for head, text in parts])
+        con.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (key, source, st.st_mtime, st.st_size, title, *meta, day, ends))
+        con.executemany("INSERT INTO chunks(path, source, title, heading, body, date, until) VALUES(?,?,?,?,?,?,?)",
+                        [(key, source, title, head, text, day, until) for head, text, until in parts])
+        # what hasn't changed keeps its numbers
+        had = {(r["heading"], r["body"]): r["vec"] for r in
+               con.execute("SELECT heading, body, vec FROM pieces WHERE path=? AND vec IS NOT NULL", (key,))}
+        con.execute("DELETE FROM pieces WHERE path=?", (key,))
+        con.executemany("INSERT INTO pieces(path, source, title, heading, body, date, until, vec) VALUES(?,?,?,?,?,?,?,?)",
+                        [(key, source, title, head, text, day, until, had.get((head, text)))
+                         for head, text, until in small if len(_WORD.findall(text)) > 2])
 
     def refresh(self, force: bool = False) -> dict:
         """Bring the index in line with the files. Cheap when nothing changed."""
@@ -244,7 +378,9 @@ class MemoryIndex:
         con = self._connect()
         try:
             con.execute("BEGIN IMMEDIATE")
-            known = {r["path"]: (r["mtime"], r["size"]) for r in con.execute("SELECT path, mtime, size FROM docs")}
+            today = date.today().isoformat()          # a day later, more may be out of date
+            known = {r["path"]: (r["mtime"], r["size"]) if not r["until"] or r["until"] >= today else None
+                     for r in con.execute("SELECT path, mtime, size, until FROM docs")}
             seen, changed = set(), 0
             for key, source, path in self._files():
                 try:
@@ -260,8 +396,8 @@ class MemoryIndex:
                         seen.discard(key)
             gone = [k for k in known if k not in seen]
             for k in gone:
-                con.execute("DELETE FROM chunks WHERE path=?", (k,))
-                con.execute("DELETE FROM docs WHERE path=?", (k,))
+                for table in ("chunks", "docs", "pieces"):
+                    con.execute(f"DELETE FROM {table} WHERE path=?", (k,))
             con.execute("INSERT OR REPLACE INTO meta VALUES('refreshed', ?)", (str(time.time()),))
             con.execute("COMMIT")
             return {"changed": changed, "removed": len(gone)}
@@ -287,23 +423,114 @@ class MemoryIndex:
             self._fresh_at = 0.0
         return self.refresh(force=True)
 
+    def learn(self, at_most: int = 64) -> int:
+        """Work out the meaning of pieces that are new, a few at a time.
+        Returns how many are left."""
+        model = self.model()
+        if model is None:
+            return 0
+        con = self._connect()
+        try:
+            new = con.execute("SELECT id, title, heading, body FROM pieces WHERE vec IS NULL ORDER BY date DESC, id "
+                              "LIMIT ?", (at_most,)).fetchall()
+            if new:
+                import numpy as np
+                vecs = model.embed([_in_words(r["title"].split(" ")[0] if r["title"].startswith("Conversation ") else
+                                              r["title"], r["heading"], r["body"]) for r in new]).astype(np.float16)
+                with self._lock:             # it may have been edited meanwhile: only the very same words get these
+                    con.execute("BEGIN IMMEDIATE")
+                    con.executemany("UPDATE pieces SET vec=? WHERE id=? AND body=?",
+                                    [(v.tobytes(), r["id"], r["body"]) for v, r in zip(vecs, new)])
+                    con.execute("COMMIT")
+            return con.execute("SELECT COUNT(*) FROM pieces WHERE vec IS NULL").fetchone()[0]
+        finally:
+            con.close()
+
+    def scrub(self) -> None:
+        """After something's been forgotten: nothing of it stays in the file,
+        not even in the parts SQLite no longer uses."""
+        self._fresh_at = 0.0
+        self.refresh()
+        with self._lock:
+            con = self._connect()
+            try:
+                con.execute("INSERT INTO chunks(chunks) VALUES('optimize')")
+                con.execute("VACUUM")
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                con.close()
+
     # -- reading
+    def _alike(self, query: str, source: str | None, n: int) -> tuple[list[tuple[float, sqlite3.Row]], set | None]:
+        """The pieces closest in meaning, best first; and every place that has
+        something close (None: can't tell)."""
+        model = self.model()
+        if model is None:
+            return [], None
+        try:
+            import numpy as np
+            self.learn(32)                   # what was written a moment ago should be found too
+            con = self._connect()
+            try:
+                where = "vec IS NOT NULL" + (" AND source = ?" if source else "")
+                rows = con.execute(f"SELECT id, path, heading, vec FROM pieces WHERE {where}",
+                                   (source,) if source else ()).fetchall()
+                if not rows:
+                    return [], None
+                near = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float16).reshape(len(rows), -1) \
+                    .astype(np.float32) @ model.embed([" ".join(query.split())])[0]
+                best = [int(i) for i in np.argsort(-near)[:n] if near[i] >= CLOSE]
+                got = {r["id"]: r for r in con.execute(
+                    "SELECT pieces.*, docs.status, docs.project, docs.type FROM pieces JOIN docs ON docs.path = pieces.path "
+                    f"WHERE id IN ({','.join('?' * len(best))})", [rows[i]["id"] for i in best])}
+                return ([(float(near[i]), got[rows[i]["id"]]) for i in best if rows[i]["id"] in got],
+                        {(rows[i]["path"], rows[i]["heading"]) for i in np.flatnonzero(near >= CLOSE)})
+            finally:
+                con.close()
+        except Exception as e:               # searching by words still works
+            log(f"[memory] search by meaning failed, using words alone: {e!r}")
+            return [], None
+
     def search(self, query: str, limit: int = 8, scope: str = "all") -> list[dict]:
         limit = max(1, min(int(limit or 8), 30))
         self.refresh()
         source = {"notes": "note", "note": "note", "conversations": "conversation",
                   "conversation": "conversation"}.get((scope or "all").lower())
         rows: list[sqlite3.Row] = []
+        alike, about = self._alike(query, source, limit * 4)
         # strict, then looser, then any word at all; first pass that finds something wins
-        for op, loose in (("AND", False), ("AND", True), ("OR", False)):
+        for op, loose, weight in (("AND", False, 1.0), ("AND", True, 0.8), ("OR", False, 0.5)):
             q = fts_query(query, op, loose)
             if not q:
                 return []
             rows = self._run(q, source, limit * 4)
+            if op == "OR" and about is not None:      # sharing one word isn't enough: it has to be close too
+                rows = [r for r in rows if (r["path"], r["heading"]) in about]
             if rows:
                 break
+        # both lists, merged by rank: what both found comes first
+        found: dict[tuple, dict] = {}
+        for i, r in enumerate(rows):
+            f = found.setdefault((r["path"], r["heading"], r["until"]), {"row": r, "snip": r["snip"], "score": 0.0, "how": "words"})
+            f["score"] = max(f["score"], weight / (RANK + i))
+        for i, (near, r) in enumerate(alike):
+            f = found.setdefault((r["path"], r["heading"], r["until"]), {"row": r, "snip": "", "score": 0.0, "how": "meaning"})
+            if f.get("near"):
+                continue                        # the closest piece under this heading speaks for it
+            f["near"] = near
+            f["score"] += 1 / (RANK + i)
+            said = r["body"] if len(r["body"]) <= 400 else r["body"][:400] + " \u2026"
+            if f["how"] == "words" and not _same_words(said, f["snip"]):
+                f["how"], f["snip"] = "both", f"{said} \u2026 {f['snip']}"
+            elif f["how"] == "meaning":
+                f["snip"] = said
+        today = date.today().isoformat()
+        for f in found.values():
+            if f["row"]["until"] and f["row"]["until"] < today:
+                f["score"] /= 2
         out, per = [], {}
-        for r in rows:
+        for f in sorted(found.values(), key=lambda f: -f["score"]):
+            r = f["row"]
             if per.get(r["path"], 0) >= 2:      # no note hogs the results
                 continue
             per[r["path"]] = per.get(r["path"], 0) + 1
@@ -314,17 +541,18 @@ class MemoryIndex:
                 "file": str((self.conversations / (r["path"][len(CHAT):] + ".jsonl")) if conv
                             else (self.vault / r["path"])),
                 "title": r["title"], "heading": r["heading"], "date": r["date"],
-                "snippet": r["snip"], "status": r["status"], "project": r["project"],
-                "type": r["type"], "score": round(-float(r["score"]), 3),
+                "snippet": f["snip"], "status": r["status"], "project": r["project"],
+                "type": r["type"], "score": round(f["score"], 3), "how": f["how"],
+                "over": r["until"] if r["until"] and r["until"] < today else "",
             })
             if len(out) >= limit:
                 break
         return out
 
     def _run(self, q: str, source: str | None, n: int) -> list[sqlite3.Row]:
-        sql = ("SELECT chunks.path, chunks.source, chunks.title, chunks.heading, chunks.date, "
+        sql = ("SELECT chunks.path, chunks.source, chunks.title, chunks.heading, chunks.date, chunks.until, "
                "snippet(chunks, 4, char(2), char(3), ' \u2026 ', 30) AS snip, "
-               "bm25(chunks, 0, 0, 6.0, 3.0, 1.0, 0) AS score, docs.status, docs.project, docs.type "
+               "bm25(chunks, 0, 0, 6.0, 3.0, 1.0, 0, 0) AS score, docs.status, docs.project, docs.type "
                "FROM chunks JOIN docs ON docs.path = chunks.path WHERE chunks MATCH ?")
         args: list = [q]
         if source:
@@ -347,10 +575,13 @@ class MemoryIndex:
             by = {r[0]: r[1] for r in con.execute("SELECT source, COUNT(*) FROM docs GROUP BY source")}
             chunks = con.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
             row = con.execute("SELECT value FROM meta WHERE key='refreshed'").fetchone()
+            left = con.execute("SELECT COUNT(*) FROM pieces WHERE vec IS NULL").fetchone()[0]
         finally:
             con.close()
         size = sum(os.path.getsize(str(self.db) + s) for s in ("", "-wal") if os.path.exists(str(self.db) + s))
+        by_meaning = "off" if not (self._model or meaning.on()) else "waiting" if self.model() is None else "on"
         return {"notes": by.get("note", 0), "conversation_days": by.get("conversation", 0),
+                "meaning": by_meaning, "to_learn": left,
                 "sections": chunks, "size_kb": round(size / 1024), "refreshed": float(row[0]) if row else None}
 
     def duplicates(self, threshold: float = 0.5, limit: int = 25) -> list[dict]:
@@ -387,6 +618,13 @@ class MemoryIndex:
         return out[:limit]
 
 
+def _same_words(piece: str, snippet: str) -> bool:
+    """Whether the words found already show this piece."""
+    flat = lambda s: " ".join(_WORD.findall(s.lower()))
+    a, b = flat(piece), flat(snippet)
+    return a in b or b in a
+
+
 _DEFAULT: dict[str, MemoryIndex] = {}
 
 
@@ -412,5 +650,9 @@ def format_hits(hits: list[dict]) -> str:
             where = h["title"] + (f" \u203a {h['heading']}" if h["heading"] else "")
             tags = ", ".join(x for x in (h.get("status"), h.get("project")) if x)
             where += f"  ({tags})" if tags else ""
+        if h.get("over"):
+            where += f"  [OUT OF DATE: it was only true until {h['over']}]"
+        if h.get("how") == "meaning":
+            where += "  [close in meaning, not the same words: check it's really about this]"
         lines.append(f"{n}. {where}\n   file: {h['file']}\n   {snip}")
     return "\n".join(lines)

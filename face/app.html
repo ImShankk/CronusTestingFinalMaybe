@@ -160,7 +160,21 @@
   .going .btn { padding: 2px 9px; font-size: 12px; }
 
   /* memory */
-  #v-memory { grid-template-columns: 300px 1fr; }
+  #v-memory { grid-template-columns: 300px 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .memtabs { grid-column: 1 / -1; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  .mempane { grid-column: 1 / -1; display: none; overflow: auto; padding: 20px 24px 40px; }
+  .mempane > * { max-width: 860px; }
+  #v-memory[data-tab=review] :is(.notes, .editor), #v-memory[data-tab=forget] :is(.notes, .editor) { display: none; }
+  #v-memory[data-tab=review] #memReview, #v-memory[data-tab=forget] #memForget { display: block; }
+  .mempane h3 { margin: 30px 0 3px; font: 500 19px/1.3 var(--voice); color: var(--ink); } .mempane h3:first-child { margin-top: 0; }
+  .fact { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .fact.pick { grid-template-columns: auto 1fr; } .fact.pick input { margin: 4px 0 0; }
+  .fact .f { color: var(--ink); overflow-wrap: anywhere; } .fact .w { color: var(--faint); font-size: 12px; margin-top: 3px; }
+  .fact .w a { color: var(--muted); cursor: pointer; } .fact .w a:hover { color: var(--accent); }
+  .fact .out-of { color: var(--warn); }
+  .fact .row { display: flex; gap: 6px; } .fact .row .btn { padding: 3px 10px; font-size: 12.5px; }
+  .turn .drop { all: unset; cursor: pointer; color: var(--faint); opacity: 0; transition: opacity .15s; }
+  .turn:hover .drop, .turn .drop:focus-visible, .turn .drop[data-armed="1"] { opacity: 1; } .turn .drop:hover, .turn .drop[data-armed="1"] { color: var(--bad); }
   .notes { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .notes .filter { padding: 14px; border-bottom: 1px solid var(--line); }
   .notes .filter input { width: 100%; }
@@ -376,13 +390,23 @@
     <div class="empty" id="phEmpty">No phones yet.</div>
   </section>
 
-  <section class="view split" id="v-memory">
+  <section class="view split" id="v-memory" data-tab="notes">
+    <div class="memtabs"><div class="tabs" id="memTabs"><button data-t="notes" class="on">Notes</button><button data-t="review">Review</button><button data-t="forget">Forget</button></div></div>
     <div class="notes"><div class="filter"><input type="text" id="noteFilter" placeholder="Search memory…" title="Searches every note and past conversation"></div><ul id="noteList"></ul>
       <div class="idxbar"><span id="idxStats"></span><button class="btn" id="idxDupes" title="Notes that look written twice (nothing is changed)">Duplicates</button><button class="btn" id="idxRebuild" title="Rebuild the search index from the vault">Rebuild</button></div></div>
     <div class="editor">
       <div class="bar"><span class="path" id="notePath">Pick a note. This is Chronos's memory: plain markdown in the vault, yours to read and edit.</span>
-        <button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
+        <button class="btn danger" id="noteDelete" disabled>Delete</button><button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
       <textarea id="noteText" spellcheck="false" disabled></textarea>
+    </div>
+    <div class="mempane" id="memReview"></div>
+    <div class="mempane" id="memForget">
+      <h3>Forget something</h3>
+      <p class="muted" style="margin:0 0 12px">Finds it in your notes, your conversations and finished tasks. You see everything before it goes. It's also taken out of the search, the logs and Claude Code's copies on this PC.</p>
+      <div style="display:flex;gap:10px"><input type="text" id="fgAbout" placeholder="A word or two: a name, a place, a subject" style="flex:1" aria-label="What to forget"><button class="btn primary" id="fgFind">Find</button></div>
+      <div id="fgFound"></div>
+      <div id="fgLately"></div>
+      <p class="faint" style="font-size:12.5px;margin-top:22px">It can't reach copies other programs keep, such as Obsidian's file recovery, OneDrive or a backup, or what Anthropic keeps for a while under your account's terms.</p>
     </div>
   </section>
 
@@ -417,6 +441,7 @@
       <p style="margin:0" id="permMode"></p>
       <div class="tiers" id="permTiers"></div>
       <p class="muted" style="margin:10px 0 0;font-size:13px">Every action is sorted into a tier by fixed rules, not by the model. Say "stop asking for permission" (then "confirm") or "start asking again" to switch the middle tier; high-risk actions are always asked, and this can't be changed from the app. Every decision is in Activity.</p>
+      <div id="permKept"></div>
     </div>
   </section>
 
@@ -574,9 +599,13 @@ async function loadHistory() {
         : `<div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>`;
       html += `<div class="turn">${asked}
         <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
-        <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}</div></div>`;
+        <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}<button class="drop" data-t="${t.t}">Forget this</button></div></div>`;
     }
     log.innerHTML = html || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
+    log.querySelectorAll(".drop").forEach((b) => b.onclick = async () => {
+      if (!armed(b, "Forget it?")) return;
+      await letGo({ kind: "turn", t: +b.dataset.t }); lastHist = ""; loadHistory();
+    });
     if (atBottom || !log.dataset.seen) log.scrollTop = log.scrollHeight;
     log.dataset.seen = "1";
   } catch (e) { $("log").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
@@ -815,14 +844,88 @@ document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => { show(
 
 /* ---------- memory ---------- */
 let notes = [], openNote = null, hits = null, dupes = null, searchSeq = 0;
+let memTab = "notes";
+function memShow(tab) {
+  memTab = tab; $("v-memory").dataset.tab = tab;
+  $("memTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+  loadNotes();
+}
+$("memTabs").querySelectorAll("button").forEach((b) => b.onclick = () => memShow(b.dataset.t));
+async function letGo(what) {      // forget something: from a list, or one thing you pointed at
+  try { const r = await api("/api/memory/forget", what); toast(`${r.said} You can put it back for a week.`); return true; }
+  catch (e) { toast(e.message); return false; }
+}
+const days = (t) => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t * 1000).setHours(0, 0, 0, 0)) / 864e5 + .01); return d < 1 ? "today" : d < 2 ? "yesterday" : `${d} days ago`; };
+async function loadReview() {
+  try {
+    const r = await api("/api/memory/review"), said = (s) => s.replace(/^\s*([-*+]|\d+[.)])\s+/, "");
+    const by = (b) => ({ conversation: "in conversation", checkpoint: "summing up a conversation" }[b] || b);
+    const rows = (list, key, yes) => list.map((i, n) => {
+      const name = i.note.split("/").pop().replace(/\.md$/, "");
+      const how = [i.t ? `noted ${days(i.t)}` : "", i.t ? by(i.by) : "", !i.outside ? "" : i.by === "checkpoint" ? `the conversation also read ${esc(i.outside)}` : `<span class="out-of">just after reading ${esc(i.outside)}</span>`,
+        key === "over" ? `<span class="out-of">true until ${esc(i.until)}</span>` : ""].filter(Boolean).join(" · ");
+      return `<div class="fact"><div><div class="f">${esc(said(i.text))}</div><div class="w"><a data-k="${key}" data-open="${n}">${esc(name)}${i.head && i.head !== name ? " › " + esc(i.head) : ""}</a>${how ? " · " + how : ""}</div></div>
+        <div class="row">${yes ? `<button class="btn" data-k="${key}" data-yes="${n}">${yes}</button>` : ""}<button class="btn danger" data-k="${key}" data-no="${n}">Forget</button></div></div>`;
+    }).join("") + (r.more[key] ? `<p class="faint">and ${r.more[key]} more</p>` : "");
+    const part = (key, title, about, yes) => r[key].length ? `<h3>${title}</h3><p class="muted" style="margin:0 0 4px">${about}</p>${rows(r[key], key, yes)}` : "";
+    $("memReview").innerHTML = part("unsure", "Not sure about these", "Chronos worked these out for itself, or wasn't told outright.", "That's right")
+      + part("over", "Out of date", "Each had an end date, and it has passed. They're still found, marked as out of date.", "Still true")
+      + part("learned", "Learned this week", "What Chronos wrote in your notes, and how it came by it.", "")
+      || `<div class="empty">Nothing to look over: nothing's unconfirmed or out of date, and nothing new was written this week.</div>`;
+    const each = (attr, fn) => $("memReview").querySelectorAll(`[data-${attr}]`).forEach((b) => b.onclick = () => fn(b, r[b.dataset.k][+b.dataset[attr]]));
+    each("open", (b, i) => { memShow("notes"); openNoteAt(i.note, i.head); });
+    each("yes", async (b, i) => { try { await api("/api/memory/confirm", { note: i.note, text: i.text, what: b.dataset.k }); toast("Kept"); } catch (e) { toast(e.message); } loadReview(); });
+    each("no", async (b, i) => { if (armed(b, "Forget it?")) { await letGo({ kind: "lines", ref: i.note, text: i.text }); loadReview(); } });
+  } catch (e) { $("memReview").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+async function findToForget() {
+  const about = $("fgAbout").value.trim();
+  if (!about) { $("fgAbout").focus(); return; }
+  try {
+    const r = await api("/api/memory/find?about=" + encodeURIComponent(about)), sure = r.things.filter((t) => t.sure), maybe = r.things.filter((t) => !t.sure);
+    const row = (t) => `<label class="fact pick"><input type="checkbox" data-i="${t.i}" ${t.sure ? "checked" : ""}><div><div class="f">${esc(t.text)}</div><div class="w">${esc(t.where)}</div></div></label>`;
+    $("fgFound").innerHTML = (sure.length ? `<div style="margin-top:14px">${sure.map(row).join("")}</div>` : `<p class="muted" style="margin-top:16px">Nothing has ${about.includes(" ") ? "all those words" : "that word"} in it.</p>`)
+      + (maybe.length ? `<h3>Maybe about it too</h3><p class="muted" style="margin:0">Close in meaning, without the words. Tick any that should go.</p>${maybe.map(row).join("")}` : "")
+      + (r.more ? `<p class="faint">and ${r.more} more; forget these first, then look again</p>` : "")
+      + (r.also.length ? `<p class="muted">Also mentioned in ${esc(r.also.join(", "))}. ${r.also.length > 1 ? "Those stay" : "That stays"} until you cancel ${r.also.length > 1 ? "them" : "it"}.</p>` : "")
+      + (r.things.length ? `<div style="margin-top:14px"><button class="btn danger" id="fgGo"></button></div>` : "");
+    const boxes = [...$("fgFound").querySelectorAll("input")], go = $("fgGo"), picked = () => boxes.filter((b) => b.checked).map((b) => +b.dataset.i);
+    const label = () => { if (go) { const n = picked().length; go.disabled = !n; go.dataset.armed = ""; go.textContent = n ? `Forget ${n === 1 ? "this" : `these ${n}`}` : "Forget"; } };
+    boxes.forEach((b) => b.onchange = label); label();
+    if (go) go.onclick = async () => {
+      if (!armed(go, "Yes, forget")) return;
+      if (await letGo({ find: r.find, items: picked() })) { $("fgAbout").value = ""; $("fgFound").innerHTML = ""; }
+      loadForgotten();
+    };
+  } catch (e) { toast(e.message); }
+}
+$("fgFind").onclick = findToForget;
+$("fgAbout").addEventListener("keydown", (e) => { if (e.key === "Enter") findToForget(); });
+async function loadForgotten() {
+  try {
+    const { forgotten } = await api("/api/memory/forgotten");
+    $("fgLately").innerHTML = forgotten.length ? `<h3 style="margin-top:30px">Forgotten this week</h3><p class="muted" style="margin:0">Chronos can't see these. Each is gone for good after a week.</p>` + forgotten.map((x) =>
+      `<div class="fact"><div><div class="f">${esc(x.first)}</div><div class="w">${x.n > 1 ? `and ${x.n - 1} more · ` : ""}forgotten ${days(x.t)} · ${x.days > 1 ? `${x.days} days left` : "gone within a day"}</div></div>
+       <div class="row"><button class="btn" data-back="${esc(x.id)}">Put back</button><button class="btn danger" data-erase="${esc(x.id)}">Erase now</button></div></div>`).join("") : "";
+    const act = (attr, path, ask) => $("fgLately").querySelectorAll(`[data-${attr}]`).forEach((b) => b.onclick = async () => {
+      if (ask && !armed(b, ask)) return;
+      try { toast((await api(path, { id: b.dataset[attr] })).said); } catch (e) { toast(e.message); }
+      loadForgotten();
+    });
+    act("back", "/api/memory/forgotten/back"); act("erase", "/api/memory/forgotten/erase", "Really erase?");
+  } catch (e) { toast(e.message); }
+}
 async function loadNotes() {
+  if (memTab === "review") loadReview();
+  if (memTab === "forget") loadForgotten();
   try { notes = (await api("/api/memory/tree")).notes; renderNotes(); $("subtitle").textContent = `${notes.length} notes in the vault`; loadIndexStats(); }
   catch (e) { toast(e.message); }
 }
 async function loadIndexStats() {
   try {
     const s = await api("/api/memory/stats");
-    $("idxStats").textContent = `${s.notes} notes · ${s.conversation_days} days of conversation indexed`;
+    $("idxStats").textContent = `${s.notes} notes · ${s.conversation_days} days of conversation`;
+    $("idxStats").title = { on: s.to_learn ? `Learning the meaning of ${s.to_learn} new pieces` : "Searched by words and by meaning", waiting: "Searched by words; the model for searching by meaning is still being fetched", off: "Searched by words only (Settings)" }[s.meaning] || "";
   } catch (e) { $("idxStats").textContent = "index unavailable"; }
 }
 const snip = (s) => esc(s).replace(/\x02/g, "<mark>").replace(/\x03/g, "</mark>");
@@ -844,7 +947,7 @@ function renderNotes() {
     html += hits.length ? hits.map((h) => `<li class="hit" data-p="${esc(h.path)}" data-src="${esc(h.source)}" data-h="${esc(h.heading)}">
         <div class="ht">${esc(h.source === "conversation" ? "Conversation" : h.title)}${h.heading ? ` <span>› ${esc(h.heading)}</span>` : ""}</div>
         <div class="hs">${snip(h.snippet) || '<span class="faint">(matched the heading)</span>'}</div>
-        <div class="hm">${esc(h.date || "")}${h.status ? " · " + esc(h.status) : ""}${h.project ? " · " + esc(h.project) : ""}</div></li>`).join("")
+        <div class="hm">${h.over ? `<span style="color:var(--warn)">out of date since ${esc(h.over)}</span> · ` : ""}${h.how === "meaning" ? "close in meaning · " : ""}${esc(h.date || "")}${h.status ? " · " + esc(h.status) : ""}${h.project ? " · " + esc(h.project) : ""}</div></li>`).join("")
       : `<li class="faint" style="padding:8px 10px">Nothing in memory matches.</li>`;
   }
   const named = notes.filter((n) => n.path.toLowerCase().includes(f));
@@ -889,7 +992,7 @@ async function openNoteAt(path, heading) {
   try {
     openNote = await api("/api/memory/file?path=" + encodeURIComponent(path));
     $("notePath").textContent = openNote.path; $("noteText").value = openNote.text;
-    $("noteText").disabled = false; $("noteSave").disabled = false; $("noteReload").disabled = false; renderNotes();
+    $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = false; renderNotes();
     const last = heading ? heading.split(" › ").pop() : "";
     const at = last ? openNote.text.indexOf(last) : -1;
     const ta = $("noteText");
@@ -903,6 +1006,12 @@ async function openNoteAt(path, heading) {
   } catch (e) { toast(e.message); }
 }
 $("noteReload").onclick = () => { if (openNote) { const p = openNote.path; openNote.text = $("noteText").value; openNote = null; openNoteAt(p); } };
+$("noteDelete").onclick = async () => {
+  if (!openNote || !armed($("noteDelete"), "Delete it?")) return;
+  if (!await letGo({ kind: "note", ref: openNote.path })) return;
+  openNote = null; $("noteText").value = ""; $("notePath").textContent = "Deleted. It can be put back for a week, under Forget.";
+  $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = true; loadNotes();
+};
 $("noteSave").onclick = async () => {
   if (!openNote) return;
   try {
@@ -948,6 +1057,12 @@ async function loadSettings() {
       : `<span class="dot ok"></span>Asking before anything that changes your computer or the outside world`;
     $("permTiers").innerHTML = (tiers || []).map((t) => `<span class="tier ${esc(t.tier)}">${esc(t.tier)}</span><span>${esc(t.what)}</span>
       <span class="faint" style="font-size:12px;text-align:right">asks ${esc(t.tier === "medium" ? (auto ? "never (you said stop asking)" : "first") : t.asks)}</span>`).join("");
+    const { approvals } = await api("/api/approvals");
+    $("permKept").innerHTML = approvals.length ? `<h3 style="margin-top:20px">You've said yes to these before</h3><p class="muted" style="margin:0 0 4px;font-size:13px">Chronos does them without asking.</p>` + approvals.map((a) =>
+      `<div class="fact"><div class="f">${esc(a.what[0].toUpperCase() + a.what.slice(1))}${a.since ? ` <span class="faint" style="font-size:12px">since ${esc(day(a.since))}</span>` : ""}</div><div class="row"><button class="btn" data-drop="${esc(a.key)}">Ask again</button></div></div>`).join("") : "";
+    $("permKept").querySelectorAll("[data-drop]").forEach((b) => b.onclick = async () => {
+      try { await api("/api/approvals/drop", { key: b.dataset.drop }); toast("Chronos will ask next time"); loadSettings(); } catch (e) { toast(e.message); }
+    });
     $("settingsList").innerHTML = `<div class="panel"><h3>Chronos</h3>${settings.map((s) => {
       let input;
       if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
@@ -1009,8 +1124,13 @@ function describeEvent(e) {
       e.ok ? `<span class="ok">done</span>${e.ms != null ? ` <span class="faint">· ${(e.ms / 1000).toFixed(1)}s</span>` : ""}` : `<span class="no">failed</span> <span class="faint">${esc(e.error || "")}</span>`, !e.ok];
   if (e.kind === "checkpoint")
     return [`<span class="tier low">memory</span>`, `Memory checkpoint of ${e.turns} turn${e.turns === 1 ? "" : "s"}`, e.result, e.ok ? `<span class="ok">written</span>` : `<span class="no">failed</span>`, !e.ok];
+  if (e.kind === "memory") {
+    const what = { forgot: `Forgot ${e.what || "something"}`, "put back": "Put back what was forgotten", erased: "Erased for good", confirmed: "Kept a fact in your notes",
+      expired: `Deleted ${e.n} old day file${e.n === 1 ? "" : "s"}, as set in Settings` }[e.event] || e.event;
+    return [`<span class="tier low">memory</span>`, what, e.note || "", `<span class="ok">done</span> <span class="faint">· ${esc({ app: "in the app", voice: "you asked", settings: "by itself" }[e.by] || "")}</span>`, false];
+  }
   if (e.kind === "permission_mode")
-    return [`<span class="tier medium">mode</span>`, e.mode === "auto" ? "Stopped asking for ordinary changes" : "Started asking again", "", `<span class="faint">${esc(e.by || "")}</span>`, false];
+    return [`<span class="tier medium">mode</span>`, e.mode === "auto" ? "Stopped asking for ordinary changes" : e.mode === "forgot approvals" ? `Will ask again before ${e.what || "what you'd approved before"}` : "Started asking again", "", `<span class="faint">${esc(e.by || "")}</span>`, false];
   if (e.kind === "task") {
     const words = { started: "started", "plan changed": "changed its plan", delivered: "told you", ...OUTCOME }[e.event] || e.event;
     const bad = ["failed", "partly", "interrupted"].includes(e.event);
@@ -1097,7 +1217,7 @@ function renderActivity() {
     if (kind === "permission" && e.kind !== "permission") continue;
     if (kind === "tool" && e.kind !== "tool") continue;
     if (kind === "problems" && !problem) continue;
-    if (kind === "memory" && !["checkpoint", "memory_edit"].includes(e.kind) && !(e.kind === "tool" && /memory|vault/i.test(e.summary || e.tool || ""))) continue;
+    if (kind === "memory" && !["checkpoint", "memory_edit", "memory"].includes(e.kind) && !(e.kind === "tool" && /memory|vault/i.test(e.summary || e.tool || ""))) continue;
     if (kind === "computer" && !COMPUTER_TOOL.test(e.tool || "")) continue;
     if (kind === "routines" && e.kind !== "routine" && e.by !== "routine" && !/routine/.test(e.tool || "")) continue;
     if (kind === "tasks" && e.kind !== "task" && !/^task/.test(e.task || "")) continue;

@@ -39,7 +39,8 @@ jobs:
         run: python -m pytest tests -q
 
   # The parts that work real windows, on a real Windows desktop: a throwaway
-  # window and folder of their own, nothing else.
+  # window and folder of their own, nothing else. And the search by meaning
+  # with its real model.
   desktop:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -56,7 +57,7 @@ jobs:
         run: |
           grep -vi '^kokoro' requirements.txt > ci-requirements.txt
           python -m pip install -r ci-requirements.txt
-      - name: Real windows
+      - name: Real windows, real search model
         env:
           CHRONOS_REAL_DESKTOP: "1"
         timeout-minutes: 5

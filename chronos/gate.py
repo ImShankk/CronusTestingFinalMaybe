@@ -143,7 +143,7 @@ def refusal(tool: str, tool_input: dict) -> str:
     that's gone). "" if it can."""
     if not tool.startswith("mcp__chronos__"):
         return ""
-    from chronos import controls, files, tools
+    from chronos import controls, files, forget, tools
     name, ti = tool.split("__")[-1], tool_input or {}
     schema = next((t.input_schema for t in tools.ALL_TOOLS if t.name == name), None)
     if isinstance(schema, dict) and schema.get("type") == "object":
@@ -153,7 +153,8 @@ def refusal(tool: str, tool_input: dict) -> str:
             where = " ".join(str(p) for p in wrong.absolute_path)
             return (f"That call isn't put together right{f' ({where})' if where else ''}: {wrong.message[:300]}. Put it "
                     f"right and call it again.")
-    checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check}
+    checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check,
+              "forget": forget.check, "put_back_forgotten": forget.back_check}
     return checks[name](ti) if name in checks else ""
 
 
@@ -284,7 +285,11 @@ def _routine_phrase(ti: dict) -> tuple[str, str]:
 def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
     """Tools whose question comes from what was read or planned, not from the
     model's own words for it."""
-    from chronos import controls, files
+    from chronos import controls, files, forget
+    if name == "forget":
+        return forget.phrase(ti, after)
+    if name == "put_back_forgotten":
+        return forget.back_phrase()
     if name == "use_window":
         return controls.phrase(ti, after)
     if name == "move_files":

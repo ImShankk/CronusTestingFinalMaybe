@@ -123,11 +123,21 @@ A yes is remembered for one folder, one app, one website, or a command that only
 
 ## Memory search misses something, or seems out of date
 
-The index re-reads a note whenever its size or modified time changes, so edits show up on the next search. It's keyword search with stemming: try other words or a name, since it won't find "vehicle" from "car". To rebuild it from scratch, use **Rebuild** on the Memory page or run `chronos.bat memory reindex`. Deleting `state/memory.db` is also safe: the vault is the real memory, and the index rebuilds itself (a damaged one does too). `chronos.bat memory search WORDS` searches from a terminal.
+The index re-reads a note whenever its size or modified time changes, so edits show up on the next search. It looks for the words and for the meaning. Point at the line under the note list on the Memory page to see whether meaning is on. If it says the model is still being fetched, Chronos tries again every six hours, at a quiet moment (it needs about 90 MB of disk and a connection to amazonaws.com); restarting Chronos tries sooner. New notes are learned a minute or so after they change. A name or a plainer word still helps when it misses. To rebuild it from scratch, use **Rebuild** on the Memory page or run `chronos.bat memory reindex`. Deleting `state/memory.db` is also safe: the vault is the real memory, and the index rebuilds itself (a damaged one does too). `chronos.bat memory search WORDS` searches from a terminal.
 
 ## Memory checkpoints: none written, or one wrote something wrong
 
-After `checkpoint_idle_minutes` (default 10) of quiet and at least three new turns, Chronos writes a summary into today's daily note. The Activity page shows each checkpoint and its result (failed ones retry 30 minutes later). Checkpoints only ever edit the vault, so a wrong line is fixed like any note: edit it on the Memory page or in Obsidian. Set `checkpoint_idle_minutes` to 0 to turn them off.
+After `checkpoint_idle_minutes` (default 10) of quiet and at least three new turns, Chronos writes a summary into today's daily note. The Activity page shows each checkpoint and its result (failed ones retry 30 minutes later). Checkpoints only ever edit the vault, so a wrong line is fixed like any note: edit it on the Memory page or in Obsidian, or press **Forget** beside it on the **Review** tab. Set `checkpoint_idle_minutes` to 0 to turn them off.
+
+## I told it to forget something, and it still knows, or I want it back
+
+It deletes exactly what was on the list it showed you. Something that only means the same, without the words, is listed as a "maybe" and stays unless you tick it, so look again on the **Forget** tab with another word. A reminder or a routine that mentions it stays until you cancel it. If it still seems to know, ask where from: the answer may be in your email, your calendar or a file, which forgetting doesn't touch.
+
+To get it back, say "put back what you just forgot", or use **Put back** on the **Forget** tab within seven days. A note that changed in the meantime keeps its changes. A copy of a note may also be in Obsidian (Settings › File recovery), OneDrive or a backup; clear it there too if it must be gone.
+
+## Something it remembers is marked out of date, and it isn't
+
+The line has an end date, like `(until 2026-08-31)`. Press **Still true** beside it on the **Review** tab, or change the date in the note.
 
 ## Chronos can't bring a window forward, or typing and clicks go nowhere
 

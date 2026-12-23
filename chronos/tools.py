@@ -57,6 +57,9 @@ MANAGER = None
 # in a typed session, which only reads the calendars.
 HEADS = watch.Heads(STATE_DIR / "watch.json")
 WATCHER = None
+# Told when something has been forgotten (forget.Done): this conversation still
+# has it in mind. None in a typed session.
+ON_FORGOT = None
 
 
 def _origin() -> dict:
@@ -69,6 +72,13 @@ def _text(msg: str, error: bool = False) -> dict:
     if error:
         out["is_error"] = True
     return out
+
+
+def _schema(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required}
+
+
+_NUMBER = {"type": ["integer", "string"]}            # "4" is as good as 4
 
 
 @tool("current_time", "The exact local date, time and timezone right now.",
@@ -418,14 +428,15 @@ async def show_on_screen(args):
       "Search long-term memory: every note in the vault and every past voice conversation. "
       "Use it before answering anything about earlier decisions, people, projects, preferences "
       "or what was said before, and before creating a note, so you update the existing one "
-      "instead of writing a duplicate. It is keyword search with stemming, not meaning-based: "
-      "if the first try finds nothing, try other words or a name. Each result says which note or "
-      "conversation it came from; Read that file for the full context. If nothing matches, say "
-      "it isn't in memory. Never fill the gap with a guess.",
+      "instead of writing a duplicate. It goes by the words and by their meaning, so ask it the way "
+      "you'd say it; if the first try finds nothing, try other words or a name. Each result says which note or "
+      "conversation it came from; Read that file for the full context. A result marked as only close in meaning "
+      "may be about something else, and one marked out of date was only true until that day. If nothing matches, "
+      "say it isn't in memory. Never fill the gap with a guess.",
       {"type": "object",
        "properties": {
-           "query": {"type": "string", "description": "Words to look for, e.g. 'voice engine decision' or a "
-                                                      "person's name. Put an exact phrase in double quotes."},
+           "query": {"type": "string", "description": "What to look for: a question, words such as 'voice engine "
+                                                      "decision', or a name. Put an exact phrase in double quotes."},
            "scope": {"type": "string", "enum": ["all", "notes", "conversations"],
                      "description": "Where to look (default all)"},
            "limit": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Results to return (default 8)"}},
@@ -448,6 +459,95 @@ async def memory_search(args):
         return _text(f"Nothing in memory matches {query!r}. Try other words before concluding it isn't there.")
     return _text(f"{len(hits)} match{'es' if len(hits) != 1 else ''} for {query!r}, best first:\n"
                  + memory.format_hits(hits))
+
+
+@tool("review_memory",
+      "What's in memory that deserves a second look: facts marked (unconfirmed), facts whose end date has passed, and "
+      "what was written to notes lately, with what it came from (a conversation, a checkpoint, just after reading an "
+      "email). For 'what have you learned about me lately', 'is anything in your memory out of date' or a weekly "
+      "review. Say the gist, and ask about what's doubtful; put a long list on screen.",
+      _schema({"days": {**_NUMBER, "description": "How far back 'lately' goes (default 7)"}}, []),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def review_memory(args):
+    import asyncio
+
+    from chronos import review
+    try:
+        days = min(max(float(args.get("days") or review.DAYS), 1), 90)
+        return _text(await asyncio.to_thread(review.told, CFG["vault_dir"], days))
+    except (OSError, ValueError) as e:
+        return _text(f"Couldn't look through memory ({e}).", error=True)
+
+
+async def _memory(fn, *args, **kw):
+    """(result, None) or (None, what to tell Claude)."""
+    import asyncio
+
+    from chronos import forget
+    try:
+        return await asyncio.to_thread(fn, *args, **kw), None
+    except forget.ForgetError as e:
+        return None, _text(str(e), error=True)
+    except Exception as e:
+        return None, _text(f"That didn't work ({type(e).__name__}: {e}).", error=True)
+
+
+def _task_store():
+    from chronos import tasks
+    return MANAGER.store if MANAGER is not None else tasks.TaskStore(STATE_DIR / "tasks.json")
+
+
+@tool("find_to_forget",
+      "Find everything Chronos remembers about something, or from a stretch of time, so it can be forgotten: notes, "
+      "conversations and finished tasks. Nothing is deleted; you get a numbered list. Then forget does it. Always use "
+      "these two when the person wants something forgotten or deleted from memory, never Edit or a shell command: only "
+      "these also clear the search index, the logs and the copies. Keep 'about' to the one or two words that matter "
+      "('dentist', a name), since every word has to be there.",
+      _schema({"about": {"type": "string", "description": "What to forget, in one to three words. Leave out to go by time only"},
+               "from": {"type": "string", "description": "Only from this local time on, e.g. 2026-10-23T14:00 "
+                                                         "(today: midnight)"},
+               "to": {"type": "string", "description": "...up to this one (default now)"}}, []),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def find_to_forget(args):
+    from chronos import forget, memory
+    now = clock.now(TZ)
+    try:
+        since, until = (clock.parse_when(str(args[k]), now).timestamp() if args.get(k) else 0 for k in ("from", "to"))
+    except ValueError as e:
+        return _text(str(e), error=True)
+    got, wrong = await _memory(forget.find, memory.index_for(CFG["vault_dir"]), str(args.get("about") or ""),
+                               since=since, until=until, tasks=_task_store(),
+                               others=forget.mentions(STORE.all(), ROUTINES.all()))
+    return wrong or _text(forget.listed(got))
+
+
+@tool("forget",
+      "Forget things from a list made by find_to_forget: they're taken out of the notes, conversations, search index, "
+      "logs and copies. The person is shown exactly what would go and asked once. They can have it back for a week.",
+      _schema({"find": {**_NUMBER, "description": "The list's number"},
+               "items": {"type": "array", "items": _NUMBER, "description": "Which ones, by number. Leave out for all "
+                                                                           "of those that have the words"}}, ["find"]))
+async def forget_things(args):
+    from chronos import forget, memory
+    done, wrong = await _memory(forget.forget, memory.index_for(CFG["vault_dir"]), args, tasks=_task_store(), by="voice")
+    if wrong:
+        return wrong
+    done.here = True
+    if ON_FORGOT is not None:
+        ON_FORGOT(done)
+    return _text(f"{done.said} It can be put back for 7 days, on the Memory page in the app or by asking you. This "
+                 f"conversation starts afresh after your reply. Say it's done in one short sentence, without saying what "
+                 f"it was.")
+
+
+@tool("put_back_forgotten",
+      "Put back what was last forgotten, exactly where it was. Only when the person asks for it. Older ones are on the "
+      "Memory page in the app.",
+      _schema({}, []))
+async def put_back_forgotten(args):
+    from chronos import forget, memory
+    said, wrong = await _memory(forget.put_back_last, memory.index_for(CFG["vault_dir"]), tasks=_task_store())
+    return wrong or _text(said)
 
 
 # ---- hands on the computer ------------------------------------------------------------
@@ -476,12 +576,6 @@ async def _hands(fn, *args, setting: str = "computer_control") -> dict:
     except Exception as e:                       # a Win32 surprise must never break the turn
         return _text(f"That didn't work ({type(e).__name__}: {e}).", error=True)
 
-
-def _schema(props: dict, required: list[str]) -> dict:
-    return {"type": "object", "properties": props, "required": required}
-
-
-_NUMBER = {"type": ["integer", "string"]}            # "4" is as good as 4
 
 _WINDOW = {"type": "string", "description": "The window: its app name (e.g. 'spotify', 'chrome') or words "
                                             "from its title. The front-most match is used."}
@@ -814,27 +908,27 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_o
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
              read_window, use_window, list_folder, plan_files, move_files, undo_files,
-             read_calendar, computer_health, heads_ups]
+             read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, plan_files, computer_health, heads_ups]
+              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 
-# An unattended routine: everything but starting tasks and changing what
-# Chronos brings up.
-_YOURS = (start_task, cancel_task, heads_ups)
+# An unattended routine: everything but starting tasks, changing what Chronos
+# brings up, and forgetting.
+_YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, computer_health, mark_step, update_plan]
+             list_folder, computer_health, review_memory, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]

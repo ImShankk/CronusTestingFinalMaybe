@@ -36,8 +36,8 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, files, gate, history, phone, presence, risk, routines,
-                     tasks, watch, webpush, window)
+from chronos import (activity, approvals, checkpoint, clock, console, files, forget, gate, history, meaning, memory, phone,
+                     presence, review, risk, routines, tasks, watch, webpush, window)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
@@ -56,6 +56,8 @@ TICK_S = 3                  # how often it looks for a routine to run or a resul
 WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
 HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
 HEADS_UP_AFTER_S = 120      # not in the first moments after starting
+MEMORY_S = 45               # how often it looks for new words to learn the meaning of
+FORGOT = ("(You asked me to forget something.)", "It's forgotten.")     # what's kept of the turn it was done in
 ATTENTIVE_S = 20        # wake mode: how long after a reply follow-ups need no name
 GRACE_S = 1.2           # silence mid-reply before the face says "thinking"
 
@@ -104,6 +106,10 @@ TOOL_LABELS = {
     "mcp__chronos__show_on_screen": "putting it on screen",
     "mcp__chronos__current_time": "checking the time",
     "mcp__chronos__memory_search": "searching memory",
+    "mcp__chronos__review_memory": "looking over memory",
+    "mcp__chronos__find_to_forget": "finding what to forget",
+    "mcp__chronos__forget": "forgetting",
+    "mcp__chronos__put_back_forgotten": "putting it back",
     "mcp__chronos__list_windows": "checking your windows",
     "mcp__chronos__window": "arranging windows",
     "mcp__chronos__open_app": "opening an app",
@@ -219,6 +225,10 @@ class Chronos:
         self.saying = ""                 # your words in the turn that's running
         self.said_last = ""              # the last sentence Chronos said
         self.told: list[str] = []        # said to you since the last turn, unknown to its session
+        self.forgot: list[forget.Done] = []              # forgotten, but this conversation may still have it in mind
+        chronos_tools.ON_FORGOT = self.on_forgot
+        self._tidied = 0.0               # when old and forgotten things were last thrown away
+        self._fetch_at = 0.0             # when to try (again) to fetch the search model
         self.server = FaceServer(self.bus, int(cfg.get("face_port") or 8790), self._from_thread)
         from chronos.api import DesktopApi
         self.server.api = DesktopApi(self)
@@ -680,13 +690,84 @@ class Chronos:
             finished = True
         finally:
             chronos_tools.ORIGIN = {}
-            history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
+            here = [d for d in self.forgot if d.here]
+            for d in here:                       # the words of this turn were about it too
+                d.look.times.append((t0 - 3, time.time() + 1))
+            if here:
+                history.record(*FORGOT, source=source)
+                self._from_thread("forgot")
+            else:
+                history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
             self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
             if not self.mouth.speaking and not self.pending:
                 self.bus.set_state("idle")
         return finished
+
+    # ---- after something's been forgotten (forget.py) --------------------------------------
+    def on_forgot(self, done: forget.Done) -> None:
+        """From any thread. In the conversation, the rest waits for its turn to end."""
+        self.forgot.append(done)
+        if not done.here:
+            self._from_thread("forgot")
+
+    async def after_forgetting(self) -> None:
+        """Claude Code keeps its own copy of every session, and the running one
+        still has it in mind. The copies that hold it go, and if this
+        conversation is one of them, it starts fresh."""
+        batch, self.forgot = self.forgot, []
+        for d in batch:
+            try:
+                holds = await asyncio.to_thread(forget.copies_of, d.look)
+                sid = getattr(self.brain, "session_id", None)
+                if d.here or sid and any(p.stem == sid for p in holds):
+                    self.told = [x for x in self.told if not d.look.hits(x)]
+                    self.told.append(f"{d.n} thing{'s' if d.n != 1 else ''} you remembered {'were' if d.n != 1 else 'was'} "
+                                     f"forgotten because they asked. You don't know what, and needn't bring it up.")
+                    await self.brain.restart(fresh=True)
+                n = await asyncio.to_thread(forget.remove_copies, d.look, d.id)
+                await asyncio.to_thread(forget.scrub, d.look)
+                log(f"[memory] cleared up after forgetting: {n} of Claude Code's copies went")
+            except Exception as e:
+                log(f"[memory] couldn't finish clearing up after forgetting: {e!r}")
+
+    # ---- memory: learning the meaning of new words, and throwing old things away -------------
+    async def memory_loop(self) -> None:
+        while not self.stopping.is_set():
+            await asyncio.sleep(MEMORY_S)
+            try:
+                if self._quiet():
+                    await asyncio.to_thread(self._memory_tick)
+            except Exception as e:
+                log(f"[memory] tick failed: {e!r}")
+
+    def _memory_tick(self) -> None:
+        now = time.monotonic()
+        if not self._tidied or now - self._tidied > 86400 / 2:
+            self._tidied = now
+            keep = float(self.cfg.get("keep_history_days") or 0)
+            forget.tidy(max(forget.LEAST_DAYS, int(keep)) if keep > 0 else 0)
+            review.LOG.tidy()
+        if not self.cfg.get("search_by_meaning", True):
+            return
+        engine = meaning.ENGINE
+        if not engine.here():
+            if now < self._fetch_at:
+                return
+            try:
+                log("[memory] fetching the model that searches by meaning (80 MB, once)")
+                engine.fetch()
+                log("[memory] search by meaning is ready")
+            except meaning.MeaningError as e:
+                self._fetch_at = now + 6 * 3600
+                log(f"[memory] {e}; searching by words for now, and trying again later")
+                return
+        index = memory.index_for(self.cfg["vault_dir"])
+        index.refresh()
+        while index.learn(16) and self._quiet() and not self.stopping.is_set():
+            pass
+        engine.rest()
 
     # ---- what the conversation's session doesn't know ------------------------------------
     def _meanwhile(self) -> str:
@@ -775,8 +856,10 @@ class Chronos:
         log(f"[checkpoint] recording {n} turn{'s' if n != 1 else ''}")
         try:
             self.bus.set_activity("writing a memory checkpoint")
+            self.brain.doing = "checkpoint"
             ok, summary, err = await one_turn(self.brain, f"{clock.stamp(self.now())} {prompt}", "checkpoint")
         finally:
+            self.brain.doing = ""
             self.bus.set_activity("")
             self.background = False
         if len(summary) > 500:                       # keep the end (its own one-line report), whole words only
@@ -1285,6 +1368,7 @@ class Chronos:
         if verb:
             return await self.run_console(verb)
         await self.cancel_turn()
+        await self.after_forgetting()
         if hasattr(self.brain, "trail"):
             self.brain.trail.heard(text)            # sites you name can be opened without asking
         if not self.brain_ok:
@@ -1611,7 +1695,8 @@ class Chronos:
             self.bus.set_state("idle")
 
         loops = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop()),
-                 asyncio.create_task(self.routine_loop()), asyncio.create_task(self.watch_loop())]
+                 asyncio.create_task(self.routine_loop()), asyncio.create_task(self.watch_loop()),
+                 asyncio.create_task(self.memory_loop())]
         if self.ears is not None:
             from chronos.keys import TalkKey
             try:
@@ -1711,6 +1796,9 @@ class Chronos:
                 elif kind == "interrupt":
                     await self.cancel_turn()
                     self.bus.set_state("idle")
+                elif kind == "forgot":
+                    if not self._turn_running():     # if one is, it's done before the next
+                        await self.after_forgetting()
                 elif kind == "work_stop":
                     self._spawn(self.stop_work(item[1], by=item[2]))
                 elif kind == "task_again":

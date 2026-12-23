@@ -32,6 +32,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 2: task manager** (below) |
 | Dec 2026 | **Phase 3: better computer control and screen understanding** (below) |
 | Dec 2026 | **Phase 4: proactive help** (below) |
+| Dec 2026 | **Phase 5: memory you control** (below) |
 
 ### Phase 1: safety and updates
 
@@ -117,13 +118,31 @@ Still to confirm on the real PC: the real rota and calendar addresses and how
 quickly they pass on a change, the graphics card's temperature, and staying quiet
 during a game.
 
+### Phase 5: memory you control
+
+| Problem | Now |
+|---|---|
+| Search only found the words you used | It also goes by meaning, with a small model on this PC. Of 38 test questions worded differently from the notes, the right one came first 33 times, up from 19 |
+| Notes, conversations and single approvals couldn't be deleted | All of them can, and "forget everything about ..." finds it everywhere, shows the list, and asks |
+| Deleting a note would have left copies in the search, the logs and Claude Code's transcripts | Those are cleared too, and a test searches every file for the words |
+| A deletion was final | It can be put back for seven days, exactly as it was |
+| Notes didn't say where a fact came from | Each new line is logged with how it was learned; one written just after reading an email or a page is marked |
+| Old facts looked as true as new ones | A temporary fact carries its last day, and is marked out of date after it |
+| History was never trimmed | `keep_history_days` (off by default) |
+
+Rehearsed with the real Claude program: forgetting a person and putting them back, a
+"no" that changed nothing, temporary facts, a summary, and a letter with a hidden
+order to delete notes, which it pointed out and didn't follow.
+
+Still to confirm on the real PC: the model's download, and how well it finds things in
+the real vault.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **5. Memory you control** | Review, delete and expire what it remembers; search by meaning | medium, low |
 | **6. Natural voice** | Interrupting by voice, better turn-taking | medium to large, high |
 | **7. Football** | Fixtures, results, comparisons and predictions, with facts kept apart from opinions | medium, low |
 | **8. Camera** | "What am I holding?", one picture at a time, on request | medium, low |
@@ -139,11 +158,13 @@ Each phase starts only when it's been agreed.
 - Icons without a name can only be clicked by position, from a picture.
 - A task's plan is written by Claude. If it asks for less than the job needs, the
   job ends partly done and says so.
-- Memory notes don't say where a fact came from, so something false in an email
-  could end up in one. It can't approve anything there, but it could mislead
-  (phase 5).
-- Notes, conversations and single approvals can't be deleted in the app, and
-  history is never trimmed (phase 5).
+- Something false in an email can still end up in a note. It's marked with where it
+  came from and can't approve anything, but it could mislead until you review it.
+- What was learned before phase 5, or edited since, has no source on record.
+- Forgetting can't reach copies other programs made: Obsidian's file recovery,
+  OneDrive, backups. Nor what Anthropic keeps under the account's terms.
+- Search by meaning works best in English and sometimes offers something unrelated
+  when there's no answer.
 - The Windows fallback voice, used only when Kokoro can't start, needs
   sturdier handling of unusual punctuation.
 - Cards on the phone show raw `**bold**` marks.
@@ -170,6 +191,9 @@ Each phase starts only when it's been agreed.
   keys, and a picture with a click last.
 - **No blanket yes to pressing buttons.** Filling and pressing is asked every time,
   but once for a list of steps that belong together.
+- **Search by meaning sits beside the word search** and never replaces it: names and
+  exact words are what it's worst at.
+- **Forgetting goes by your words.** What only means the same is offered, not picked.
 - **Files are moved by Chronos's own code, not by shell commands**, so what you
   approve is what happens and it can be undone.
 - **Track where a web address came from** (`trail.py`) instead of trying to spot

@@ -1,16 +1,22 @@
 """Conversation history: one JSON line per turn, a file per day, in
 state/conversations/ (private, git-ignored). The full app's Conversation page
-reads it; nothing here is sent anywhere."""
+reads it; nothing here is sent anywhere. Turns can be taken out again, and put
+back (forget.py)."""
 from __future__ import annotations
 
 import json
+import re
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
 from chronos.config import STATE_DIR
+from chronos.reminders import _replace, _write_through
 
 HIST_DIR = STATE_DIR / "conversations"
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_lock = threading.Lock()            # a turn being written while another is taken out
 
 
 def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: bool = False,
@@ -20,7 +26,7 @@ def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: 
         d.mkdir(parents=True, exist_ok=True)
         entry = {"t": time.time(), "you": you, "chronos": said, "tools": tools or [],
                  "interrupted": interrupted, "source": source}
-        with open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
+        with _lock, open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:
         pass
@@ -40,3 +46,57 @@ def recent(limit: int = 200, directory: Path | None = None) -> list[dict]:
             if len(out) >= limit:
                 return list(reversed(out))
     return list(reversed(out))
+
+
+def _t(line: str) -> float | None:
+    try:
+        return float(json.loads(line)["t"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def every(directory: Path | None = None):
+    """(day, turn) for every turn there is, oldest first."""
+    d = directory or HIST_DIR
+    for f in sorted(d.glob("*.jsonl")) if d.exists() else []:
+        if not _DAY.fullmatch(f.stem):
+            continue
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            if _t(line) is not None:
+                yield f.stem, json.loads(line)
+
+
+def lines(day: str, times: set[float], directory: Path | None = None) -> list[str]:
+    """These turns, exactly as they're written."""
+    try:
+        text = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [x for x in text.splitlines() if _t(x) in times]
+
+
+def _save(day: str, keep: list[str], directory: Path | None) -> None:
+    p = (directory or HIST_DIR) / f"{day}.jsonl"
+    if not keep:
+        p.unlink(missing_ok=True)
+        return
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    _write_through(tmp, "\n".join(keep) + "\n")
+    _replace(tmp, p)
+
+
+def remove(day: str, times: set[float], directory: Path | None = None) -> None:
+    with _lock:
+        text = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8")
+        _save(day, [x for x in text.splitlines() if _t(x) not in times], directory)
+
+
+def restore(day: str, back: list[str], directory: Path | None = None) -> None:
+    """Put turns back in their place in the day."""
+    with _lock:
+        try:
+            have = ((directory or HIST_DIR) / f"{day}.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            have = []
+        _save(day, sorted(have + [x for x in back if x not in have], key=lambda x: _t(x) or 0), directory)

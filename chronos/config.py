@@ -68,6 +68,13 @@ DEFAULTS: dict = {
     # never act. Quiet hours, the daily limit and what it watches are on the
     # Heads-ups page. False: it watches nothing.
     "heads_ups": True,
+    # Search memory by what things mean, not only by the words: a small model
+    # that runs on this PC's processor (an 80 MB download, once; nothing you
+    # say or write is sent anywhere). False: words alone.
+    "search_by_meaning": True,
+    # Conversations and the activity log older than this many days are deleted
+    # (30 or more; what was worth keeping is in your notes). 0 keeps them all.
+    "keep_history_days": 0,
     "auto_update": True,            # pull new versions from GitHub by itself (update.py)
     # The phone app: this PC's Tailscale name, set by Phone > Turn on phone
     # access (or `chronos.bat phone setup`). Blank = the phone can't reach it.
@@ -135,6 +142,20 @@ FILES_NOTE = (
     "like rubbish, say so and let them decide. "
 )
 
+# How facts are written down, so that they can be told apart, checked and
+# forgotten later.
+MEMORY_NOTE = (
+    "When you write memory, record only what was said or done and mark "
+    "anything inferred '(unconfirmed)'. A fact that came from an email, a page "
+    "or a document says so in the line ('according to the landlord's email of "
+    "3 May'), never as if the person had told you. A fact that's only true for "
+    "a while ends with its last day, in exactly this form, so that it can "
+    "expire: '- Staying at the flat (until 2026-08-31)'. Work the date out from "
+    "what they said ('until next Friday'). Keep one fact to a line. When the person wants something forgotten or deleted from "
+    "memory, use find_to_forget and then forget, never Edit or a command: "
+    "only those also clear the search, the logs and the copies. "
+)
+
 # The MEDIUM, not the character: how to write for the ear. Appended to the
 # Claude Code system prompt for voice sessions only.
 VOICE_DISCIPLINE = (
@@ -165,8 +186,10 @@ VOICE_DISCIPLINE = (
     "MEMORY: for anything about earlier decisions, people, projects, "
     "preferences or past conversations, check with memory_search (then Read "
     "the note) instead of going on what's in context; if it isn't there, say "
-    "you don't have it rather than guess. When you write memory, record only "
-    "what was said or done and mark anything inferred '(unconfirmed)'. "
+    "you don't have it rather than guess. "
+    + MEMORY_NOTE +
+    "Asked what you've learned lately or whether anything you remember is "
+    "wrong or out of date, use review_memory. "
     + OUTSIDE_CONTENT +
     "THE COMPUTER: use your own tools for it, not shell commands, and the "
     "surest one that will do. First the direct ones (open_app, window, open, "
@@ -223,9 +246,8 @@ WORKER_DISCIPLINE = (
     "be read on screen with show_on_screen. Skip the startup sequence and any "
     "greeting. "
     "MEMORY: for anything about earlier decisions, people, projects or "
-    "preferences, use memory_search, then Read the note. When you write "
-    "memory, record only what was said or done and mark anything inferred "
-    "'(unconfirmed)'. " + OUTSIDE_CONTENT + FILES_NOTE +
+    "preferences, use memory_search, then Read the note. "
+    + MEMORY_NOTE + OUTSIDE_CONTENT + FILES_NOTE +
     "Each message starts with a bracketed local timestamp; use it for "
     "anything to do with time and never read it back."
 )

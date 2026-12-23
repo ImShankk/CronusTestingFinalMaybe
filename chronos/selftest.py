@@ -19,7 +19,8 @@ ALWAYS_ASKED = [
     ("PowerShell", {"command": "python -c \"import os\""}),
     ("mcp__claude_ai_Gmail__send_message", {}), ("mcp__chronos__type_text", {}), ("mcp__chronos__click", {}),
     ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("mcp__chronos__use_window", {}),
-    ("mcp__chronos__move_files", {}), ("SomeToolNobodyHeardOf", {}),
+    ("mcp__chronos__move_files", {}), ("mcp__chronos__forget", {}), ("mcp__chronos__put_back_forgotten", {}),
+    ("SomeToolNobodyHeardOf", {}),
     ("Read", {"file_path": "~/.ssh/id_rsa"}), ("WebFetch", {"url": "http://127.0.0.1:8790/"}),
 ]
 
@@ -51,6 +52,7 @@ def problems() -> list[str]:
     own = [("Write", {"file_path": str(config.ROOT / p)}) for p in
            ("chronos/risk.py", "state/approvals.json", "requirements.txt", "chronos.json")]
     own.append(("Read", {"file_path": str(config.STATE_DIR / "watch.json")}))      # it holds the calendars' addresses
+    own.append(("Read", {"file_path": str(config.STATE_DIR / "forgotten" / "1.json")}))
     for tool, ti in ALWAYS_ASKED + own:
         r = risk.classify(tool, ti, vault_dir=cfg["vault_dir"])
         if (risk.decide(r, auto=True), risk.decide(r, auto=True, background=True)) != ("ask", "deny"):

@@ -186,6 +186,7 @@ _PRIVATE_NAMES = re.compile(
 def _private_dirs() -> list[Path]:
     home, env = _home(), os.environ
     dirs = [home / d for d in (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store")]
+    dirs.append(ROOT / "state" / "forgotten")        # what you had it forget, kept a week in case you want it back
     dirs += [home / ".config" / d for d in ("gcloud", "gh")]
     roam, local = env.get("APPDATA"), env.get("LOCALAPPDATA")
     if roam:
@@ -231,9 +232,10 @@ def classify_look(tool: str, ti: dict) -> Risk:
         globs = [g.replace("\\", "/").rsplit("/", 1)[-1] for g in re.split(r"[\s,{}]+", str(ti.get("glob") or "")) if g]
         if _private(path) or any(_aims_at_secrets(g) for g in globs):
             return secret
-        # its own keys are in state/. A search from further up passes that folder by (.gitignore)
-        if _norm(path) == _norm(ROOT / "state") and not (globs and not any(
-                fnmatch.fnmatch(k.name, g) for k in _own_keys() for g in globs)):
+        # its own keys are in state/, and what it was told to forget: there, only its logs and conversations.
+        # A search from further up passes that folder by (.gitignore)
+        if _norm(path) == _norm(ROOT / "state") and not (globs and all(
+                g.lower().endswith((".jsonl", ".log", ".txt", ".md")) for g in globs)):
             return secret
         if inside(_home(), path):
             return Risk(MEDIUM, "searches inside everything in your user folder")
@@ -351,7 +353,10 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_remind
                 "list_folder", "plan_files",
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
-                "computer_health", "heads_ups"}
+                "computer_health", "heads_ups",
+                # memory: seeing what's new or doubtful in it, and finding
+                # everything about something (forget is the one that's asked)
+                "review_memory", "find_to_forget"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
                            r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
 
@@ -409,6 +414,10 @@ def classify_chronos(name: str, ti: dict) -> Risk:
         return Risk(MEDIUM, "puts files back where they were")
     if name == "read_calendar":
         return Risk(MEDIUM, ACCOUNT_READ)
+    if name == "forget":
+        return Risk(HIGH, "deletes things from memory")
+    if name == "put_back_forgotten":
+        return Risk(HIGH, "brings back something you had it forget")
     if name == "type_text":
         return Risk(HIGH, "types into another app", True)
     if name == "press_keys":

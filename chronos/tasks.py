@@ -54,7 +54,7 @@ NEEDS = {
 # ---- what a task may do ----------------------------------------------------------------
 
 _FREE = {"current_time", "set_reminder", "list_reminders", "show_on_screen", "memory_search", "list_routines",
-         "list_tasks", "mark_step", "update_plan", "list_folder", "computer_health"}
+         "list_tasks", "mark_step", "update_plan", "list_folder", "computer_health", "review_memory"}
 _HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click",
           "read_window", "use_window"}
 _FILES = {"plan_files", "move_files", "undo_files"}
@@ -195,6 +195,21 @@ class TaskStore(LockedJson):
             data = self._read()
             new = {t.id: asdict(t) for t in tasks}
             data["items"] = [new.get(d.get("id"), d) for d in data["items"]]
+            self._write(data)
+
+
+    def remove(self, ids: set[int]) -> None:
+        """Finished ones only: what's running stays."""
+        with self._locked():
+            data = self._read()
+            data["items"] = [d for d in data["items"] if d.get("id") not in ids or d.get("status") in ACTIVE]
+            self._write(data)
+
+    def restore(self, items: list[dict]) -> None:
+        with self._locked():
+            data = self._read()
+            have = {d.get("id") for d in data["items"]}
+            data["items"] = sorted(data["items"] + [d for d in items if d.get("id") not in have], key=lambda d: d.get("id") or 0)
             self._write(data)
 
 

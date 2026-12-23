@@ -26,7 +26,7 @@ from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock, routines, watch
+from chronos import clock, routines, watch, words
 from chronos.config import STATE_DIR, load
 from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore, describe_repeat
 
@@ -933,18 +933,40 @@ async def heads_ups(args):
     return _text("\n".join(out))
 
 
+@tool("learn_word",
+      "Learn a name or word: how it's written, so you hear it right, and how it's said, so you say it right. When the "
+      "person says you mispronounced or misheard one ('it's pronounced shi-vawn', 'Ngozi, with an N'), or asks you to "
+      "learn it. sounds_like is the word respelled the way it sounds, in ordinary letters. Leave it out if only the "
+      "spelling matters. People with a note under People are already listened for. It counts from your next sentence, "
+      "so use the word in your reply.",
+      _schema({"word": {"type": "string", "description": "As it's written: Siobhan"},
+               "sounds_like": {"type": "string", "description": "As it sounds, e.g. shi-vawn, tyg, F C Shank"},
+               "drop": {"type": "boolean", "description": "true to take it off the list again"}}, ["word"]))
+async def learn_word(args):
+    if not args.get("drop") and not any(c.isupper() or c.isdigit() for c in args["word"]):
+        return _text("Only names and the like, with a capital or a number in them, are learned this way. The person can "
+                     "add any other word in Settings, under names and words to know.", error=True)
+    try:
+        entry = words.learn(args["word"], str(args.get("sounds_like") or ""), bool(args.get("drop")))
+    except (ValueError, OSError) as e:
+        return _text(f"Couldn't do that: {e}", error=True)
+    word, said = words.split(entry)
+    return _text("Taken off the list." if not word else f"Learned {word}" + (f", said \u201c{said}\u201d." if said else "."))
+
+
 ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
              read_window, use_window, list_folder, plan_files, move_files, undo_files,
-             read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten]
+             read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten,
+             learn_word]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget]
+              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
@@ -953,7 +975,7 @@ ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 # changing or removing what you've set up. It may just have read an email that
 # asks for exactly that, and nobody would notice.
 _YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
-          cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine)
+          cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing

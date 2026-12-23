@@ -23,7 +23,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - **Lives on the desktop.** A tray icon, a small floating companion (the astrolabe, the last line, a text box), and a full window with your conversation history, reminders, memory browser and editor, voice picker, settings, activity log and health.
 - **Keeps going.** If the internet drops, Claude Code stops or your headphones are unplugged, it says what's wrong and carries on as soon as it can, without a restart.
 - **Looks after itself.** It takes new versions from GitHub on its own, but only ones that passed their tests, and goes back to the version that worked if a new one doesn't run properly here.
-- **Says things properly.** Times, dates, money, units and abbreviations are turned into spoken form before the voice sees them ("17:45" is "five forty-five p.m.").
+- **Says things properly.** Times, dates, money, units and abbreviations are turned into spoken form before the voice sees them ("17:45" is "five forty-five p.m."). Tell it once how a name is said ("it's pronounced shi-vawn") and it says it that way, and hears it right too.
 
 ## Requirements
 
@@ -132,7 +132,7 @@ Chatterbox and Pocket TTS can copy a voice from a short clip; the lab only uses 
 
 ### Things to say
 
-Anything goes to Chronos: "what's on my calendar tomorrow", "prepare everything I need for tomorrow", "how's that task going?", "remind me at 5:30 to call Mom", "remind me every weekday at 9 to check applications", "on the last day of every month, remind me about rent", "again in ten minutes", "skip tomorrow's", "move the dentist one to Thursday", "find the cheapest flight to Vancouver next Friday", "put that link on screen", "open Spotify and play", "put Chrome on the left and VS Code on the right", "volume to 30", "what's this error on my screen?", "help me understand that error", "fill in that form with my name and tick the updates box", "organise my downloads", "actually, put them all back", "give me a morning briefing every weekday at 7", "be my muse every afternoon", "when a PDF lands in Downloads, tell me what it is", "run my briefing now", "pause my routines", "do I work on Saturday?", "how's my PC doing?", "no heads-ups until tomorrow at nine".
+Anything goes to Chronos: "what's on my calendar tomorrow", "prepare everything I need for tomorrow", "how's that task going?", "remind me at 5:30 to call Mom", "remind me every weekday at 9 to check applications", "on the last day of every month, remind me about rent", "again in ten minutes", "skip tomorrow's", "move the dentist one to Thursday", "find the cheapest flight to Vancouver next Friday", "put that link on screen", "open Spotify and play", "put Chrome on the left and VS Code on the right", "volume to 30", "what's this error on my screen?", "help me understand that error", "fill in that form with my name and tick the updates box", "organise my downloads", "actually, put them all back", "give me a morning briefing every weekday at 7", "be my muse every afternoon", "when a PDF lands in Downloads, tell me what it is", "run my briefing now", "pause my routines", "it's pronounced shi-vawn", "do I work on Saturday?", "how's my PC doing?", "no heads-ups until tomorrow at nine".
 
 These exact phrases control the session itself and never reach the model:
 
@@ -163,6 +163,7 @@ These exact phrases control the session itself and never reach the model:
 | `talk_over` | `true` | with the microphone always on: stop and listen when you talk over it. Off, it doesn't listen while it's talking |
 | `mic_device` | `""` | part of a mic's name to pin it; empty uses the Windows default |
 | `voice` | `bm_george` | Kokoro voice; first letter is the accent (`b` British, `a` American) |
+| `words` | `[]` | names and words to know, so they're heard right: `"Ngozi"`, or with how it's said, `"Siobhan = shi-vawn"`. People with a note under People are listened for without this. In the app: Settings › Names and words to know; saved there or by voice, it applies at once |
 | `speed` | `1.15` | speaking rate inside the voice model (1.0 ≈ 165 words/min, 1.15 ≈ 185) |
 | `stt_model` | `small.en` | `base.en` faster, `medium.en` more accurate |
 | `stt_device` / `tts_device` | `auto` | GPU when available, else CPU |

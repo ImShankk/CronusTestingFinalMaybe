@@ -84,3 +84,34 @@ def test_yes_by_name_is_understood_as_one(ears, voice):
     x = alone("yes")
     _, out = hear(ears, voice, x, np.zeros_like(x))
     assert gate.judge_overheard(out[0][1], risk.HIGH)[0] != "yes", out
+
+
+def test_names_it_knows_are_written_right(ears):
+    """"Angosie and Shiv on", until it has been told who they are."""
+    x, before = alone("names"), ears.prompt
+    many = ["Tadhg", "Ngozi", "Aoife", "Siobhan", "Xiomara", "Zabra", "Rowan", "Greta", "Lars", "Noor", "Pablo", "Mei",
+            "Ingrid", "Omar", "Beatriz", "Femi", "Declan", "Isla", "Yusuf", "Fatima", "Dmitri", "Elena", "Marcus", "Hannah",
+            "Priya", "Joao", "Wren", "Anselm", "Tove", "Kwame", "Leif", "Oona", "Ravi", "Sunniva", "Teodor", "Uma",
+            "Viggo", "Wanjiru", "Yara", "Zdenka", "Bram", "Cillian", "Dagny", "Emre", "Farida", "Gwen", "Hideo"]
+    try:
+        t = time.perf_counter()
+        print("  not told:", ears.transcribe(x), f"({time.perf_counter() - t:.1f} s)")
+        ears.know(many)
+        t = time.perf_counter()
+        said = ears.transcribe(x)
+        print("  told:", said, f"({time.perf_counter() - t:.1f} s)")
+        assert "Ngozi" in said and "Siobhan" in said
+        for name in ("wait", "who", "cyes", "half2"):                  # and nobody turns up who wasn't mentioned
+            said = ears.transcribe(alone(name))
+            print(" ", said)
+            assert said and not any(n in said for n in many)
+        assert console.wake_split(ears.transcribe(alone("cyes")))[0]
+        rng = np.random.default_rng(7)
+        for i, level in enumerate((.004, .02, .06)):                  # a fan, a tap, a truck outside
+            hum = rng.standard_normal(48000).astype(np.float32)
+            hum = np.convolve(hum, np.ones(1 + 8 * i) / (1 + 8 * i) ** .5, "same").astype(np.float32) * level
+            said = ears.transcribe(hum)
+            print("  noise:", repr(said))
+            assert not any(n in said for n in many)
+    finally:
+        ears.prompt = before

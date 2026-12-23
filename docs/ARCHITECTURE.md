@@ -78,6 +78,22 @@ microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that
   `_overheard` never takes a yes from it, at any tier, nor the "confirm" that
   switches questions off. A no always counts.
 
+## Names and words
+
+`words.py` keeps the list (`words` in the settings; by voice, the `learn_word` tool).
+
+- **Hearing.** `Ears.know` shows Whisper the list and the names of the notes under People
+  before every sentence, as its `hotwords`. On 96 recordings of 16 uncommon names it wrote
+  74 right with the list and 21 without; ordinary speech came out the same (70 wrong words
+  in 1,158 against 67). Given names to expect, Whisper also makes them up out of noise, so
+  `ears._made_up` drops what repeats itself and short scraps it wasn't sure of.
+- **Saying.** `mouth.say` and the phone's voice put in how a word sounds, last of all.
+  Captions, and what an open microphone is compared with, keep the written form.
+- **Permission questions are said exactly as they're written** (`speak(..., exact=True)`),
+  so nothing it has read could teach it to say "delete" as "read". For the same reason the
+  tool takes only names and the like, never the words you answer with, and routines and
+  tasks don't have it.
+
 ## When something breaks
 
 Every part puts itself right, or says that it can't. None of them may take the loop down
@@ -90,7 +106,8 @@ with it.
   and the next one works.
 - `sound.py` is the only place that knows about audio devices changing. PortAudio keeps the
   list it saw first, so to see a new one, everything has to let go of it at once:
-  `mouth` and `ears` ask `let_go()` and open again. It watches Windows' default devices.
+  `mouth` and `ears` ask `let_go()` and open again. One look serves everyone waiting for
+  it. It watches Windows' default devices.
 - `sound.keep_up()` makes Python's threads take turns every 0.2 ms. By default a busy
   thread can hold the listening one up long enough that it falls behind and can't tell
   Chronos's voice from yours. The desk test runs beside a busy thread for that reason, and

@@ -238,7 +238,7 @@ class _PcMouth:
         self.said, self.ticking, self.engine, self.on_drained = [], [], None, None
         self.speaking = False
 
-    def say(self, text, on_start=None):
+    def say(self, text, on_start=None, exact=False):
         self.said.append(text)
 
     def stop(self):
@@ -548,7 +548,7 @@ def test_reminders_reach_you_away_from_the_pc(tmp_path, monkeypatch):
     a = _app(tmp_path, monkeypatch)
     notes = _Notes(a)
     pc_said = []
-    monkeypatch.setattr(a.mouth.pc, "say", lambda text, on_start=None: pc_said.append(text))
+    monkeypatch.setattr(a.mouth.pc, "say", lambda text, on_start=None, exact=False: pc_said.append(text))
     now = a.now()
     a.store.add("call Sam", now - timedelta(seconds=5), now=now - timedelta(minutes=1))
     a.store.add("did you stretch?", now - timedelta(seconds=5), now=now - timedelta(minutes=1), kind=FOLLOW_UP)
@@ -674,7 +674,7 @@ def test_a_reminder_set_on_the_phone_rings_on_the_phone_even_at_the_pc(tmp_path,
     a = _app(tmp_path, monkeypatch)
     notes = _Notes(a)
     pc_said = []
-    monkeypatch.setattr(a.mouth.pc, "say", lambda text, on_start=None: pc_said.append(text))
+    monkeypatch.setattr(a.mouth.pc, "say", lambda text, on_start=None, exact=False: pc_said.append(text))
     dev = _push_phone(a)
     now = a.now()
     a.store.add("stretch", now - timedelta(seconds=1), now=now - timedelta(minutes=1), origin="phone", device=dev)
@@ -691,7 +691,7 @@ def test_a_phone_reminder_is_spoken_in_the_open_app(tmp_path, monkeypatch):
     a = _app(tmp_path, monkeypatch)
     notes = _Notes(a)
     said = []
-    monkeypatch.setattr(a.mouth, "say", lambda text, on_start=None, to=None: said.append((to, text)))
+    monkeypatch.setattr(a.mouth, "say", lambda text, on_start=None, to=None, exact=False: said.append((to, text)))
     dev = _push_phone(a)
     a.store.add("stretch", a.now() - timedelta(seconds=1), now=a.now() - timedelta(minutes=1),
                 origin="phone", device=dev)

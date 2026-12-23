@@ -24,6 +24,10 @@ RATE = 16000
 FRAME = 480            # 30ms, a size webrtcvad accepts
 GPU_AGAIN_S = 300      # the graphics card was full: use the processor for this long, then try it again
 TAIL_FRAMES = 3        # recorded after the talk key comes up
+REPEATS = 2.4          # squeezes smaller than this many times: the same scrap over and over
+# Whisper's own score for how sure it is. Real words said alone get -0.6 or
+# better; what it makes up in noise, -0.7 or worse, and mostly below -1.
+UNSURE = -1.0
 
 # What Whisper tends to "hear" in near-silence.
 _JUNK = {"thank you", "thanks for watching", "you", "bye", "thank you very much",
@@ -72,6 +76,21 @@ def find_mic(name: str):
     return None
 
 
+def _bare(text: str) -> str:
+    return " ".join(text.lower().strip(" .,!?").split())
+
+
+def _made_up(segment) -> bool:
+    """What Whisper writes for a bang or a hum: one scrap over and over, or a
+    word or two it isn't sure of at all, often a name it was told to expect."""
+    sure, few = getattr(segment, "avg_logprob", 0), len(segment.text.split()) < 4
+    if getattr(segment, "compression_ratio", 0) <= REPEATS and not (
+            few and (sure < UNSURE or sure < -.65 and _bare(segment.text) in _JUNK)):
+        return False
+    log("[ears] left out what was only noise")
+    return True
+
+
 class Ears:
     def __init__(self, cfg: dict, bus=None):
         self.cfg = cfg
@@ -81,8 +100,14 @@ class Ears:
         self._lock = threading.Lock()
         self._spare = None                  # the same on the processor, for when the graphics card is full
         self._gpu_at = 0.0                  # when to try the graphics card again
-        prompt_names = ", ".join(n for n in (cfg.get("name"), cfg.get("user_name")) if n)
-        self.prompt = f"{prompt_names}." if prompt_names else None
+        self.know([])
+
+    def know(self, names: list[str]) -> None:
+        """Names to expect. Whisper writes the ones it has been shown. Its own
+        comes first and last, so a long list never costs it the wake word."""
+        own = [n for n in (self.cfg.get("name"), self.cfg.get("user_name")) if n]
+        listed = own + [n for n in names if n not in own] + (own[:1] if names else [])
+        self.prompt = ", ".join(listed) + "." if listed else None
 
     def warm(self):
         with self._lock:
@@ -128,8 +153,7 @@ class Ears:
         self.warm()
         with self._lock:      # one transcription at a time (key and open mic share the model)
             text = self._words(audio)
-        n = " ".join(text.lower().strip(" .,!?").split())
-        if n in _JUNK and audio.size < RATE * 1.5:
+        if _bare(text) in _JUNK and audio.size < RATE * 1.5:
             log(f"[ears] dropped {text!r} (what Whisper hears in noise)")
             return ""
         log(f"[ears] {dur:.1f}s heard in {time.time() - t:.2f}s (level {rms:.3f})"
@@ -138,10 +162,10 @@ class Ears:
 
     def _words(self, audio: np.ndarray) -> str:
         def hear(model) -> str:
-            segments, _ = model.transcribe(
+            segments, _ = model.transcribe(          # (hotwords: like a prompt, but for all of a long recording)
                 audio, language="en", beam_size=1, condition_on_previous_text=False,
-                without_timestamps=True, initial_prompt=self.prompt, vad_filter=False)
-            return " ".join(s.text.strip() for s in segments).strip()
+                without_timestamps=True, hotwords=self.prompt, vad_filter=False)
+            return " ".join(s.text.strip() for s in segments if not _made_up(s)).strip()
         on_gpu = self.device_desc.endswith(" on cuda")
         if not on_gpu or time.monotonic() >= self._gpu_at:
             try:

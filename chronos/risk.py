@@ -401,6 +401,8 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
                 "computer_health", "heads_ups",
+                # how a name is written and said (never in a question it asks you)
+                "learn_word",
                 # memory: seeing what's new or doubtful in it, and finding
                 # everything about something (forget is the one that's asked)
                 "review_memory", "find_to_forget"}

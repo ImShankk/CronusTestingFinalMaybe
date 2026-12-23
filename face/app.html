@@ -37,6 +37,7 @@
   aside { background: var(--bg0); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .dial { height: 196px; position: relative; border-bottom: 1px solid var(--line); }
   .dial iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  @media (max-height: 730px) { .dial { display: none; } }        /* no room for it, only for a slice of it */
   .brand { padding: 16px 22px 10px; font: 500 24px/1 var(--voice); letter-spacing: -.01em; color: var(--ink); }
   nav { padding: 4px 10px; display: flex; flex-direction: column; gap: 2px; }
   nav button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 10px; color: var(--muted); display: flex; align-items: center; gap: 11px;
@@ -207,7 +208,11 @@
   /* settings */
   .field { display: grid; grid-template-columns: 260px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .field label { color: var(--ink2); }
-  .field .note { font-size: 12px; color: var(--faint); min-width: 120px; text-align: right; }
+  .field .note { font-size: 12px; color: var(--faint); min-width: 120px; max-width: 240px; text-align: right; }
+  @media (max-width: 1040px) {                 /* a small window: the name of a setting above it, not beside it */
+    .field { grid-template-columns: 1fr auto; gap: 6px 14px; }
+    .field > label:first-child { grid-column: 1 / -1; }
+  }
   .field .note.ok { color: var(--good); } .field .note.bad { color: var(--bad); } .field .note.later { color: var(--warn); }
   .switch { position: relative; width: 38px; height: 22px; display: inline-block; }
   .switch input { opacity: 0; width: 0; height: 0; }
@@ -1113,6 +1118,7 @@ async function loadSettings() {
       if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
       else if (s.kind === "choice") input = `<select data-k="${s.key}">${s.options.map((o) => `<option ${o === s.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
       else if (s.kind === "number") input = `<input type="number" data-k="${s.key}" value="${esc(s.value)}" min="${s.options[0]}" max="${s.options[1]}" step="any" style="width:120px">`;
+      else if (s.kind === "lines") input = `<textarea data-k="${s.key}" rows="${Math.min(12, Math.max(3, (s.value || []).length + 1))}" spellcheck="false" style="width:min(420px,100%);resize:vertical">${esc((s.value || []).join("\n"))}</textarea><br><button class="btn" id="hearWords" style="margin-top:6px">Hear them</button>`;
       else input = `<input type="text" data-k="${s.key}" value="${esc(s.value)}" style="width:min(420px,100%)">`;
       return `<div class="field"><label>${esc(s.label)}</label><span>${input}</span><span class="note" id="n-${s.key}">${s.applies === "restart" ? "after restart" : ""}</span></div>`;
     }).join("")}</div>`;
@@ -1124,6 +1130,12 @@ async function loadSettings() {
         note.textContent = r.applied === "live" ? "saved, applied" : "saved; restart to apply"; note.className = "note " + (r.applied === "live" ? "ok" : "later");
       } catch (e) { note.textContent = e.message; note.className = "note bad"; }
     });
+    $("hearWords").onclick = async () => {
+      try {                                      // as it's written now, saved yet or not
+        await api("/api/settings", { key: "words", value: document.querySelector('[data-k="words"]').value });
+        await api("/api/voice/words", {});
+      } catch (e) { toast(e.message); }
+    };
     const d = desk();
     if (d) {
       $("deskSettings").style.display = "block";

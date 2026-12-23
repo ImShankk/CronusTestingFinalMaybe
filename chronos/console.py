@@ -84,7 +84,7 @@ def is_quit(text: str, quit_phrases) -> bool:
 # Whisper spells the name several ways; accept the ones that sound right. It
 # also runs the name into a word that starts with the same sound ("Chrono
 # stop"), and writes "Chrono's".
-_WAKE = re.compile(r"^\s*(?:(?:hey|hi|hello|okay|ok|yo)[,\s]+)?"
+_WAKE = re.compile(r"^\s*(?:(?:hey|he|hi|hello|okay|ok|yo)[,\s]+|(?:he|e|i)(?=ch?ron|kron))?"
                    r"(?:(?:ch?ron[ou]s|kron[ou]s|chromos|chrono['\u2019]s)(?![a-z])|chrono(?=\s+s))[\s,.!?:;-]*", re.I)
 
 

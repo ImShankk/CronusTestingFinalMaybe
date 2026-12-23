@@ -226,7 +226,9 @@ def _task_text(d: dict) -> str:
 def mentions(reminders, routines) -> list[tuple[str, str]]:
     """Your plans aren't what Chronos remembers, so forgetting only points
     them out: (what to call it, its words)."""
-    return ([(f"the reminder \u201c{r.text}\u201d", r.text) for r in reminders]
+    from chronos import words
+    return ([(f"\u201c{w}\u201d in the list of words I know, in Settings", w) for w, _ in map(words.split, words.lines())]
+            + [(f"the reminder \u201c{r.text}\u201d", r.text) for r in reminders]
             + [(f"the routine \u201c{r.name}\u201d", f"{r.name} {r.instruction}") for r in routines])
 
 

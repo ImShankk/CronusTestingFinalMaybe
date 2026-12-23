@@ -100,6 +100,10 @@ DEFAULTS: dict = {
     # 163 words a minute with this voice; 1.15 is about 185, a brisk
     # conversational rate.
     "speed": 1.15,
+    # Names and words Chronos should know (words.py), one entry each: "Ngozi",
+    # or with how it's said, "Siobhan = shi-vawn". The names of your People
+    # notes count too, for hearing.
+    "words": [],
     # faster-whisper model: tiny.en / base.en / small.en / medium.en
     "stt_model": "small.en",
     # "auto" tries CUDA (the graphics card), falls back to CPU.

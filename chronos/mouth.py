@@ -36,6 +36,7 @@ import numpy as np
 
 from chronos import sound
 from chronos.log import log
+from chronos import words
 from chronos.speakable import speakable
 from chronos.speech import for_speech
 
@@ -277,15 +278,20 @@ class Mouth:
     def speaking(self) -> bool:
         return not self._idle.is_set()
 
-    def say(self, text: str, on_start=None) -> None:
+    def say(self, text: str, on_start=None, exact: bool = False) -> None:
         """Queue text. on_start() runs the moment its audio starts playing
-        (captions use it to follow the voice instead of racing ahead)."""
-        text = speakable(for_speech(text))       # captions keep the written form
+        (captions use it to follow the voice instead of racing ahead).
+        `exact`: a question you'll answer; taught words don't change it."""
+        plain = for_speech(text)                 # captions keep the written form
+        text = written = speakable(plain)
         if not text:
             return
+        if not exact and (said := words.spoken(plain)) != plain:
+            text = speakable(said)
+
         def begin():
-            self.saying = text
-            self.said.append(text)
+            self.saying = written
+            self.said.append(written)
             if on_start is not None:
                 on_start()
         # all of it at once: something finishing or being stopped on another

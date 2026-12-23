@@ -218,10 +218,12 @@ class PhoneVoice:
     def speaking(self) -> bool:
         return not self._idle.is_set()
 
-    def say(self, text: str, on_start=None) -> None:
+    def say(self, text: str, on_start=None, exact: bool = False) -> None:
+        from chronos import words
         from chronos.speakable import speakable
         from chronos.speech import for_speech
-        spoken = speakable(for_speech(text))
+        spoken = for_speech(text)
+        spoken = speakable(spoken if exact else words.spoken(spoken))
         if not spoken:
             return
         with self._plock:
@@ -347,8 +349,8 @@ class VoiceRouter:
     def speaking(self) -> bool:
         return self.pc.speaking or self.phone.speaking
 
-    def say(self, text: str, on_start=None, to: str | None = None) -> None:
-        (self.phone if (to or self.target) == "phone" else self.pc).say(text, on_start=on_start)
+    def say(self, text: str, on_start=None, to: str | None = None, exact: bool = False) -> None:
+        (self.phone if (to or self.target) == "phone" else self.pc).say(text, on_start=on_start, exact=exact)
 
     def stop(self) -> None:
         self.pc.stop()

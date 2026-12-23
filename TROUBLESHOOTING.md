@@ -60,6 +60,12 @@ Chronos says so after about five seconds instead of leaving you waiting, and kee
 
 Raise `stt_model` to `medium.en` (more accurate; on the GPU it stays fast). Speak after the key is fully down. Every utterance is logged with its length and level (`[ears] 2.1s heard in 0.15s (level 0.031)`); "near-silence" lines mean the mic is too quiet or the wrong one: pin `mic_device`, or raise the mic level in Windows Sound settings. A clear attempt that produces no words gets "Sorry, I didn't catch that."
 
+If it's one name or word it keeps getting wrong, say so ("Ngozi, with an N") or add it under Settings › Names and words to know. People with a note under People are listened for already. If a name on the list now turns up instead of a common one that sounds like it, take it off, or say "take Aoife off your list of words".
+
+## It says a name wrong
+
+Say how it sounds: "it's pronounced shi-vawn". It's used from the next sentence on, and kept under Settings › Names and words to know as `Siobhan = shi-vawn`. Change the spelling after the `=` until **Hear them** sounds right: short pieces with dashes work best. A name written with a capital is only matched with one, so "Mark" doesn't change the verb. Permission questions always say the word as it's written.
+
 ## "whisper on cuda unavailable" / the voice runs on the CPU
 
 `chronos.bat doctor` shows where the voice and hearing run. Both use the NVIDIA card through the GPU build of PyTorch; if it says cpu, PyTorch is the CPU build. Fix: re-run `setup.bat` (it detects the card and installs the GPU build), or directly: `%USERPROFILE%\.chronos\venv\Scripts\python -m pip install --force-reinstall --no-deps "torch<2.16" --index-url https://download.pytorch.org/whl/cu126` with Chronos closed (Windows can't replace files that are in use). Newer PyTorch versions don't have a build for this card, which is why the version is held back.

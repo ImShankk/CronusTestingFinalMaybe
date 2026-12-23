@@ -11,7 +11,7 @@ reads included). Everything stays on this machine.
   GET  /api/memory/tree  vault notes              GET  /api/memory/file?path=
                                                   POST /api/memory/file {path, text}
   GET  /api/settings     editable settings        POST /api/settings {key, value}
-  GET  /api/voices       voices + lab results     POST /api/voice/try {voice}
+  GET  /api/voices       voices + lab results     POST /api/voice/try {voice}, /api/voice/words
   GET  /api/memory/search?q=&scope=   full-text search over notes and conversations
   GET  /api/memory/stats              the search index      POST /api/memory/reindex
   GET  /api/memory/duplicates         notes that look written twice (review only)
@@ -39,7 +39,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from chronos import (activity, approvals, calendars, clock, files, forget, health, history, keys, memory, qr, review, routines,
-                     tailscale, tasks, update, watch)
+                     tailscale, tasks, update, watch, words)
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -49,6 +49,7 @@ SETTINGS = {
     "user_name": ("text", None, "What Chronos calls you", "restart"),
     "timezone": ("text", None, "Time zone (IANA, blank = this PC's)", "restart"),
     "voice": ("text", None, "Voice", "live"),
+    "words": ("lines", None, "Names and words to know, one on each line. To say how one sounds: Siobhan = shi-vawn", "live"),
     "speed": ("number", [0.8, 1.5], "Speaking rate", "live"),
     "mic_mode": ("choice", ["ptt", "wake", "open"], "Microphone", "live"),
     "talk_over": ("bool", None, "Hands-free: stop and listen when I talk over it", "live"),
@@ -127,6 +128,11 @@ def coerce(key: str, value):
         if key == "keep_history_days" and 0 < v < forget.LEAST_DAYS:
             raise ApiError(400, f"0 to keep everything, or at least {forget.LEAST_DAYS} days")
         return round(v, 2)
+    if kind == "lines":
+        try:
+            return words.clean(value if isinstance(value, (str, list)) else "")
+        except ValueError as e:
+            raise ApiError(400, str(e))
     v = str(value).strip()[:200]
     if kind == "choice" and v not in opts:
         raise ApiError(400, f"one of {', '.join(opts)}")
@@ -194,7 +200,7 @@ class DesktopApi:
         if path == "/api/settings":
             cfg = self.app.cfg
             return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3],
-                                  "value": cfg.get(k)} for k, s in SETTINGS.items()],
+                                  "value": words.lines() if k == "words" else cfg.get(k)} for k, s in SETTINGS.items()],
                     "permissions": cfg.get("permission_mode", "ask"), "tiers": TIERS}
         if path == "/api/memory/search":
             q_text = str(q.get("q", "")).strip()[:300]
@@ -352,10 +358,20 @@ class DesktopApi:
         if path == "/api/settings":
             key = str(data.get("key", ""))
             value = coerce(key, data.get("value"))
+            if key == "words":
+                words.keep(value)
+                return {"key": key, "value": value, "applied": "live"}
             save_key(key, value)
             app.cfg[key] = value
             live = self._apply(key, value)
             return {"key": key, "value": value, "applied": "live" if live else "restart"}
+        if path == "/api/voice/words":           # hear how the ones you've taught it sound
+            taught = [w for w, said in map(words.split, words.lines()) if said][:12]
+            if not taught:
+                raise ApiError(400, "write how one sounds first, like Siobhan = shi-vawn")
+            app.mouth.stop()
+            app.mouth.say(", ".join(taught) + ".", to="pc")
+            return {"saying": len(taught)}
         if path == "/api/voice/try":
             voice = coerce("voice", data.get("voice"))
             if not self._set_voice(voice):
@@ -422,9 +438,9 @@ class DesktopApi:
             if path == "/api/watch/set":
                 new = {k: v for k, v in data.items() if k in watch.PREFS}
                 p = app.heads.set(**new)
-                words = {"quiet_from": "quiet hours", "quiet_to": "quiet hours", "limit": "the daily limit",
-                         "muted": "what it brings up", "snooze": "left alone for now"}
-                activity.record("heads_up", event="changed", what=", ".join(sorted({words[k] for k in new})), by="app")
+                what = {"quiet_from": "quiet hours", "quiet_to": "quiet hours", "limit": "the daily limit",
+                        "muted": "what it brings up", "snooze": "left alone for now"}
+                activity.record("heads_up", event="changed", what=", ".join(sorted({what[k] for k in new})), by="app")
                 return {"prefs": p}
         except (calendars.CalendarError, ValueError, TypeError) as e:
             raise ApiError(400, str(e))

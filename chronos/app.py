@@ -37,7 +37,7 @@ from functools import partial
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, approvals, checkpoint, clock, console, files, forget, gate, history, meaning, memory, phone,
-                     presence, review, risk, routines, sound, tasks, turns, watch, webpush, window)
+                     presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
@@ -150,6 +150,7 @@ TOOL_LABELS = {
     "mcp__chronos__read_calendar": "checking your calendar",
     "mcp__chronos__computer_health": "checking your PC",
     "mcp__chronos__heads_ups": "changing what I bring up",
+    "mcp__chronos__learn_word": "learning a word",
 }
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
@@ -246,6 +247,7 @@ class Chronos:
         self.told: list[str] = []        # said to you since the last turn, unknown to its session
         self.forgot: list[forget.Done] = []              # forgotten, but this conversation may still have it in mind
         chronos_tools.ON_FORGOT = self.on_forgot
+        words.ON_CHANGE = lambda: threading.Thread(target=self._know_names, name="names", daemon=True).start()
         self._tidied = 0.0               # when old and forgotten things were last thrown away
         self._fetch_at = 0.0             # when to try (again) to fetch the search model
         self.server = FaceServer(self.bus, int(cfg.get("face_port") or 8790), self._from_thread)
@@ -339,12 +341,12 @@ class Chronos:
         else:
             self.bus.set_state("idle")
 
-    def speak(self, text: str, caption: bool = True, to: str | None = None) -> None:
+    def speak(self, text: str, caption: bool = True, to: str | None = None, exact: bool = False) -> None:
         if caption:
             self.bus.caption("chronos", text)
             say(f"[{self.name.lower()}] {text}")
         self.said_last = text.rstrip()
-        self.mouth.say(text, to=to)
+        self.mouth.say(text, to=to, exact=exact)
 
     def now(self):
         return clock.now(self.tz)
@@ -431,7 +433,7 @@ class Chronos:
         self._show_question()
         self.mouth.set_ticking(False)
         self.speak(gate.ask_line(what, r, say=yes_words if listening else "")
-                   + (" A yes covers next time too." if key else ""))
+                   + (" A yes covers next time too." if key else ""), exact=True)
         if self.mouth.target == "phone" and not self._on_phone():
             self.notify("ask", f"{self.name} needs a yes", f"Okay to {what}?", tag="ask")
         answer, approved = None, False
@@ -605,7 +607,7 @@ class Chronos:
         self._show_question()
         self.speak(f"About \u201c{q['run'].task.title}\u201d. "
                    + gate.ask_line(q["what"], q["risk"], say=f"{self.name}, yes" if self._listening() else "")
-                   + q["covers"])
+                   + q["covers"], exact=True)
         q["asked_at"] = time.monotonic()
 
     def _set_aside(self) -> None:
@@ -849,8 +851,21 @@ class Chronos:
             except Exception as e:
                 log(f"[memory] tick failed: {e!r}")
 
+    def _know_names(self) -> None:
+        """Who and what to expect to hear about, and how to say it."""
+        try:
+            words.ready()
+            names = words.known(self.cfg.get("vault_dir") or "vault")
+        except OSError as e:                     # the settings are being saved this moment
+            log(f"[words] couldn't read the list: {e!r}")
+            return
+        for ears in (self.ears, self._phone_ears):
+            if ears is not None:
+                ears.know(names)
+
     def _memory_tick(self) -> None:
         now = time.monotonic()
+        self._know_names()
         if not self._tidied or now - self._tidied > 86400 / 2:
             self._tidied = now
             keep = float(self.cfg.get("keep_history_days") or 0)
@@ -1116,6 +1131,7 @@ class Chronos:
         if self._phone_ears is None:
             from chronos.ears import Ears
             self._phone_ears = Ears(self.cfg, None)
+            self._know_names()
         return self._phone_ears
 
     def _active(self) -> None:
@@ -2129,6 +2145,7 @@ class Chronos:
 
     def _warm_ears(self) -> None:
         try:
+            self._know_names()
             self.ears.warm()
         except Exception as e:
             log(f"[ears] failed to load: {e!r}")

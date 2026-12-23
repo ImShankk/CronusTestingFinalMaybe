@@ -5,6 +5,7 @@ speakers comes back to the microphone late, through a room, along with
 whoever's talking. The timing (40 ms blocks, buffers on both sides) is what a
 Windows sound card does.
 """
+import asyncio
 import sys
 import threading
 import time
@@ -41,6 +42,7 @@ class Desk:
         self.opened = 0
         self.hiccup_s = 0.0                                        # the speakers lose this long at the next write
         self.behind = []                                           # (when, how far behind the app's listening was)
+        self.late = []                                             # (when, how late the app's loop woke up)
 
     def now(self) -> float:
         return time.perf_counter() - self.t0
@@ -59,9 +61,18 @@ class Desk:
         """What came out from half a second before t0, and how the listening kept up: for when a test fails."""
         steps = [k / 20 - .5 for k in range(int((s + .5) * 20))]
         late = [(t - t0, b) for t, b in self.behind if -.5 <= t - t0 < s]
+        most = lambda rows: [round(max((b for t, b in rows if k <= t < k + 2), default=0), 2) for k in range(0, int(self.now()) + 1, 2)]
         return (f"heard from the speakers at {[round(k, 2) for k in steps if self.loud(t0 + k, t0 + k + .05)]}; "
                 f"listening behind by {[(round(t, 2), round(b, 2)) for t, b in late[::6]]}, "
-                f"at most {max((b for _, b in self.behind), default=0):.2f} s in all")
+                f"at most {max((b for _, b in self.behind), default=0):.2f} s in all. Every 2 s since the start, seconds behind: "
+                f"listening {most(self.behind)}, the loop {most(self.late)}")
+
+    async def watch(self) -> None:
+        """Runs beside a test: is the app's own loop kept waiting?"""
+        while True:
+            t = self.now()
+            await asyncio.sleep(.05)
+            self.late.append((t, self.now() - t - .05))
 
     def silent_for(self) -> float:
         """How long the speakers have been quiet."""

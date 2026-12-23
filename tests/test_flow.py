@@ -76,14 +76,14 @@ def free_port():
     return port
 
 
-async def until(pred, timeout=10.0):
+async def until(pred, timeout=10.0, more=None):
     end = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < end:
         if pred():
             return True
         await asyncio.sleep(0.05)
     said = "".join(line for line in log_text().splitlines(True)[-40:] if "[face]" not in line)
-    raise AssertionError(f"condition never became true. The log:\n{said}")
+    raise AssertionError(f"condition never became true. {more() if more else ''}\nThe log:\n{said}")
 
 
 def log_text() -> str:

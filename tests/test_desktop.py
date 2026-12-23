@@ -169,7 +169,7 @@ def _raw(srv, *requests):
             c.shutdown(socket.SHUT_WR)
             while got := c.recv(65536):
                 out += got
-        except ConnectionError:                     # Windows may drop what it was hung up on for
+        except OSError:                             # it had hung up already, before all of it was sent
             pass
         return re.findall(rb"HTTP/1\.1 (\d+)", out)
 

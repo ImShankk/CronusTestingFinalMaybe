@@ -42,7 +42,7 @@ The tick in the tray menu writes `HKCU\Software\Microsoft\Windows\CurrentVersion
 
 ## Usage limit
 
-"I've hit the plan's usage limit": the Claude plan's window is spent. It says when it resets, if Claude gave a time. `quick mode` (effort low) uses less.
+"I've hit the plan's usage limit": the Claude plan's window is spent. It says when it resets, if Claude gave a time. Health shows how much is used, and Chronos mentions it once at 90%. `quick mode` (effort low) uses less.
 
 ## "I can't reach Claude" / the internet went away
 

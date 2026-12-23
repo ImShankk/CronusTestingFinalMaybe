@@ -44,7 +44,8 @@ MAX_FEEDS = 6
 SAY_EACH = 2                    # more of a kind than this are summed up out loud, and listed on screen
 
 TOPICS = {"changes": "changes in your calendars", "clashes": "things that overlap", "space": "disk space",
-          "drives": "failing drives", "memory": "running out of memory", "heat": "an overheating graphics card"}
+          "drives": "failing drives", "memory": "running out of memory", "heat": "an overheating graphics card",
+          "plan": "your Claude plan running out"}
 CALENDAR = ("changes", "clashes")
 PC = {"space", "drives", "memory", "heat"}
 PREFS = {"quiet_from": "22:00", "quiet_to": "08:00", "limit": 5, "muted": [], "snooze": 0.0}
@@ -146,7 +147,7 @@ class Heads(LockedJson):
         return n
 
     def pc(self, bad: list[health.Trouble], fine: set[str], now: float) -> list[dict]:
-        """What's wrong with the PC, and what no longer is."""
+        """What's wrong with the PC (or running out), and what no longer is."""
         d = self.data()
         over = [n for n in d["items"] if n.get("state") == "waiting" and any(
             n["key"] == f or f.endswith(":") and n["key"].startswith(f) for f in fine)]
@@ -160,7 +161,7 @@ class Heads(LockedJson):
             for f in fine:                           # if a drive fills up again one day, that's new
                 d["seen"].pop(f, None)
             new = [self._note(d, now, t.key, t.topic, t.text, t.line, ask=t.ask, urgent=t.urgent,
-                              expires=now + (30 if t.topic in ("space", "drives") else 1) * 86400) for t in bad]
+                              expires=t.until or now + (30 if t.topic in ("space", "drives") else 1) * 86400) for t in bad]
             return [n for n in new if n]
         return self._change(change)
 
@@ -392,7 +393,7 @@ class Heads(LockedJson):
                  "line": x["line"], "became": became(x)} for x in reversed(d["items"][-n:])]
 
 
-TOPIC_ORDER = {t: i for i, t in enumerate(("changes", "clashes", "drives", "space", "memory", "heat"))}
+TOPIC_ORDER = {t: i for i, t in enumerate(("changes", "clashes", "drives", "space", "memory", "heat", "plan"))}
 
 
 # ---- in words ----------------------------------------------------------------------------------------------

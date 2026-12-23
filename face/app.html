@@ -1339,6 +1339,9 @@ async function loadHealth() {
       kv({ version: u.version || "-", checked: u.checked ? when(u.checked) : "not yet", last: u.why || "-" })]);
     if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
       kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
+    const plan = Object.entries(h.plan || {});
+    if (plan.length) panels.push(["Claude plan", plan.map(([name, p]) => `<div class="meter"><i style="width:${Math.min(100, 100 * p.used).toFixed(0)}%"></i></div>` +
+      kv({ [`used ${name}`]: `${(100 * p.used).toFixed(0)}%`, "starts again": new Date(p.resets * 1000).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) })).join("")]);
     panels.push(["Reminders and routines", kv({ reminders: h.reminders, routines: h.routines })]);
     if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
       : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);

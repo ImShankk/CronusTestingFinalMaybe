@@ -218,6 +218,8 @@ Watcher.tick (a thread, every 30 s) ─ calendar due? ─ fetch ─ compare with
     said, sent or shown ◀─ ready(): quiet hours, limit, spacing, where you are ◀─ the list (Heads, watch.json)
 ```
 
+- `plan.py` keeps the last word on how full your Claude plan is. It arrives with every
+  reply (`RateLimitEvent`), to any session, and becomes a heads-up through `Heads.pc`.
 - `calendars.py` and `health.py` are functions of their input: text in, events and
   changes out; readings in, troubles out. `watch.py` decides whether and when.
   None of them knows about voice or screens. `test_watch.py` replays days minute

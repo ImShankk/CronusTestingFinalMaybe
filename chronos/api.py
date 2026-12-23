@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, qr, review, routines,
+from chronos import (activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
                      tailscale, tasks, update, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -611,6 +611,7 @@ class DesktopApi:
              "ears": {"mode": app.mic_mode, "talk_over": self._talk_over(), "model": app.cfg.get("stt_model"),
                       "device": getattr(app.ears, "device_desc", None) if app.ears else None},
              "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
+             "plan": {plan.NAMES[k]: v for k, v in plan.now_used().items()},
              "permissions": app.cfg.get("permission_mode", "ask"),
              "reminders": len(app.store.all()), "routines": len(app.routines.all())}
         rec = update.record()

@@ -168,6 +168,7 @@ class Trouble:
     line: str
     ask: str = ""                   # what Chronos could do about it, if you say so
     urgent: bool = False
+    until: float = 0.0              # after this it's no longer true
 
 
 def gb(n: float) -> str:

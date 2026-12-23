@@ -45,7 +45,8 @@ def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
     from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
-                         log, meaning, memory, review, tools, watch, words)
+                         log, meaning, memory, plan, review, tools, watch, words)
+    monkeypatch.setattr(plan, "USED", {})
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
     (tmp_path / "private").mkdir()

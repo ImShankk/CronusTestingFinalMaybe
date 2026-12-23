@@ -31,7 +31,7 @@ try:
 except ImportError:
     pass
 
-from chronos import activity, review, risk, tools
+from chronos import activity, plan, review, risk, tools
 from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
@@ -365,6 +365,7 @@ class Brain:
                                                   else "busy"), int(data.get("attempt") or 0))
             elif kind == "RateLimitEvent":
                 info = getattr(msg, "rate_limit_info", None)
+                plan.note(info)
                 if getattr(info, "status", "") == "rejected":
                     self.limit_until = float(getattr(info, "resets_at", None) or 0)
             elif kind == "ResultMessage":

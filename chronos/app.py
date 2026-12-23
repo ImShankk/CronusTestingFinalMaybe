@@ -37,7 +37,7 @@ from functools import partial
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone,
-                     presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
+                     plan, presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
@@ -1274,6 +1274,9 @@ class Chronos:
                 continue
             try:
                 await asyncio.to_thread(self.watcher.tick, self.now(), time.monotonic())
+                out = plan.nearly_out(self.now())
+                if out:
+                    await asyncio.to_thread(self.heads.pc, out, set(), time.time())
             except Exception as e:
                 log(f"[watch] tick failed: {e!r}")
 

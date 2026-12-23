@@ -198,6 +198,8 @@ a filter after it, which is how it's nearly always written, and `find`, `df`, `n
 and the like can be remembered too. In return, a command that reaches another machine
 (`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary.
 
+It says once when 90% of your Claude plan's five hours or week is used, and Health shows both.
+
 And a note Chronos changed can be put back: the Memory page has what it said before each
 change, for a month.
 

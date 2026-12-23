@@ -29,7 +29,7 @@ def room(seconds: float = .25, seed: int = 0) -> np.ndarray:
 
 class Desk:
     def __init__(self, echo: float = 1.0, out_s: float = .04, in_s: float = .03, answer=None, length_s: float = 120.0):
-        self.t0 = time.monotonic()
+        self.t0 = time.perf_counter()
         self.echo, self.out_s, self.in_s = echo, out_s, in_s
         self.h = room() if answer is None else answer
         self.air = np.zeros(int(length_s * 24000), np.float32)     # what the speakers play
@@ -39,9 +39,10 @@ class Desk:
         self.lock = threading.Lock()
         self.broken = False
         self.opened = 0
+        self.hiccup_s = 0.0                                        # the speakers lose this long at the next write
 
     def now(self) -> float:
-        return time.monotonic() - self.t0
+        return time.perf_counter() - self.t0
 
     def talk(self, sound: np.ndarray, wait: float = 0.0) -> float:
         """Somebody says this, starting now. Returns how long it takes."""
@@ -77,7 +78,8 @@ class Desk:
             def write(self, block):
                 x = np.asarray(block, np.float32).ravel()
                 with desk.lock:
-                    desk.w = max(desk.w, int((desk.now() + .002) * 24000))
+                    desk.w = max(desk.w, int((desk.now() + .002) * 24000)) + int(desk.hiccup_s * 24000)
+                    desk.hiccup_s = 0.0
                     desk.air[desk.w:desk.w + x.size] = x[:max(0, desk.air.size - desk.w)]
                     desk.w += x.size
                     ahead = desk.w / 24000 - desk.now() - desk.out_s

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from chronos import console
-from chronos.echo import N, RATE, Echo, Played, delay
+from chronos.echo import N, RATE, SLIP, Echo, Played, delay
 from chronos.log import log
 from chronos.speech import normalize
 
@@ -90,6 +90,13 @@ def hush(text: str) -> bool:
     words = n.split()
     return console.match(text) == "stop" or (
         0 < len(words) <= 3 and words[-1] == "stop" and "dont" not in words and "?" not in text)
+
+
+def along(text: str, saying: str) -> bool:
+    """Two or three words of the very sentence it's saying: a scrap of its own
+    voice, or you murmuring along. As a question, it's you asking."""
+    n = normalize(text)
+    return "?" not in text and 2 <= len(n.split()) <= 3 and f" {n} " in f" {normalize(saying)} "
 
 
 def own_words(text: str, said: str) -> bool:
@@ -195,10 +202,12 @@ class Listener:
         self._recent = collections.deque(maxlen=6)
         self._before = collections.deque(maxlen=BEFORE)
         self._clean = self._tried = 0
-        self._lined_up = False
+        self._lined_up = self._measured = False
         self._pairs = collections.deque(maxlen=2 * MEASURE)
         self._heard_far = 0
         self.lost = 0                       # times it has given up learning and begun again
+        self._late = np.zeros(SLIP, np.float32)     # it listens 40 ms late, so an echo that comes early is no surprise
+        self.good = False                   # just now, what was played and what was heard lined up
 
     # -- its own voice
     @property
@@ -217,7 +226,7 @@ class Listener:
         self.echo.reset()
         self.sure = False
         self._clean = self._tried = 0
-        self._lined_up = lined_up
+        self._lined_up = self._measured = lined_up
         self._heard_far = 0
         self._pairs.clear()
 
@@ -225,20 +234,23 @@ class Listener:
         loud = float(np.abs(played).max()) > 1e-3
         if loud:
             self._far = self.i
+        self._late = np.concatenate([self._late, mic])
+        mic, self._late = self._late[:WINDOW], self._late[WINDOW:]
         if not self.playing:
             return mic
         if not self._lined_up:
             self._pairs.append((mic, played))
             self._heard_far += loud
             if self._heard_far >= MEASURE:
-                self._heard_far = 0
+                self._heard_far, self._measured = 0, True
                 d = delay(np.concatenate([m for m, _ in self._pairs]), np.concatenate([p for _, p in self._pairs]))
                 if d is not None:           # None: nothing of it reaches the microphone, so nothing to line up
                     self._lined_up = True
                     self._pairs.clear()
-                    if not 64 <= d <= 1600:
-                        self.shift = d - 160
-                        self.echo.reset()
+                    if not SLIP + 64 <= d <= SLIP + 960:
+                        self.shift = d - SLIP - 160
+                        self.forget_room(lined_up=True)
+        self.good = loud and self.sure and self.echo.steady
         return np.concatenate([self.echo.clean(mic[:N], played[:N]), self.echo.clean(mic[N:], played[N:])])
 
     def _learn(self, p: float, loud: bool) -> None:
@@ -246,7 +258,7 @@ class Listener:
             return
         self._tried += 1
         self._clean = self._clean + 1 if p < .5 else 0
-        if self._clean >= SURE:
+        if self._clean >= SURE and self._measured:
             self.sure = True
         elif self._tried >= LOST:
             self.lost += 1
@@ -266,9 +278,16 @@ class Listener:
         s = self.said
         if s is None:
             self._before.append(x)
-            self._recent.append(p > .5 if not self.playing else
-                                p > .6 and float(np.sqrt(np.mean(x * x))) > FAINT * self.echo.level)
+            if not self.playing:
+                self._recent.append(p > .5)
+            elif self.echo.steady:          # (if not, there's no telling yet: neither you nor nothing)
+                self._recent.append(p > .6 and float(np.sqrt(np.mean(x * x))) > FAINT * self.echo.level)
+            else:
+                return []
             if sum(self._recent) < 4:
+                return []
+            if self.playing and self.echo.moved():
+                self._recent.clear()        # that was Chronos, a little late
                 return []
             began = self.i - 4
             self._n += 1
@@ -331,7 +350,7 @@ class HandsFree:
         self.ears, self.mouth = ears, mouth
         self.judge, self.on_said, self.on_start, self.on_gone = judge, on_said, on_start, on_gone
         self.abort, self.deaf, self.talk_over, self.holds = abort, deaf, talk_over, holds
-        self.played = Played(time.monotonic())
+        self.played = Played(time.perf_counter())      # (on Windows the other clock only moves every 16 ms)
         self.listener = Listener(voice or Voice(), talking=lambda: self.mouth.speaking)
         self._jobs: queue.Queue = queue.Queue()
         self._done = threading.Event()
@@ -380,7 +399,7 @@ class HandsFree:
     def hear(self, sound: np.ndarray) -> None:
         """32 ms from the microphone."""
         L = self.listener
-        played = self.played.take(WINDOW, time.monotonic())
+        played = self.played.take(WINDOW, time.perf_counter())
         if self.deaf() or (not self.talk_over() and self.mouth.speaking):
             L.deaf()
             return
@@ -408,10 +427,15 @@ class HandsFree:
                 now = time.monotonic()
                 self.mouth.hold(8)            # until the main loop has dealt with it
                 ago = WINDOW / RATE
-                self.on_said(rest[0], now - (L.i - s.start) * ago, now - s.quiet * ago, s.over)
+                self.on_said(rest[0], now - (L.i - s.start) * ago - SLIP / RATE, now - s.quiet * ago, s.over)
         if L.shift:
             self.played.shift(L.shift)
             L.shift = 0
+        elif L.good:
+            self.played.good()
+        elif not L.playing:
+            self.played.drift()
+            L.shift = L.echo.middle()
         s = L.said
         text = self._peeked.pop(s.n, "") if s is not None else ""
         if text and not s.dropped:

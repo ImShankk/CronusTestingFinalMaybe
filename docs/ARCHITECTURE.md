@@ -59,7 +59,10 @@ microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that
 - `echo.py` is an adaptive filter in numpy. It was measured against the two usual
   libraries on recorded speech in simulated rooms, and heard people over loud
   speakers more often than either. `Played` lines up what was played with
-  what was heard by one clock; `delay` measures how late the echo is.
+  what was heard by one clock; `delay` measures how late the echo is. A slip of one
+  millisecond is enough to spoil the filter, so each time the voice starts, `Echo`
+  compares what comes back with what should and moves with it; nothing is believed
+  until that's done (`steady`). Over hours, `Played.drift` keeps the two clocks together.
 - `Voice` is the Silero model that comes with faster-whisper, on the processor.
 - Until the filter can take out its own voice (`Listener.sure`), nothing is
   heard while Chronos talks. If it stops for nothing twice at the same spot, it

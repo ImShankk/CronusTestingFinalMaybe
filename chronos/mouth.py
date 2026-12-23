@@ -357,7 +357,7 @@ class Mouth:
         stream = self._open()
         played = self.played
         if played is not None and stream is not None:
-            played.put(block, time.monotonic())       # so the microphone can tell this voice from yours
+            played.put(block, time.perf_counter())       # so the microphone can tell this voice from yours
         if stream is None:
             time.sleep(block.size / RATE)
             return

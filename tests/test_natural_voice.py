@@ -68,8 +68,54 @@ def test_two_clocks_that_disagree_a_little_never_tear():
     p = Played(0.0)
     p.take(1, 0.0)
     for k in range(3000):                                    # two minutes, 100 parts in a million slow
-        p.put(tone(k), k * .04 * 1.0001)
-    assert abs(p._w - 3000 * 640) < 10                       # no silence was put in between
+        p.put(tone(k), max(0, k * .04 * 1.0001 - .04))
+    assert p._w == 3000 * 640                                # no silence was put in between
+
+
+def test_the_speakers_running_dry_is_counted_exactly():
+    p = Played(0.0)
+    p.take(1, 0.0)
+    at = 0.0
+    for k in range(200):
+        late = .012 if k == 120 else 0                       # this one came 12 ms after they'd run out
+        p.put(tone(k), max(0, at - .03) if not late else (at := at + late))
+        at += .04
+    assert abs(p._w - (200 * 640 + .012 * RATE)) <= 1
+
+
+def test_an_hour_of_silence_does_not_pull_them_apart():
+    p = Played(0.0)
+    mic, speakers = 1.00004, .99996                          # 80 parts in a million: a third of a second an hour
+    block = np.zeros(BLOCK, np.float32)
+    k = r = 0
+    worst = []
+    for i in range(int(3600 / .032)):
+        now = (i + 1) * .032 * mic
+        while max(0, k * .04 * speakers - .04) <= now:
+            p.put(block, max(0, k * .04 * speakers - .04))
+            k += 1
+        p.take(512, now)
+        r += 512
+        if i == 400:
+            p.good()
+            right = p._r / RATE - now / speakers
+        elif i > 400:
+            p.drift()
+            worst.append(abs(p._r / RATE - now / speakers - right))
+    assert max(worst) < .01 and p._r != r
+
+
+@pytest.mark.parametrize("ms", [1, -5, 14])
+def test_a_sound_card_that_hiccups_does_not_make_it_hear_itself(voice, ms):
+    mic, ref = at_the_desk(echo=1.5)
+    n = mic.size // 512 * 512
+    mic, ref = np.concatenate([mic[:n]] * 2), np.concatenate([ref[:n]] * 2)
+    by = int(ms * 16)
+    mic[n:] = np.roll(mic[n:], by)                           # from here on the echo is this much later
+    L, events = listen(voice, mic, ref)
+    assert L.sure and events == [] and abs(L.echo.off - by) <= 1
+    moved = L.echo.middle()                                  # in the next silence that's handed to Played
+    assert abs(moved - (by if ms == 14 else 0)) <= 1 and abs(L.echo.off - (0 if ms == 14 else by)) <= 1
 
 
 def test_it_measures_how_late_the_echo_is():
@@ -144,6 +190,24 @@ def test_you_are_noticed_over_it_and_it_never_hears_itself(voice, echo):
     assert 6.0 < starts[0] < 6.5 and 10.0 < starts[1] < 10.5
 
 
+def test_a_word_that_straddles_the_start_of_its_next_sentence():
+    """You say "stop" in the gap, and it starts its next sentence on top of
+    you: while the echo's being checked, it doesn't forget it was hearing you."""
+    heard = iter([0, 0, .9, .9, .9] + [.9, .9, .9] + [.9, .1, .1])
+    L = turns.Listener(lambda x: next(heard))
+    L.sure = True
+    L.echo = types.SimpleNamespace(steady=True, level=.1, moved=lambda: False, clean=lambda mic, played: mic)
+    loud, quiet = np.full(512, .1, np.float32), np.zeros(512, np.float32)
+    got = []
+    for k in range(11):
+        L.echo.steady = k not in (5, 6, 7)                     # its voice has just started again
+        got += [(k, kind) for kind, *_ in L.feed(loud, quiet if k < 5 else loud)]
+    assert got == [(8, "start")]
+    L.said = None                                            # ...but the check itself is never taken for you
+    L.voice, L.echo.steady = lambda x: .9, False
+    assert not any(L.feed(loud, loud) for _ in range(20))
+
+
 def test_until_it_can_tell_itself_from_you_it_does_not_listen_while_talking(voice):
     mic, ref = at_the_desk({.8: "stop"})
     L, events = listen(voice, mic, ref)
@@ -151,6 +215,26 @@ def test_until_it_can_tell_itself_from_you_it_does_not_listen_while_talking(voic
     # and if what's playing never reaches the canceller, it never trusts itself
     L, events = listen(voice, mic, ref * 0, talking=lambda: True)
     assert not L.sure and events == []
+
+
+@pytest.mark.parametrize("late", [0, 1052, 5000])
+def test_it_does_not_trust_itself_before_the_delay_is_known(voice, late):
+    """Speakers this many samples later still: measuring that starts the filter
+    again, and it must earn its trust again too."""
+    mic, ref = at_the_desk()
+    mic = np.concatenate([np.zeros(late, np.float32), mic])[:mic.size]
+    voice.reset()
+    L = turns.Listener(voice)
+    played = np.concatenate([np.zeros(RATE), ref])           # Played, with room to read further back
+    at, sure = RATE, []
+    for i in range(0, mic.size - 511, 512):
+        events = L.feed(mic[i:i + 512], played[at + i:at + i + 512])
+        if L.shift:
+            assert late and not L.sure
+            at, L.shift = at - L.shift, 0
+        sure.append(L.sure)
+        assert not events, (i / RATE, events)
+    assert L.sure and sure.index(True) * .032 < 5
 
 
 def test_headphones_need_no_learning(voice):
@@ -421,14 +505,15 @@ def test_who_may_interrupt(_chronos):
         for app.answering in (True, False):
             talking = app.mic_mode == "open" or app.answering
             assert app._for_whom("Wait, what about Friday?", True) == ("" if talking else "room")
-            assert app._for_whom("Okay.", True) == "nod"
+            assert app._for_whom("Okay.", True) == app._for_whom("On Thursday.", True) == "nod"
+            assert app._for_whom("On Thursday?", True) == ("" if talking else "room")
             assert app._for_whom("You've got two sports this week.", True) == "echo"
             for always in ("Stop.", "Phrono stop.", "Chrono Stop.", "Chronos, what about Friday?", "Goodbye Chronos."):
                 assert app._for_whom(always, True) == ""
             assert app._for_whom("I've got two shifts this week?", False) == ""        # said back to it, once it's finished
             assert app._for_whom("So anyway I told him", False) == ""      # not over it: _heard decides, as before
     app.answering, pc.saying = True, "Want me to move it?"
-    assert app._for_whom("Yeah.", True) == ""                              # an answer, not a nod
+    assert app._for_whom("Yeah.", True) == app._for_whom("Move it.", True) == ""       # an answer, not a nod
 
 
 # ---- all of it, in real time --------------------------------------------------------------------------
@@ -500,6 +585,7 @@ def test_a_conversation_at_the_desk(desk):
         await asyncio.sleep(.6)
         assert desk.silent_for() > .4 and len(app.brain.asked) == 2
         app._from_thread("typed", "again")                                  # and with nobody talking, it finishes
+        desk.hiccup_s = .009                                                # (even if the sound card stutters)
         await until(lambda: app.mouth.speaking)
         await until(lambda: not app.mouth.speaking, 20)
         assert len(app.brain.asked) == 3 and "heard my own voice" not in log_text()

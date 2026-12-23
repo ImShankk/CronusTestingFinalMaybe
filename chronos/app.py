@@ -1643,7 +1643,8 @@ class Chronos:
         if not over or self.pending or called or turns.hush(text) \
                 or console.is_quit(text, self.cfg["quit_phrases"]):
             return ""
-        if turns.nod(text) and not self.mouth.pc.saying.endswith("?"):
+        saying = self.mouth.pc.saying
+        if (turns.nod(text) or turns.along(text, saying)) and not saying.endswith("?"):
             return "nod"
         return "room" if self.mic_mode == "wake" and not self._in_conversation() else ""
 

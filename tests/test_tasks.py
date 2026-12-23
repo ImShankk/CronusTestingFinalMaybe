@@ -806,7 +806,7 @@ def test_the_app_and_phone_can_see_and_stop_them(app):
         with pytest.raises(ApiError):
             api.post("/api/tasks/again", {"id": t.id})                 # it's still going
         assert api.post("/api/tasks/cancel", {"id": t.id}) == {"stopping": str(t.id)}
-        await until(lambda: t.status == "cancelled" and not app.tasks.running)
+        await until(lambda: app.tasks.store.all()[-1].status == "cancelled" and not app.tasks.running)
         assert api.post("/api/tasks/again", {"id": t.id}) == {"starting": t.id}
         await until(lambda: app.tasks.running)
         assert api.get("/api/tasks", {})["tasks"][0]["id"] == t.id + 1

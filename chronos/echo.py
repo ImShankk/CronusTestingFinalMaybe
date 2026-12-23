@@ -20,6 +20,7 @@ the person along with the echo.
 """
 from __future__ import annotations
 
+import collections
 import threading
 
 import numpy as np
@@ -29,8 +30,9 @@ N = 256                    # one step: 16 ms
 PARTS = 24                 # how long an echo it can learn: 384 ms
 _SPAN = RATE * 4           # how much of what was played is kept
 _EARLY = 640               # what's played is known at least this long before it's heard
-_LOUD = 1e-3               # quieter than this isn't playing anything
-_SLIP = int(.03 * RATE)
+SLIP = 640                 # how far (40 ms) the echo can move without starting again
+_DRY = int(.005 * RATE)    # the speakers had nothing to play for longer than this
+_CALM = 300                # microphone reads (10 s) to judge two clocks by
 
 # 24 kHz (the voice) to 16 kHz (the microphone): up 2, low-pass, down 3
 _k = np.arange(-24, 25)
@@ -51,7 +53,10 @@ class Played:
         self._tail = np.zeros(48)
         self._over = np.zeros(0)
         self.lead = 2 * N + _EARLY  # how far behind the newest sample the microphone reads
-        self.moved = 0              # how many times the two had to be lined up again
+        self._late: list[float] = []     # how late each block came since the speakers last ran dry
+        self._usual = 0.0                # ...usually (it's early: the speakers have some in hand)
+        self._ahead: collections.deque = collections.deque(maxlen=_CALM)
+        self._right: float | None = None # how far ahead of the microphone it was when they were known to line up
 
     def _down(self, block: np.ndarray) -> np.ndarray:
         x = np.concatenate([self._over, block])
@@ -68,10 +73,14 @@ class Played:
         with self._lock:
             x = self._down(np.asarray(block, dtype=np.float64).ravel())
             late = (now - self._t0) * RATE - self._w
-            if late > _SLIP:                     # nothing was put for a while: the speakers were silent
+            if late > _DRY:                      # they ran out before this came: that was silence
                 self._write(np.zeros(min(int(late), _SPAN)), int(late))
-            else:
-                self._t0 += .001 * late / RATE   # two clocks never agree exactly
+                self._late.clear()
+            elif len(self._late) < 50:
+                self._late.append(late)
+                self._usual = float(np.median(self._late))
+            else:                                # two clocks never agree exactly
+                self._t0 += .002 * (late - self._usual) / RATE
             self._write(x, x.size)
 
     def _write(self, x: np.ndarray, n: int) -> None:
@@ -86,6 +95,7 @@ class Played:
             if self._r is None:
                 self._r = max(self._w, int((now - self._t0) * RATE)) - self.lead
             i = np.arange(self._r, self._r + n)
+            self._ahead.append(self._w - self._r)
             self._r += n
             out = self._buf[i % _SPAN]
             out[(i >= self._w) | (i < max(0, self._w - _SPAN))] = 0
@@ -94,8 +104,8 @@ class Played:
     def resync(self) -> None:
         """The microphone was opened again, or lost some sound."""
         with self._lock:
-            self._r = None
-            self.moved += 1
+            self._r = self._right = None
+            self._ahead.clear()
 
     def shift(self, by: int) -> None:
         """Read further back (or forward), because that's where the echo is."""
@@ -103,17 +113,53 @@ class Played:
             self.lead = int(np.clip(self.lead + by, 0, _SPAN // 2))
             if self._r is not None:
                 self._r -= by
+            if self._right is not None:
+                self._right += by
+            self._ahead.clear()
+
+    def good(self) -> None:
+        """They line up now."""
+        with self._lock:
+            if len(self._ahead) > _CALM // 4:
+                self._right = float(np.mean(self._ahead))
+
+    def drift(self) -> int:
+        """In a silence: undo how far the two have moved apart since they last
+        lined up. The speakers and the microphone each have a clock of their
+        own, and an hour is enough to lose a fifth of a second."""
+        with self._lock:
+            if self._right is None or len(self._ahead) < _CALM:
+                return 0
+            by = round(self._right - float(np.mean(self._ahead)))
+            if abs(by) < 32:
+                return 0
+            self._r -= by
+            self._ahead.clear()
+            return by
 
 
 class Echo:
     """clean(microphone, played) -> the microphone without what was played,
-    N samples at a time."""
+    N samples at a time.
+
+    A sound card that hiccups makes the echo a few milliseconds later or
+    earlier from then on, and even one is enough to spoil the subtraction. So
+    each time the voice starts, what comes back is compared with what should,
+    and the filter is moved to match (`steady` is false until that's done)."""
 
     def __init__(self):
         self.reset()
 
     def reset(self) -> None:
         f = N + 1
+        self._known: np.ndarray | None = None        # the filter when it last worked well
+        self._came = np.zeros(4096)                  # what came back lately...
+        self._should = np.zeros(4096)                # ...and what should have, by that filter
+        self._on = self._quiet = self._unsure = 0
+        self._errs = np.zeros(3)                     # how much is left: by this filter, by the known one, by none
+        self.steady = True
+        self.off = 0                                 # how far it has been moved
+        self.slips = 0
         self._X = np.zeros((PARTS, f), complex)      # what was played lately
         self._W = np.zeros((PARTS, f), complex)      # what the room does to it
         self._P = np.ones((PARTS, f))                # ...and how unsure that is
@@ -136,6 +182,8 @@ class Echo:
         self._X = np.roll(self._X, 1, axis=0)
         self._X[0] = np.fft.rfft(self._x)
         y = np.fft.irfft((self._X * self._W).sum(0))[N:]
+        if self._follow(mic, y):
+            y = np.fft.irfft((self._X * self._W).sum(0))[N:]
         e = mic - y
         E = np.fft.rfft(np.concatenate([np.zeros(N), e]))
         # 2: learn from the difference, less when somebody else is talking
@@ -164,6 +212,79 @@ class Echo:
         self._ola = out[N:]
         self.level = max(float(np.sqrt(np.mean(y * y))), .8 * self.level)
         return done.astype(np.float32)
+
+    def _follow(self, mic: np.ndarray, y: np.ndarray) -> bool:
+        """Has the echo moved? True if the filter was moved with it."""
+        known = self._known
+        should = y if known is None else np.fft.irfft((self._X * known).sum(0))[N:]
+        self._came = np.concatenate([self._came[N:], mic])
+        self._should = np.concatenate([self._should[N:], should])
+        if float(np.mean(should * should)) < 1e-7:
+            self._quiet += 1
+            return False
+        if self._quiet >= 6:                         # its voice starts again
+            self.steady, self._on, self._unsure = known is None, 0, 0
+        self._quiet = 0
+        self._on += 1
+        self._errs = .95 * self._errs + .05 * np.array([np.sum((mic - y) ** 2), np.sum((mic - should) ** 2), np.sum(mic * mic)])
+        if known is None or self.steady and self._on % 8 == 0:
+            if self._on > 30 and self._errs[0] < (.5 * self._errs[2] if known is None else self._errs[1]):
+                self._known = self._W.copy()
+        if self._known is None or self._on < 6 or self._on % (4 if self.steady else 2):
+            return False
+        self._unsure += not self.steady
+        by, sure = self._moved(min(self._on * N, 3072))
+        if sure and by and self._catch_up(by):
+            return True
+        if sure and not by or self._unsure > 30:     # (after a second of not being able to tell: carry on)
+            self.steady = True
+        return False
+
+    def moved(self) -> bool:
+        """Something was just heard over the voice. Is it only the voice, a
+        little early or late? (If so the filter has been moved.)"""
+        if self._known is None or self._quiet > 4:
+            return False
+        by, sure = self._moved(2048)
+        return sure and by != 0 and self._catch_up(by)
+
+    def _catch_up(self, by: int) -> bool:
+        if abs(self.off + by) > SLIP:
+            return False
+        self._move(by)
+        self._should = np.roll(self._should, by)
+        self._errs[:] = 0
+        self.slips += 1
+        self.steady = False
+        return True
+
+    def _move(self, by: int) -> None:
+        w = np.roll(np.fft.irfft(self._known, axis=1)[:, :N].ravel(), by)
+        w[:max(0, by)] = 0
+        w[w.size + min(0, by):] = 0
+        self._known = np.fft.rfft(np.concatenate([w.reshape(PARTS, N), np.zeros((PARTS, N))], axis=1), axis=1)
+        self._W = self._known.copy()
+        self.off += by
+
+    def middle(self) -> int:
+        """In a silence: move back to where it began. Returns how much further
+        back to read what's played instead."""
+        by = self.off
+        if abs(by) < SLIP // 4:
+            return 0
+        self._move(-by)
+        return by
+
+    def _moved(self, n: int) -> tuple[int, bool]:
+        """(samples later than it should be, whether that's clear)"""
+        a, b = np.diff(self._came[-n:]), np.diff(self._should[-n:])
+        size = 8192
+        c = np.fft.irfft(np.fft.rfft(a, size) * np.fft.rfft(b, size).conj())
+        c = np.concatenate([c[-SLIP:], c[:SLIP + 1]]) / (np.sqrt((a @ a) * (b @ b)) + 1e-12)
+        k = int(c.argmax())
+        if c[k] < .4:
+            return 0, False
+        return (k - SLIP, True) if c[k] > c[SLIP] + .02 else (0, True)
 
 
 def delay(mic: np.ndarray, played: np.ndarray, before: int = 960, after: int = 12000) -> int | None:

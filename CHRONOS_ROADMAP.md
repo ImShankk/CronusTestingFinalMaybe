@@ -144,6 +144,7 @@ the real vault.
 | Hands-free couldn't hear you while it was talking, so only the key could stop it | Talk over it: it goes quiet, listens, and answers you or carries on |
 | Its own voice in the microphone made that unsafe | A filter on this PC takes its voice out. Until that's shown to work, it doesn't listen while talking |
 | Any sound over it would have ended the answer | "Right" and "mm-hm" don't. Neither do its own words, or other people when it spoke up by itself |
+| A sound card that hiccups by even a millisecond brought its voice back | It notices within a fifth of a second and moves with it, and corrects for the speakers' and microphone's clocks drifting apart |
 | A pause to think ended your turn | It waits longer after an unfinished sentence, and joins the halves if you carry on before it answers |
 | After an interruption, Claude didn't know what you'd heard | It's told where you cut in, so "go on" carries on from there |
 | A yes could have been its own voice | One that starts while it's talking never approves anything, whatever the risk |
@@ -190,7 +191,9 @@ Each phase starts only when it's been agreed.
   when there's no answer.
 - With an open microphone, a television or another person counts as somebody
   talking. Chronos can't tell voices apart.
-- For its first second or two of talking after the microphone opens, it can't be interrupted by voice.
+- For its first three seconds or so of talking after the microphone opens, it can't be
+  interrupted by voice.
+- A sound card that stutters often can still make it pause for a moment by itself.
 - What it says on the phone can't be interrupted by voice; the phone's button does that.
 - The Windows fallback voice, used only when Kokoro can't start, needs
   sturdier handling of unusual punctuation.

@@ -5,6 +5,7 @@ tasks) and changes nothing. forget() then takes out exactly what was chosen
 from that list. A note or a conversation is never the only place words end up,
 so what was chosen also goes from:
   - the search index, including the parts of its file SQLite no longer uses
+  - what notes said before they were changed (earlier.py)
   - the logs: what happened stays on record, the words don't
   - Claude Code's own copies of Chronos's conversations (never yours: its
     files say which program each one belongs to)
@@ -29,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from chronos import activity, history, memory, review
+from chronos import activity, earlier, history, memory, review
 from chronos.config import ROOT, STATE_DIR
 from chronos.log import log, rewrite as rewrite_log
 from chronos.reminders import _replace
@@ -497,6 +498,10 @@ def _forget(index, f: Find, chosen: list[Thing], tasks, by: str) -> Done:
         review.LOG.forget(*learned)
     except OSError as e:
         trouble.append(f"the record of how it was learned ({type(e).__name__})")
+    try:
+        earlier.drop({n["path"] for n in kept["notes"]} | set(notes), look.hits)
+    except OSError as e:
+        trouble.append(f"an earlier copy of a note ({type(e).__name__})")
     scrub(look)
     try:
         index.scrub()

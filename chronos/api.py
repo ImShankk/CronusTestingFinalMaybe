@@ -10,6 +10,7 @@ reads included). Everything stays on this machine.
                                                   POST /api/tasks/again {id}
   GET  /api/memory/tree  vault notes              GET  /api/memory/file?path=
                                                   POST /api/memory/file {path, text}
+  GET  /api/memory/earlier?path=      what it said before each change (earlier.py)   &id= one of them
   GET  /api/settings     editable settings        POST /api/settings {key, value}
   GET  /api/voices       voices + lab results     POST /api/voice/try {voice}, /api/voice/words
   GET  /api/memory/search?q=&scope=   full-text search over notes and conversations
@@ -38,7 +39,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (activity, approvals, calendars, clock, files, forget, health, history, keys, memory, qr, review, routines,
+from chronos import (activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, qr, review, routines,
                      tailscale, tasks, update, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -197,6 +198,14 @@ class DesktopApi:
                 raise ApiError(404, "no such note")
             return {"path": q.get("path"), "text": p.read_text(encoding="utf-8", errors="replace"),
                     "mtime": p.stat().st_mtime}
+        if path == "/api/memory/earlier":
+            rel = vault_path(self.vault, q.get("path", "")).relative_to(self.vault.resolve()).as_posix()
+            if not q.get("id"):
+                return {"earlier": earlier.of(rel)}
+            text = earlier.read(rel, str(q["id"]))
+            if text is None:
+                raise ApiError(404, "that copy is gone")
+            return {"text": text}
         if path == "/api/settings":
             cfg = self.app.cfg
             return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3],
@@ -331,9 +340,10 @@ class DesktopApi:
             if p.exists() and data.get("mtime") and abs(p.stat().st_mtime - float(data["mtime"])) > 0.001:
                 raise ApiError(409, "the note changed since you opened it; reload it first")
             p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".md.tmp")
+            tmp, was = p.with_suffix(".md.tmp"), earlier.text_of(p)
             tmp.write_text(text, encoding="utf-8")
             os.replace(tmp, p)
+            earlier.keep(self.vault, p, was, "you")
             activity.record("memory_edit", path=str(data.get("path")), by="app")
             return {"saved": data.get("path"), "mtime": p.stat().st_mtime}
         if path.startswith("/api/memory/forg"):

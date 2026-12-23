@@ -267,6 +267,12 @@ memory_search ─┬ words: SQLite full text, best match first ─────�
 - A new place that stores what was said needs a line in `forget.scrub`.
   `test_forgotten_words_are_in_no_file_at_all` searches every file for them.
 
+**Undoing a change.** Writing to memory never asks, so `earlier.py` keeps what a note said
+before each change, by Chronos (`review.Watch`, the hooks around every tool) or in the
+app: thirty copies a note at most, for a month, in `state/earlier/`. The Memory page
+shows one in the editor and Save puts it back. Forgetting deletes every copy that has what's
+going, and all copies of a note it takes lines from.
+
 ## Working in apps, and with files
 
 Three ways to do something on the computer, surest first. The order is in
@@ -319,6 +325,7 @@ the app's memory.
 | `update.json` | `update.py` | treated as no update in progress |
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
 | `learned.jsonl` | `review.py`: how each remembered line was learned (fingerprints, not words) | the bad line is skipped |
+| `earlier/` | `earlier.py`: what notes said before they were changed, for a month | that copy is skipped |
 | `forgotten/` | `forget.py`: one file per time, for seven days | it can't be put back |
 | `memory.db` | `memory.py` | deleted and rebuilt from the vault |
 

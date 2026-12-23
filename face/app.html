@@ -192,6 +192,8 @@
   .notes { min-width: 0; }
   .editor .bar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
   .editor .bar .path { font-family: var(--mono); font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor .bar select { width: 158px; }
+  @media (max-width: 1040px) { .editor .bar { flex-wrap: wrap; } .editor .bar .path { flex: 1 1 100%; } .editor .bar select { flex: 1 1 90px; width: 90px; } }
   .editor textarea { flex: 1; border: 0; border-radius: 0; background: var(--bg0); padding: 18px 22px; font: 13px/1.65 var(--mono); resize: none; color: var(--ink2); }
   .notes li.sec { padding: 12px 8px 4px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
   .notes li.hit { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; margin-bottom: 2px; }
@@ -407,6 +409,7 @@
       <div class="idxbar"><span id="idxStats"></span><button class="btn" id="idxDupes" title="Notes that look written twice (nothing is changed)">Duplicates</button><button class="btn" id="idxRebuild" title="Rebuild the search index from the vault">Rebuild</button></div></div>
     <div class="editor">
       <div class="bar"><span class="path" id="notePath">Pick a note. This is Chronos's memory: plain markdown in the vault, yours to read and edit.</span>
+        <select id="noteEarlier" aria-label="Earlier versions of this note" title="What it said before it was changed, for a month" hidden></select>
         <button class="btn danger" id="noteDelete" disabled>Delete</button><button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
       <textarea id="noteText" spellcheck="false" disabled></textarea>
     </div>
@@ -1042,7 +1045,7 @@ async function openNoteAt(path, heading) {
   try {
     openNote = await api("/api/memory/file?path=" + encodeURIComponent(path));
     $("notePath").textContent = openNote.path; $("noteText").value = openNote.text;
-    $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = false; renderNotes();
+    $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = false; renderNotes(); loadEarlier();
     const last = heading ? heading.split(" › ").pop() : "";
     const at = last ? openNote.text.indexOf(last) : -1;
     const ta = $("noteText");
@@ -1055,18 +1058,42 @@ async function openNoteAt(path, heading) {
     } else ta.scrollTop = 0;
   } catch (e) { toast(e.message); }
 }
+async function loadEarlier() {
+  const sel = $("noteEarlier"), path = openNote && openNote.path;
+  sel.hidden = true;
+  if (!path) return;
+  try {
+    const { earlier } = await api("/api/memory/earlier?path=" + encodeURIComponent(path));
+    if (!openNote || openNote.path !== path || !earlier.length) return;
+    const by = (b) => ({ you: "you saved it", conversation: "Chronos changed it", checkpoint: "Chronos summed up a conversation" }[b] || `${b} changed it`);
+    sel.innerHTML = `<option value="">Earlier versions</option>` + earlier.map((e) =>
+      `<option value="${esc(e.id)}">${esc(days(e.t))} at ${esc(when(e.t))}, before ${esc(by(e.by))}</option>`).join("");
+    sel.hidden = false;
+  } catch (e) { toast(e.message); }
+}
+$("noteEarlier").onchange = async () => {
+  const id = $("noteEarlier").value, path = openNote && openNote.path;
+  $("noteEarlier").value = "";
+  if (!id || !path || ($("noteText").value !== openNote.text && !openNote.old && !confirm("Discard your unsaved changes to this note?"))) return;
+  try {
+    const { text } = await api(`/api/memory/earlier?path=${encodeURIComponent(path)}&id=${encodeURIComponent(id)}`);
+    if (!openNote || openNote.path !== path) return;
+    $("noteText").value = text; $("noteText").scrollTop = 0; openNote.old = true;
+    toast("This is what it said then. Save puts it back, Reload shows it as it is now.");
+  } catch (e) { toast(e.message); }
+};
 $("noteReload").onclick = () => { if (openNote) { const p = openNote.path; openNote.text = $("noteText").value; openNote = null; openNoteAt(p); } };
 $("noteDelete").onclick = async () => {
   if (!openNote || !armed($("noteDelete"), "Delete it?")) return;
   if (!await letGo({ kind: "note", ref: openNote.path })) return;
   openNote = null; $("noteText").value = ""; $("notePath").textContent = "Deleted. It can be put back for a week, under Forget.";
-  $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = true; loadNotes();
+  $("noteText").disabled = $("noteSave").disabled = $("noteReload").disabled = $("noteDelete").disabled = true; loadNotes(); loadEarlier();
 };
 $("noteSave").onclick = async () => {
   if (!openNote) return;
   try {
     const r = await api("/api/memory/file", { path: openNote.path, text: $("noteText").value, mtime: openNote.mtime });
-    openNote.mtime = r.mtime; openNote.text = $("noteText").value; toast("Saved to the vault");
+    openNote.mtime = r.mtime; openNote.text = $("noteText").value; openNote.old = false; toast("Saved to the vault"); loadEarlier();
   } catch (e) { toast(e.message); }
 };
 addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "s" && view === "memory") { e.preventDefault(); $("noteSave").click(); } });

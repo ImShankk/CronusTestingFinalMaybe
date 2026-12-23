@@ -24,7 +24,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from chronos import history, memory, risk
+from chronos import earlier, history, memory, risk
 from chronos.config import STATE_DIR
 from chronos.log import log
 from chronos.reminders import _replace, _write_through
@@ -241,18 +241,19 @@ class Watch:
 
     def __init__(self, vault: str | Path):
         self.vault = vault
-        self._had: dict[str, tuple[Path, set[str]]] = {}
+        self._had: dict[str, tuple[Path, set[str], str]] = {}
 
     def before(self, call: str, tool: str, ti: dict | None) -> None:
         p = target(tool, ti, self.vault)
         if p is not None:
             if len(self._had) > 50:                      # calls that never finished
                 self._had.clear()
-            self._had[call] = (p, _prints(p))
+            self._had[call] = (p, _prints(p), earlier.text_of(p))
 
     def after(self, call: str, *, by: str, outside: str) -> None:
         got = self._had.pop(call, None)
         if got is not None:
+            earlier.keep(self.vault, got[0], got[2], by)
             try:
                 LOG.wrote(self.vault, got[0], got[1], by=by, outside=outside)
             except OSError as e:

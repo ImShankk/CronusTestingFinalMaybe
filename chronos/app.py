@@ -36,7 +36,7 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, files, forget, gate, history, meaning, memory, phone,
+from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone,
                      presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
@@ -871,6 +871,7 @@ class Chronos:
             keep = float(self.cfg.get("keep_history_days") or 0)
             forget.tidy(max(forget.LEAST_DAYS, int(keep)) if keep > 0 else 0)
             review.LOG.tidy()
+            earlier.tidy()
         if not self.cfg.get("search_by_meaning", True):
             return
         engine = meaning.ENGINE

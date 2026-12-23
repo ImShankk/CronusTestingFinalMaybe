@@ -44,7 +44,7 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, files, forget, health, history,
+    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
                          log, meaning, memory, review, tools, watch, words)
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
@@ -87,6 +87,7 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(review, "LOG", review.Learned(tmp_path / "private" / "learned.jsonl"))
     monkeypatch.setattr(forget, "FOLDER", tmp_path / "private" / "forgotten")
     monkeypatch.setattr(forget, "_finds", {})
+    monkeypatch.setattr(earlier, "FOLDER", tmp_path / "private" / "earlier")
     monkeypatch.setattr(forget, "_claude_home", lambda: tmp_path / "claude")
 
     # the search model is 80 MB: ordinary tests search by words, or use a pretend one

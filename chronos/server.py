@@ -153,6 +153,7 @@ class FaceServer:
                     from chronos.phone import MAX_AUDIO
                     n = int(self.headers.get("Content-Length") or 0)
                     if n > MAX_AUDIO:
+                        self.close_connection = True
                         return self._send(b'{"error":"too big"}', "application/json", 413)
                     body = self.rfile.read(n) if n else b""
                 secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https"
@@ -232,15 +233,28 @@ class FaceServer:
                 except Exception:
                     self.close_connection = True
 
+            def _skip(self, limit: int = 64_000):
+                """Take in what a refused request sent. Left unread, it would be
+                taken for the next request, and Windows may drop the connection
+                before the answer arrives."""
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > limit:
+                    self.close_connection = True
+                elif n > 0:
+                    self.rfile.read(n)
+
             def do_POST(self):
                 try:
                     path = self.path.split("?")[0]
                     if self._phone_path(path) and (self._host_ok() or self._remote()):
                         return self._phone("POST", path)
                     if not self._host_ok() or not (path == "/unlock" or self._may(path)):
+                        self._skip()
                         return self._send(b"forbidden", "text/plain", 403)
                     cap = 2_100_000 if self.path.startswith("/api/") else 64_000   # notes can be long
-                    n = min(int(self.headers.get("Content-Length") or 0), cap)
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > cap:
+                        n, self.close_connection = cap, True
                     try:
                         data = json.loads(self.rfile.read(n) or b"{}")
                     except ValueError:

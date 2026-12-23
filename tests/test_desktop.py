@@ -1,6 +1,7 @@
 """The desktop app's data layer: API validation, vault confinement, history,
 and the server's token rule for /api/ (reads included)."""
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -156,6 +157,32 @@ def _call(srv, path, body=None, token=None, **headers):
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
+
+
+def _raw(srv, *requests):
+    """Everything the server answers on one connection."""
+    import socket
+    with socket.create_connection(("127.0.0.1", srv.port), timeout=3) as c:
+        out = b""
+        try:
+            c.sendall(b"".join(requests))
+            c.shutdown(socket.SHUT_WR)
+            while got := c.recv(65536):
+                out += got
+        except ConnectionError:                     # Windows may drop what it was hung up on for
+            pass
+        return re.findall(rb"HTTP/1\.1 (\d+)", out)
+
+
+def test_what_a_refused_request_sent_isnt_taken_for_another_one(face):
+    host = f"Host: 127.0.0.1:{face.port}\r\n".encode()
+    post = lambda body: b"POST /permit HTTP/1.1\r\n" + host + b"Content-Length: %d\r\n\r\n" % len(body) + body
+    state = b"GET /state HTTP/1.1\r\n" + host + b"\r\n"
+    assert _raw(face, state) == [b"200"]
+    assert _raw(face, post(state)) == [b"403"], "one request, one answer"
+    assert _raw(face, post(b'{"id": "x"}'), post(b""), state) == [b"403", b"403", b"200"], "and the next is still in step"
+    assert _raw(face, post(b"x" * 64_001 + state)) in ([b"403"], []), "too much to take in: refused, and hung up on"
+    assert face.got == []
 
 
 def test_a_program_on_this_pc_cannot_answer_for_you(face):

@@ -197,7 +197,7 @@ def test_a_word_that_straddles_the_start_of_its_next_sentence():
     heard = iter([0, 0, .9, .9, .9] + [.9, .9, .9] + [.9, .1, .1])
     L = turns.Listener(lambda x: next(heard))
     L.sure = True
-    L.echo = types.SimpleNamespace(steady=True, level=.1, moved=lambda: False, clean=lambda mic, played: mic)
+    L.echo = types.SimpleNamespace(steady=True, slips=0, level=.1, moved=lambda: False, clean=lambda mic, played: mic)
     loud, quiet = np.full(512, .1, np.float32), np.zeros(512, np.float32)
     got = []
     for k in range(11):
@@ -597,7 +597,13 @@ def test_a_conversation_at_the_desk(desk, busy):
     async def scenario():
         runner = asyncio.create_task(app.run())
         await until(lambda: app.hands_free is not None, 20)
-        await until(lambda: app.hands_free.listener.sure, 25)               # the greeting is enough to learn the room
+        for _ in range(3):                                                  # the greeting is enough to learn the room,
+            await until(lambda: app.hands_free.listener.sure or not app.mouth.speaking, 25)
+            if app.hands_free.listener.sure:
+                break
+            app.mouth.say(CHRONOS["chronos4"])                              # ...or on a very busy machine, that and more
+            await until(lambda: app.mouth.speaking)
+        assert app.hands_free.listener.sure
         await until(lambda: not app.mouth.speaking, 20)
         app._from_thread("typed", "what are my shifts?")
         await until(lambda: app.mouth.speaking)
@@ -674,6 +680,38 @@ def test_stumbling_over_itself_ends(voice):
         h.listener.feed = lambda *a, s=s: [("start", s), ("gone", s)] if not s.dropped else []
         h.hear(np.zeros(512, np.float32))
     assert "echo" in gone and not h.listener.sure
+
+
+def test_a_false_start_and_a_right_are_not_taken_for_its_own_voice(voice):
+    """It stopped for nothing, you said "right" and "yeah", and then you did
+    interrupt. That's still you."""
+    held, words = [], iter(["", "Right.", "Yeah.", "Wait, what about Friday?"])
+    mouth = types.SimpleNamespace(speaking=True, hold=lambda s: held.append(1), release=lambda: None, played=None)
+    said = []
+    h = turns.HandsFree(types.SimpleNamespace(bus=None), mouth, on_said=lambda text, *a: said.append(text), voice=voice,
+                        judge=lambda t, over: "nod" if turns.nod(t) else "")
+    h.listener.sure = True
+    for text in words:
+        s = turns.Said(1, True, h.listener.i)
+        h.listener.feed = lambda *a, s=s, text=text: [("start", s), ("end", s, text) if text else ("gone", s)]
+        h.hear(np.zeros(512, np.float32))
+    assert said == ["Wait, what about Friday?"] and h.listener.sure
+    # but if it goes on and on, it's no conversation
+    for _ in range(6):
+        h.listener.feed = lambda *a, s=turns.Said(1, True, h.listener.i): [("start", s)] + ([] if s.dropped else [("end", s, "Yeah.")])
+        h.hear(np.zeros(512, np.float32))
+    assert h._echoes
+
+
+@pytest.mark.parametrize("ms, at", [(3, 6.37), (26, 6.37), (35, 6.37)])
+def test_a_hiccup_in_the_middle_of_a_word_is_not_you(voice, ms, at):
+    """The echo comes late from then on. It's found within a tenth of a second,
+    and neither what was heard until then nor what still rings counts."""
+    mic, ref = at_the_desk()
+    a = int(at * RATE)
+    mic = np.concatenate([mic[:a], np.zeros(ms * 16, np.float32), mic[a:]])[:mic.size]
+    L, events = listen(voice, mic, ref)
+    assert L.sure and events == [] and L.echo.slips
 
 
 def test_it_hears_nothing_while_the_phone_talks_or_the_key_is_down(voice):

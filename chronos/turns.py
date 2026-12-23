@@ -45,11 +45,13 @@ PEEK = _windows(1.2)             # still going, over Chronos: see whether it's f
 TAIL = _windows(.5)              # its voice hangs in the room this long after the last sound
 HANGS = _windows(.25)            # ...most of it no longer than this
 OVERLAP = _windows(.15)
+RINGS = _windows(.45)            # the sound card hiccuped: the echo from before that is still on its way
 LONGEST = _windows(30)
 SURE = _windows(1.0)             # talked this long without hearing itself: it can listen while talking
 LOST = _windows(6)               # talked this long and still can't: learn the room again
 MEASURE = 40                     # windows of its voice to measure the speakers' delay by
 FAINT = .11                      # a scrap of its own voice is quieter than this against the whole of it; you aren't
+LEFTOVER = .6                    # ...and right after a hiccup, than this
 LONGER_OVER = _windows(1.1)
 
 
@@ -200,6 +202,7 @@ class Listener:
         self._words: dict[tuple[int, int], str] = {}
         self._far = -10 ** 6                # when its voice was last being played
         self._recent = collections.deque(maxlen=6)
+        self._slips, self._moved_at = 0, -10 ** 6       # how often its echo has moved, and when it last did
         self._before = collections.deque(maxlen=BEFORE)
         self._clean = self._tried = 0
         self._lined_up = self._measured = False
@@ -276,12 +279,17 @@ class Listener:
             self._before.clear()
             return []
         s = self.said
+        if self._slips != self.echo.slips:
+            self._slips, self._moved_at = self.echo.slips, self.i
         if s is None:
             self._before.append(x)
-            if not self.playing:
+            if self._moved_at == self.i:
+                self._recent.clear()        # what seemed to be you just now was that
+            elif not self.playing:
                 self._recent.append(p > .5)
             elif self.echo.steady:          # (if not, there's no telling yet: neither you nor nothing)
-                self._recent.append(p > .6 and float(np.sqrt(np.mean(x * x))) > FAINT * self.echo.level)
+                faint = LEFTOVER if self.i - self._moved_at <= RINGS else FAINT
+                self._recent.append(p > .6 and float(np.sqrt(np.mean(x * x))) > faint * self.echo.level)
             else:
                 return []
             if sum(self._recent) < 4:
@@ -356,8 +364,9 @@ class HandsFree:
         self._done = threading.Event()
         self._peeked: dict[int, str] = {}               # what they'd said so far, by Said.n
         self._false = collections.deque(maxlen=3)       # when it last stopped talking for nothing
-        self._echoes = self._stumbles = 0
-        self._carried_on = 0.0                          # when it last did
+        self._echoes = 0
+        self._stumbles = 0.0
+        self._carried_on, self._why = 0.0, ""           # when it last did, and why
         self.state = "off"
 
     def run(self) -> None:
@@ -407,9 +416,10 @@ class HandsFree:
             return
         for kind, s, *rest in L.feed(mic, played):
             if kind == "start":
-                # stopped again as soon as it carried on, and again: that's not a person
+                # stopped again as soon as it carried on, and again: that's not a person.
+                # ("Right", "yeah", "wait" most likely is, so words count for less than nothing at all.)
                 again = s.over and time.monotonic() - self._carried_on < 2.5
-                self._stumbles = self._stumbles + 1 if again else 0
+                self._stumbles = self._stumbles + (.4 if self._why == "nod" else 1) if again else 0
                 if self._stumbles >= 2:
                     self._stumbles = 0
                     L.drop(s)
@@ -469,7 +479,7 @@ class HandsFree:
 
     def _not_for_me(self, s: Said, why: str) -> None:
         self.mouth.release()
-        self._carried_on = time.monotonic()
+        self._carried_on, self._why = time.monotonic(), why
         if s.over and why != "nod":
             self._false.append(time.monotonic())
         if why == "echo":

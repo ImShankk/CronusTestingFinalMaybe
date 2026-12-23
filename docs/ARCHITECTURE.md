@@ -63,11 +63,14 @@ microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that
   what was heard by one clock; `delay` measures how late the echo is. A slip of one
   millisecond is enough to spoil the filter, so each time the voice starts, `Echo`
   compares what comes back with what should and moves with it; nothing is believed
-  until that's done (`steady`). Over hours, `Played.drift` keeps the two clocks together.
+  until that's done (`steady`). A stutter in the middle of a sentence is caught the same
+  way: what was heard just before doesn't count, and for half a second (`RINGS`) only
+  something clearly louder than leftovers does. Over hours, `Played.drift` keeps the two clocks together.
 - `Voice` is the Silero model that comes with faster-whisper, on the processor.
 - Until the filter can take out its own voice (`Listener.sure`), nothing is
-  heard while Chronos talks. If it stops for nothing twice at the same spot, it
-  goes back to that.
+  heard while Chronos talks. If it stops for nothing, carries on and stops again, twice
+  in a row, it goes back to that. A "right" or "yeah" in between counts for less than
+  nothing at all: that's most likely you.
 - `mouth.hold(seconds)` wears off by itself. Whatever breaks, Chronos can't be
   left silent.
 - The end of a turn is a pause, shorter or longer depending on the words so far

@@ -122,9 +122,9 @@ def spoken(text: str) -> str:
 
 def people(vault: str | Path) -> list[str]:
     """The names of the notes under People, the ones changed last first."""
-    out = []
+    out, vault = [], Path(vault)
     try:
-        for folder in Path(vault).iterdir():
+        for folder in vault.iterdir() if vault.is_dir() else []:
             if folder.is_dir() and re.fullmatch(r"(\d+\s*-\s*)?people", folder.name, re.I):
                 out += [(p.stat().st_mtime, p.stem) for p in folder.rglob("*.md") if p.stem != folder.name]
     except OSError as e:

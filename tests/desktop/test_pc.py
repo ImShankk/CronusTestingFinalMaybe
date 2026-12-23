@@ -73,7 +73,8 @@ def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
     for how, (late, listening, did) in got.items():
         print(f"{how}: kept waiting {late:.1f} ms, 32 ms of listening takes {listening:.1f} ms, the other did {did} a second")
     late, listening, _ = got[f"turns of {sound.TURN_S * 1000:g} ms"]
-    assert late < 4 and listening < 16
+    # it has 32 ms for them. How fast this machine is differs from run to run, so also: against Python's own way
+    assert late < 4 and listening < 24 and listening < got["turns of 5 ms"][1] / 3
 
 
 def test_programs_and_drives():

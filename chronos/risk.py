@@ -298,8 +298,16 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
         r"\b(get-childitem|gci|dir|ls|get-item|gi|cat|gc)\s+[\"']?env:|^\s*(env|set|printenv)\s*$|[;&|]\s*(env|set|printenv)\s*($|[;&|])"),
      "touches stored credentials"),
     (_p(r"(^|[\s;&|(])(send-mailmessage|ssh|scp|sftp|ftp|rsync|telnet|nc|ncat|netcat|socat)(\.exe)?(\s|$)|"
-        r"\bnet\s+use\b|\bhttp\.server\b|"
+        r"\bnet\s+(use|view)\b|\bhttp\.server\b|"
+        # \\\\server\\share: Windows offers it your sign-in, just for a look. Not https://, nor C:\\\\Users
+        r"((?<![\w:\\/])|::|\s-\w+:)[\\/]{2,4}(?![?.][\\/]+[a-z]:)[\w.?@$-]+[\\/]+[\w$]|"
+        r"(?<![\w:\\/])\\\\[\w.@-]{3,}(?=[\s\"']|$)|"
+        r"\b(tasklist|systeminfo|driverquery|getmac|quser|qwinsta)(\.exe)?\b[^;|]*\s/s\b|"
+        r"\b(get-\w+|gps|gcim|gwmi|gsv|test-path)\b[^;|]*\s-(co?|com|comp(u\w*)?|cim?|cims\w*|cn)\b|"
         r"\b(new-pssession|enter-pssession|invoke-command)\b"), "connects to another machine"),
+    # looking a name up tells whoever owns it what the name was
+    (_p(r"\b(ping|nslookup|tracert|traceroute|pathping|dig|resolve-dnsname|test-(net)?connection|tnc)(\.exe)?\s"
+        r"[^;|&]*([\w-]{30,}|[$%`(])"), "could send something out in a web address"),
     (_p(r"\breg(\.exe)?\s+(add|delete|import|load|unload|copy|restore)\b|\bregedit\b|\b(set|new|remove|rename)-itemproperty\b|"
         r"\bhk(lm|cu|cr|u|cc)[:\\]"), "changes the registry"),
     (_p(r"\b(bcdedit|netsh|wmic|vssadmin|powercfg|dism|icacls|takeown|attrib|auditpol|secedit|gpupdate|setx|manage-bde|"

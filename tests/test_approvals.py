@@ -40,12 +40,56 @@ def test_everything_else_is_asked_every_time(c):
     assert _cmd(c) is None
 
 
+@pytest.mark.parametrize("c, what", [
+    ("Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name, CPU", "get-process"),
+    ("Get-Process | Where-Object {$_.CPU -gt 10}", "get-process"),
+    ("Get-Process | Sort WS -Desc | Select -First 10 Name, @{n='MB'; e={[math]::Round($_.WS / 1MB, 1)}} | ft", "get-process"),
+    ("gci C:\\Users\\me\\Downloads | ? Length", None),
+    ("Get-ChildItem *.pdf | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-7) -and $_.Length -lt 2MB }", "get-childitem"),
+    ("Get-Service | Where-Object {$_.Status -eq 'Running'} | Measure-Object", "get-service"),
+    ("cat notes.md | head -20", "cat"), ("grep -n todo a.txt | sort | wc -l", "grep"), ("rg todo src", "rg"), ("ps aux | grep python", "ps"),
+    ("dir | findstr pdf", "dir"), ("findstr /s budget *.txt", "findstr"), ("cat a.md | Select-String budget", "cat"), ("find . -name '*.py'", "find"),
+    ("nvidia-smi", "nvidia-smi"), ("nvidia-smi --query-gpu=memory.used,temperature.gpu --format=csv", "nvidia-smi"),
+    ("Get-CimInstance Win32_OperatingSystem -Property Caption", "get-ciminstance"),
+    ("python --version", approvals.VERSION), ("node.exe --version", approvals.VERSION)])
+def test_looking_and_cutting_it_down_is_remembered(c, what):
+    assert _cmd(c) == (what and f"cmd:{what}")
+
+
+@pytest.mark.parametrize("c", [
+    # what comes after the | would do something
+    "Get-Process | Stop-Process", "Get-ChildItem | Remove-Item", "dir | Out-File a.txt", "ls | tee a.txt", "ls | xargs rm",
+    "ls | sh", "Get-Process | ForEach-Object { $_.Kill() }", "cat a.txt | python", "ls | git add", "ls |", "| ls", "ls || notepad",
+    # calling something from inside the brackets
+    "Get-Process | Where-Object {$_.Kill()}", "Get-Process | Where-Object {$_.Kill ()}", "Get-Process | Where-Object {notepad}",
+    "Get-Process | Where-Object {$_.CPU -gt $(notepad)}", "Get-Process | Where-Object {& notepad}",
+    "Get-Process | Select-Object @{n='a'; e={notepad}}", "Get-Process | Select-Object @{n='a'; e={$_.WS}; x={notepad}}",
+    "Get-Process | Where-Object {$_.CPU -gt 1; notepad}", "Get-Process | Where-Object {[io.file]::Delete('a')}",
+    "Get-Process | Where-Object {$_.Name -eq \"$(notepad)\"}", "Get-Process | Sort-Object {$_.CPU} ; notepad",
+    "ls | where {(Get-Date).AddDays(notepad)}", "ls | where {[math]::Round(notepad)}",
+    # these can write, run or change something when told to
+    "find . -exec notepad {} +", "find . -name x -fprint a.txt", "rg --pre notepad x", "sort a.txt -o b.txt", "sort -uo b.txt a.txt",
+    "sort --output=b.txt a.txt", "sort a.txt /o b.txt", "sort --compress-program=notepad a.txt", "date -s tomorrow",
+    "date 01-01-2020", "nvidia-smi -pl 100", "nvidia-smi --gpu-reset", "nvidia-smi -i 0 -r", "ls | sort -o b.txt", "ls | uniq a b.txt",
+    # the insides of a whole folder, or the environment, can hold keys
+    "grep -rn key .", "grep -Rn key state", "grep --recursive key .", "rg -uu key .", "rg --hidden key", "rg --no-ignore key", "rg key state",
+    "findstr /s token *.json", "findstr /si token *", "Get-ChildItem -Recurse | Select-String key", "ls | sls key", "diff -r state x",
+    "ps e", "ps auxe", "ps aux e", "Get-CimInstance Win32_Environment", "Get-CimInstance -Query 'select * from Win32_Environment'",
+    "Get-Process | Select-Object -ExpandProperty StartInfo", "Get-Process | Where-Object {$_.StartInfo}",
+    "tail -f log.txt", "python --version | python", "python --version; notepad", "python x.py --version"])
+def test_what_only_seems_to_look_is_asked_every_time(c):
+    assert _cmd(c) is None
+
+
 def test_broad_approvals_from_before_are_dropped(tmp_path):
     s = approvals.Approvals(tmp_path / "a.json")
     for k in ("cmd:python", "cmd:git", "cmd:powershell", "tool:mcp__chronos__window",
               "read:claude_ai_Gmail", "cmd:git status", "open:spotify", "edit:c:\\notes"):
         s.add(k)
     assert s.tidy() == 4 and s.tidy() == 0
+    s.add("cmd:" + approvals.VERSION)
+    assert s.tidy() == 0 and approvals.describe("cmd:" + approvals.VERSION) == "running version checks"
+    s.drop("cmd:" + approvals.VERSION)
     assert set(s.all()) == {"read:claude_ai_Gmail", "cmd:git status", "open:spotify", "edit:c:\\notes"}
 
 

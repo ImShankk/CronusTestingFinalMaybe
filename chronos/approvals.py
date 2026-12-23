@@ -9,8 +9,9 @@ design. Background work never uses these: only you, in a conversation.
 "The same kind" is deliberately specific:
   - a connected account: that account, for reading (yes to reading Gmail
     covers every Gmail read; not Calendar, and never sending)
-  - a command: only a short list that just looks, or that git can undo (yes
-    to `git status` covers `git status`), and only when it stands alone.
+  - a command: only a list that just looks, or that git can undo (yes to
+    `git status` covers `git status`), and only when it stands alone or its
+    output is sorted, filtered or cut short.
     Anything that could run other code (python, node, npm, powershell, a
     script) is asked every time: a yes to one python command says nothing
     about the next one
@@ -38,7 +39,38 @@ from chronos.log import log
 _LOOKS = {"dir", "ls", "gci", "get-childitem", "gi", "get-item", "tree", "test-path", "pwd", "get-location", "where",
           "which", "type", "cat", "gc", "get-content", "findstr", "select-string", "sls", "head", "tail", "wc",
           "echo", "write-output", "ver", "hostname", "whoami", "systeminfo", "tasklist", "get-process", "gps",
-          "get-volume", "get-psdrive", "get-computerinfo", "get-date", "ipconfig"}
+          "get-volume", "get-psdrive", "get-computerinfo", "get-date", "ipconfig", "grep", "rg", "find", "diff", "du", "df",
+          "more", "sort", "date", "uptime", "free", "ps", "uname", "netstat", "driverquery", "nvidia-smi",
+          "get-ciminstance", "gcim", "get-wmiobject", "gwmi", "get-service", "gsv", "get-disk", "get-physicaldisk",
+          "get-partition", "get-netadapter", "get-netipaddress", "get-nettcpconnection", "get-hotfix", "get-winevent",
+          "get-eventlog", "get-command", "gcm", "get-startapps", "get-appxpackage", "get-scheduledtask", "get-counter",
+          "get-timezone", "get-filehash", "get-pnpdevice", "get-printer"}
+# What may follow a | : it only sorts, filters, counts or lays out what came before.
+_SHAPES = {"sort-object", "sort", "select-object", "select", "where-object", "where", "measure-object", "measure",
+           "group-object", "group", "format-table", "ft", "format-list", "fl", "format-wide", "out-string", "convertto-json",
+           "convertto-csv", "get-unique", "select-string", "sls", "findstr", "find", "grep", "rg", "head", "tail", "wc", "cut",
+           "tr", "nl", "more"}
+# ...except when told to run something, or to write to a file
+_NOT_ONLY = {"find": r"\s-(exec|ok|delete|fprint|fls|files0)", "sort": r"\s(-\w*o|--o|/o|--c|-S|-T)",
+             "date": r"\s(-s|--set|\d|-u\s+\d)", "nvidia-smi": r"\s(?!-L\b|-q\b|--(query|format|list|help)|-i\b|\d|[\w.]+(,|$))\S",
+             "tail": r"\s(-\w*f|--f|--retry)",
+             # ...or to print whatever is in a whole folder, which can hold keys (Chronos's own are in state/)
+             "grep": r"\s(-\w*r|--(r|deref))", "diff": r"\s(-\w*r|--r)", "findstr": r"\s/\w*s.*(\*\.(?!txt|md|csv|log|py)|\*[\s\"']|\*$)",
+             "rg": r"\s(--(pre|hostname-bin|no-ignore|hidden|unrest|search-z)|-\w*[u.z]|\S*\bstate\b)",
+             "ps": r"\s(?!(aux|-ef|-e|-a|-f)(\s|$))\S"}
+# The environment is where programs are handed their passwords.
+_ENVIRONMENT = re.compile(r"environment|startinfo", re.I)
+_LISTS_FILES = {"dir", "ls", "gci", "get-childitem", "gi", "get-item", "find", "where", "which", "tree"}
+# {$_.CPU -gt 10} and @{n='MB'; e={[math]::Round($_.WS / 1MB)}}: a property and some
+# sums. No brackets after a name: that would call something.
+_SUM = (r"\{(?:\s|\$_\.\w+\b(?!\s*\()|\[math\]::(?:round|floor|ceiling)(?=\()|\(get-date\)\.add(?:days|hours|minutes|months)(?=\()"
+        r"|\$(?:true|false|null)\b|-(?:gt|lt|ge|le|eq|ne|like|notlike|match|notmatch|and|or|not)\b|\d+(?:\.\d+)?(?:[kmgt]b)?\b"
+        r"|'[\w .:*/\\-]*'|\"[\w .:*/\\-]*\"|[-+*/(),])+\}")
+_SUMS = re.compile(r"@\{\s*(?:n|name|l|label)\s*=\s*(?:'[\w ()%/.-]*'|\"[\w ()%/.-]*\")\s*;\s*(?:e|expression)\s*=\s*" + _SUM +
+                   r"\s*\}|" + _SUM, re.I)
+_VERSION = re.compile(r"^(python3?|py|node|npm|pip3?|git|java|dotnet|cargo|rustc|go|ffmpeg|code|docker|gcc|pwsh)(\.exe)? "
+                      r"(--version|-version|version)$", re.I)
+VERSION = "version checks"
 _GIT = {"status", "log", "diff", "show", "branch", "add", "commit", "ls-files", "blame", "rev-parse"}
 # One command and its words. No new lines, chains, pipes, redirects, brackets
 # or backticks: each of those can carry a second command.
@@ -50,21 +82,38 @@ _GIT_RUNS = re.compile(r"\s(-c|-C|-o|-O|--(output|ext-diff|textconv|exec|upload-
 def _command(cmd: str) -> str | None:
     """The part of a command a yes can be remembered for, or None."""
     text = (cmd or "").strip()
+    if _VERSION.match(text):
+        return VERSION
+    if _ENVIRONMENT.search(text):
+        return None
+    first, *rest = _SUMS.sub("a", text).split("|")      # (a | in quotes splits too, and then nothing matches)
+    prog = _looks(first)
+    if prog in _LISTS_FILES and any(re.match(r"\s*(select-string|sls)\b", r, re.I) for r in rest):
+        return None                                      # PowerShell looks inside the files it's handed
+    return prog if all(_looks(r, _SHAPES) for r in rest) else None
+
+
+def _looks(text: str, known: set[str] = _LOOKS) -> str | None:
+    """The name of this one command, if it's one that only looks."""
+    text = text.strip()
     if not _ALONE.match(text):
         return None
     words = text.split()
     prog = words[0].lower()
+    if known is not _LOOKS:
+        return prog if prog in known and not re.search(_NOT_ONLY.get(prog, "$^"), text, re.I) else None
     if prog in ("git", "git.exe"):
         return f"git {words[1]}" if len(words) > 1 and words[1] in _GIT and not _GIT_RUNS.search(text) else None
     prog = re.sub(r"\.(exe|com)$", "", prog)
-    return prog if prog in _LOOKS else None        # a path to a program never matches: only the plain name
+    # a path to a program never matches: only the plain name
+    return prog if prog in _LOOKS and not re.search(_NOT_ONLY.get(prog, "$^"), text, re.I) else None
 
 
 def _still_good(key: str) -> bool:
     """Approvals given under the earlier, broader rules are dropped."""
     k, _, v = key.partition(":")
     if k == "cmd":
-        return v in _LOOKS or (v.startswith("git ") and v[4:] in _GIT)
+        return v in _LOOKS or v == VERSION or (v.startswith("git ") and v[4:] in _GIT)
     return key not in ("tool:mcp__chronos__window", "tool:mcp__claude-in-chrome__navigate", "tool:WebFetch")
 
 

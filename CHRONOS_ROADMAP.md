@@ -193,6 +193,11 @@ It can also be told names and words to know: "it's pronounced shi-vawn", or a li
 Settings. It listens for those, and for everyone with a note under People, and writes
 uncommon names right about three times in four, where it was one in five.
 
+It asks less for things that only look. A yes to `Get-Process` now covers it with a sort or
+a filter after it, which is how it's nearly always written, and `find`, `df`, `nvidia-smi`
+and the like can be remembered too. In return, a command that reaches another machine
+(`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary.
+
 And a note Chronos changed can be put back: the Memory page has what it said before each
 change, for a month.
 

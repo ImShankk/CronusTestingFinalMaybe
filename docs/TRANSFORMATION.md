@@ -172,7 +172,7 @@ Decisions:
     then high ask; the face showed the sign), denied key press not sent,
     snap without asking then close with one, opened and closed Calculator, and
     a Chrome task (open example.com, read it, close the tab).
-  - Not verified: media and volume keys live (they'd have changed Shank's
+  - Not verified: media and volume keys live (they'd have changed the person's
     music), elevated windows, multiple monitors, a scaled (125%+) display.
 - 2026-12-20: Phase 7 (automation and proactive help).
   - `chronos/routines.py`: routines with a time trigger (once or repeating,

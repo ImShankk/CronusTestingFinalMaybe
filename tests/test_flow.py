@@ -82,11 +82,14 @@ async def until(pred, timeout=10.0):
         if pred():
             return True
         await asyncio.sleep(0.05)
-    raise AssertionError("condition never became true")
+    said = "".join(line for line in log_text().splitlines(True)[-40:] if "[face]" not in line)
+    raise AssertionError(f"condition never became true. The log:\n{said}")
 
 
 def log_text() -> str:
     from chronos import log
+    if not log._file:
+        return ""
     log._file.flush()
     return open(log._file.name, encoding="utf-8").read()
 

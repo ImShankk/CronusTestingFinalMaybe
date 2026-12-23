@@ -24,7 +24,7 @@ def vault(tmp_path):
          "# Chronos\nThe assistant.\n\n## Key decisions\n- Voice engine: Kokoro on the graphics card.\n"
          "- Permission gate asks out loud.\n\n## Open\n- Pick a British voice by ear.\n")
     note(v, "03 - People/Sam Rivera.md", "---\nstatus: active\nproject: personal\n---\n"
-         "# Sam Rivera\nShank's climbing partner. Prefers early mornings.\n")
+         "# Sam Rivera\nSam's climbing partner. Prefers early mornings.\n")
     note(v, "01 - Daily Notes/12 - December 2026/2026-12-20.md",
          "# Sunday\n## Session 1\n### Decisions\n- Decided to move reminders to the tray.\n")
     note(v, "01 - Daily Notes/Daily Note Template.md", "# Weekday\n## Session 1\n### Decisions\n- \n")

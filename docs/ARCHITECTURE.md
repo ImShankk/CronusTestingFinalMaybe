@@ -36,7 +36,8 @@ same files. Claude Code's own permission prompts apply there.
    commands (`console.py`), then Claude.
 3. `brain.ask` streams sentences. Each is spoken as soon as it's complete.
 4. A tool call goes to the gate, and may stop there for your answer.
-5. Everything said is saved to history. Every decision goes to the activity log.
+5. Everything said is saved to history, reminders and results included (as
+   `(reminder)`, `(task) name` and so on). Every decision goes to the activity log.
 
 New speech cancels the running turn, never a task (with an open microphone, once
 its words show it was meant to: below). Memory checkpoints use the
@@ -77,6 +78,46 @@ microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that
   `_overheard` never takes a yes from it, at any tier, nor the "confirm" that
   switches questions off. A no always counts.
 
+## When something breaks
+
+Every part puts itself right, or says that it can't. None of them may take the loop down
+with it.
+
+- `brain.py`: `trouble()` sorts what went wrong (sign-in, limit, no connection, anything
+  else) into what to say. A session that died is started again on the next question, with
+  the conversation picked up. While there is none, `app` also tries every five minutes by itself (`_brain_at`).
+- `app.run` handles one item from the inbox at a time; an error in one is logged and said,
+  and the next one works.
+- `sound.py` is the only place that knows about audio devices changing. PortAudio keeps the
+  list it saw first, so to see a new one, everything has to let go of it at once:
+  `mouth` and `ears` ask `let_go()` and open again. It watches Windows' default devices.
+- Hearing and the voice fall back from the graphics card to the processor when it's full,
+  for the rest of that run.
+- `config.save_key` writes one setting at a time, whole, and waits out a file that Windows
+  has open. The stores do the same (`LockedJson`).
+- The desktop windows answer Windows' shutdown at once (`desktop.py`).
+
+## Repeating times
+
+`reminders.py` is the only place that works out when something is next due, for reminders
+and routines. A repeat is a short text (`daily`, `weekly:mon,thu`, `monthly:last`,
+`every:2w`; `parse_recurrence` lists them). `pinned` writes the clock time into it when it's
+made, so it doesn't move with the clocks, and `next_after` counts in the person's time
+zone. A repeat from before that, whose time had slipped, is put right by `_clock_time`.
+
+## The pages
+
+They ask for the state several times a second (the phone waits for a change). Two things
+let a page stay open while the engine restarts:
+
+- `bus.numbers()`: messages, cards and sounds are numbered from the clock, so a number is
+  never used twice. A page knows what it has already shown by them.
+- `info.pages`: a fingerprint of the page files. When it changes, a page loads itself again
+  at a moment when nothing is half-typed.
+
+The phone gets only the last few captions with the state. After being away it reads the
+history again (`missed`, `loadHistory`).
+
 ## Work beside the conversation
 
 Tasks and unattended routines each get a `Brain` of their own, opened with a
@@ -115,8 +156,8 @@ start_task (the conversation makes the plan) ─ queue ─ session ─ work
 
 | File | Its job |
 |---|---|
-| `risk.py` | Fixed rules: a tool call in, a tier out (low, medium, high) with the reason. Unknown tools are high |
-| `trail.py` | Which web addresses came from a search or from you. Reset with the session |
+| `risk.py` | Fixed rules: a tool call in, a tier out (low, medium, high) with the reason. Unknown tools are high. A command is judged by its worst part, once as written and once with quotes, folders and other disguises taken off; one that hides what it runs is high |
+| `trail.py` | Which web addresses came from a search or from you, and whether anything from outside has been read. After that, a long address in the browser is high too: it could carry something out. Reset with the session; a session picked up again counts as having read something |
 | `approvals.py` | What a yes to a medium-risk question covers from then on. High risk never gets a key here |
 | `gate.py` | The spoken question, and what counts as a yes. `judge_overheard` is the stricter version for an always-on microphone |
 | `tasks.py` | What a background task may do: never more than it said it needs |
@@ -247,7 +288,7 @@ the app's memory.
 | `watch.json` (holds the calendars' private addresses, so it's guarded like `phone.json`) | `LockedJson` | the same |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `update.json` | `update.py` | treated as no update in progress |
-| `history/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
+| `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
 | `learned.jsonl` | `review.py`: how each remembered line was learned (fingerprints, not words) | the bad line is skipped |
 | `forgotten/` | `forget.py`: one file per time, for seven days | it can't be put back |
 | `memory.db` | `memory.py` | deleted and rebuilt from the vault |

@@ -33,6 +33,8 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 3: better computer control and screen understanding** (below) |
 | Dec 2026 | **Phase 4: proactive help** (below) |
 | Dec 2026 | **Phase 5: memory you control** (below) |
+| Dec 2026 | **Phase 6: natural voice** (below) |
+| Dec 2026 | **A pass over everything** (below) |
 
 ### Phase 1: safety and updates
 
@@ -162,14 +164,38 @@ Still to confirm on the real PC: the real room, microphone and speakers. That's
 the part a simulation can't settle. If it misbehaves, one switch in Settings turns
 talking over it off.
 
+### A pass over everything
+
+No new phase: every file read again, everything that could go wrong tried, and what was
+wrong fixed.
+
+| Problem | Now |
+|---|---|
+| Repeating reminders and routines moved an hour, for good, when the clocks changed | The time you asked for is the time it keeps; ones that had slipped put themselves right |
+| When Claude Code died, the sign-in ran out or the internet went, Chronos stayed silent or broken until a restart | It says what's wrong within seconds and works again on the next question |
+| Unplugged headphones, or a full graphics card, could leave it mute or deaf | It moves to the new default device, or to the processor |
+| Some seventy ways of writing a dangerous command counted as ordinary | They're high risk, with the everyday commands still ordinary |
+| An email could have had a long web address opened that carried your data off | Asked about, whatever the mode, once something from outside has been read |
+| After a restart or an update, an open phone lost or overwrote messages and went silent | It carries on, and fills in what it missed |
+| An open window kept its old page after an update | It loads the new one when nothing is half-typed |
+| Heads-ups looked like something you'd said; reminders weren't in the conversation | Both are there, with their own label |
+| A long talk lost its beginning in the memory checkpoint | It's summed up in parts |
+| Code, links and asterisks were read out, and some units and dates were said wrong | They're said the way you'd say them |
+| Windows forgot where they were and could hold up a shutdown | They open where you left them, and close at once |
+
+New along the way: reminders on a day of the month, the last day, every year, weekends or
+every other week, and changing, snoozing or skipping one without making it again.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **7. Football** | Fixtures, results, comparisons and predictions, with facts kept apart from opinions | medium, low |
 | **8. Camera** | "What am I holding?", one picture at a time, on request | medium, low |
+
+**7. Football** was dropped: asking Chronos a football question already works, since it
+can search the web, so a part of its own would add upkeep and nothing else.
 
 ## Open problems
 
@@ -195,9 +221,8 @@ Each phase starts only when it's been agreed.
   interrupted by voice.
 - A sound card that stutters often can still make it pause for a moment by itself.
 - What it says on the phone can't be interrupted by voice; the phone's button does that.
-- The Windows fallback voice, used only when Kokoro can't start, needs
-  sturdier handling of unusual punctuation.
-- Cards on the phone show raw `**bold**` marks.
+- Judging a command by its words can't catch everything: a script Chronos wrote itself is
+  asked about when it's run, not read line by line.
 - Google connections belong to the Claude account, so Chronos can't tell when
   one has expired until it tries.
 - Not tested: several monitors, scaled displays, windows running as administrator.

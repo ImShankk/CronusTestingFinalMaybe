@@ -13,7 +13,7 @@ from chronos import activity, checkpoint, gate, history, presence, risk, routine
 from chronos.config import load
 from chronos.reminders import FOLLOW_UP, ReminderStore
 
-TZ = ZoneInfo("America/Edmonton")
+TZ = ZoneInfo("America/Denver")
 NOW = datetime(2026, 12, 19, 10, 0, tzinfo=TZ)          # a Saturday
 
 
@@ -140,15 +140,15 @@ def test_held_results(tmp_path):
 def test_the_unattended_prompt_sets_the_rules(tmp_path):
     r, _ = store(tmp_path).add(name="Morning briefing", template="morning_briefing", instruction="and Barca fixtures",
                                when=NOW + timedelta(hours=1), repeat="daily", read_accounts=True, now=NOW)
-    p = routines.build_prompt(r, user="Shank", now=NOW + timedelta(hours=1), tz=TZ)
+    p = routines.build_prompt(r, user="Sam", now=NOW + timedelta(hours=1), tz=TZ)
     for rule in ("nobody is waiting", "next time they're at the computer", "will be refused", "as a question",
-                 "NOTHING", "reading the connected accounts", "Shank allowed that", "One spark",
+                 "NOTHING", "reading the connected accounts", "Sam allowed that", "One spark",
                  "Also: and Barca fixtures", "Don't invent"):
         assert rule in p, rule
-    late = routines.build_prompt(r, user="Shank", now=NOW + timedelta(hours=3), due_at=NOW + timedelta(hours=1), tz=TZ)
+    late = routines.build_prompt(r, user="Sam", now=NOW + timedelta(hours=3), due_at=NOW + timedelta(hours=1), tz=TZ)
     assert "running late" in late
     r.read_accounts = False
-    assert "connected accounts (calendar" not in routines.build_prompt(r, user="Shank", now=NOW, tz=TZ)
+    assert "connected accounts (calendar" not in routines.build_prompt(r, user="Sam", now=NOW, tz=TZ)
 
 
 def test_folder_and_attended_prompts(tmp_path):
@@ -156,14 +156,14 @@ def test_folder_and_attended_prompts(tmp_path):
     p = routines.build_prompt(r, user="", now=NOW, files=[("bill.pdf", 2048), ("b.pdf", 3 * 2**20)])
     assert "bill.pdf (2 KB)" in p and "b.pdf (3.0 MB)" in p and str(tmp_path) in p
     r.attended = True
-    p = routines.build_prompt(r, user="Shank", now=NOW)
+    p = routines.build_prompt(r, user="Sam", now=NOW)
     assert "is at the computer now" in p and "NOTHING" not in p
 
 
 def test_muse_template():
     r = routines.Routine(id=1, name="Muse", template="muse")
-    text = routines.instruction_text(r, "Shank")
-    assert "Shank's muse" in text and "ONE thing" in text and "don't repeat" in text and "NOTHING" in text
+    text = routines.instruction_text(r, "Sam")
+    assert "Sam's muse" in text and "ONE thing" in text and "don't repeat" in text and "NOTHING" in text
     assert "very END of today's daily note" in text
 
 
@@ -274,9 +274,9 @@ def test_old_reminder_files_still_load(tmp_path):
 
 def test_checkpoints_may_set_follow_ups_only_when_switched_on():
     turns = [{"t": time.time(), "you": "I'll call the landlord tomorrow", "chronos": "Right."}]
-    on, _ = checkpoint.build_prompt(turns, follow_ups=True, user="Shank")
+    on, _ = checkpoint.build_prompt(turns, follow_ups=True, user="Sam")
     off, _ = checkpoint.build_prompt(turns, follow_ups=False)
-    assert "follow_up true" in on and "Shank committed" in on and "At most two" in on
+    assert "follow_up true" in on and "Sam committed" in on and "At most two" in on
     assert "follow_up" not in off and "setting follow-ups" not in off
 
 
@@ -339,7 +339,7 @@ def _app(tmp_path, monkeypatch, brain=None):
     port = s.getsockname()[1]
     s.close()
     cfg = load()
-    cfg.update(face_port=port, vault_dir=str(tmp_path / "vault"), user_name="Shank", timezone="America/Edmonton",
+    cfg.update(face_port=port, vault_dir=str(tmp_path / "vault"), user_name="Sam", timezone="America/Denver",
                routines=True, away_detection=True)
     a = app_mod.Chronos(cfg, text_only=True, mute=True, open_browser=False)
     a.mouth.engine = FakeEngine()
@@ -387,7 +387,7 @@ def test_an_unattended_routine_is_silent_and_its_result_waits(tmp_path, monkeypa
     assert a.brain.life == ["start", "ready", "stop"]                                # its own session, closed after
     assert a.brain.side["accounts"] and "BACKGROUND SESSION" in a.brain.side["note"]
     assert not {"mcp__chronos__start_task", "mcp__chronos__create_routine"} & a.brain.side["allowed"]
-    assert "ROUTINE \"Morning briefing\"" in a.brain.asked[0] and "Shank" in a.brain.asked[0]
+    assert "ROUTINE \"Morning briefing\"" in a.brain.asked[0] and "Sam" in a.brain.asked[0]
     assert not [c for c in a.bus.snapshot()["captions"] if c["who"] == "chronos"]   # nothing spoken yet
     assert a.bus.snapshot()["cards"] == []                                           # its card waits too
     held = a.routines.notices()

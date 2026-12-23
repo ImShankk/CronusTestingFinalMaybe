@@ -113,6 +113,12 @@ Reminders are spoken, and sent to your phone, only while Chronos is running; mis
 
 A repeating reminder keeps its time by the clock on the wall, also when the clocks change. Reminders and routines from before 23 December 2026 that had slipped by an hour at a clock change put themselves right the next time they're due.
 
+## The snooze buttons aren't there, or "snooze" did something else
+
+The buttons are there after a reminder has gone off: for ten minutes on the companion, an hour in the full window and three hours on the phone, or until you use them on any of the three. An iPhone can't put buttons on the notification itself, so tap it and they're at the bottom of the app. They're gone after Chronos restarts; asking ("remind me again at six") still works.
+
+"Snooze" by voice means the last reminder, within 15 minutes of it. **Tomorrow** is the same time by the clock. A repeating reminder carries on as usual: snoozing adds one extra. To leave out the next one, press **Skip next** on the Reminders page.
+
 ## Typed sessions don't have the chronos tools
 
 `chronos.bat chat` sessions get them from `.mcp.json`. If they're missing (or the folder moved), run `%USERPROFILE%\.chronos\venv\Scripts\python scripts\register_mcp.py`, then reopen the chat. Check inside a chat with `/mcp`.

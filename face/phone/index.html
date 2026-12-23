@@ -113,6 +113,18 @@
   .work button { min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; color: var(--muted); }
   .work button.armed { color: var(--amber); }
 
+  /* ---- a reminder that has just gone off ---------------------------------------------------- */
+  .rang { flex: none; margin: 0 12px 10px; padding: 12px 14px 12px; border-radius: 18px; background: var(--brass-soft);
+          border: 1px solid var(--brass-line); animation: rise .38s var(--ease) both; }
+  .rang p { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font: 500 14px/1.35 var(--ui); color: var(--brass); }
+  .rang p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }          /* it's in full in the conversation */
+  .rang p svg { flex: none; width: 16px; height: 16px; }
+  .rang div { display: flex; gap: 8px; }
+  .rang button { flex: 1; min-height: 44px; padding: 0 4px; border-radius: 13px; font: 500 14.5px/1.1 var(--ui); background: var(--night3); color: var(--ink); white-space: nowrap; }
+  .rang button:active { background: var(--night4); }
+  .rang button.done { background: var(--brass); color: var(--brass-ink); }
+  .rang button:disabled { opacity: .45; }
+
   /* ---- conversation --------------------------------------------------------------------- */
   main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px var(--gutter) 24px; display: flex; flex-direction: column;
          -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
@@ -316,6 +328,7 @@
 <div class="coming hidden" id="coming" aria-label="Coming up"></div>
 <div class="work hidden" id="work" aria-label="Working on"></div>
 <main class="hidden" id="feed" aria-live="polite"></main>
+<div id="rang" class="hidden" aria-label="Reminders that just went off"></div>
 <div class="ask hidden" id="ask" role="alertdialog" aria-labelledby="askWhat">
   <div class="why"><svg class="i" id="askIcon"><use href="#i-shield"/></svg><span id="askWhy"></span></div>
   <div class="what" id="askWhat"></div>
@@ -540,7 +553,26 @@ function addCard(c) {
 }
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
-let last = null, lastWork = "[]";
+let last = null, lastWork = "[]", lastRang = "[]";
+const LATER = [["10 minutes", "10 min"], ["1 hour", "1 hour"], ["tomorrow", "Tomorrow"], ["done", "Done"]];
+function drawRang(items) {
+  $("#rang").classList.toggle("hidden", !items.length);
+  $("#rang").replaceChildren(...items.slice(-2).map(r => {
+    const box = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div");
+    box.className = "rang"; p.append(icon(r.kind === "follow_up" ? "clock" : "bell"), Object.assign(document.createElement("span"), { textContent: r.text }));
+    row.append(...LATER.map(([when, label]) => {
+      const b = document.createElement("button"); b.textContent = label; b.classList.toggle("done", when === "done");
+      b.onclick = async () => {
+        row.querySelectorAll("button").forEach(x => { x.disabled = true; });
+        try { const a = await post("/phone/reminder", { id: r.id, when }); if (a && a.when) toast("Again " + a.when); }
+        catch (e) { toast(e.message); row.querySelectorAll("button").forEach(x => { x.disabled = false; }); }
+      };
+      return b;
+    }));
+    box.append(p, row); return box;
+  }));
+  scrollDown();
+}
 function render(s) {
   s = s || last; if (!s) return; last = s;
   const empty = $("#emptyNote");
@@ -575,6 +607,9 @@ function render(s) {
     const t = document.createElement("span"); t.textContent = i.text.replace(/^(Routine|Follow-up): /, "");
     c.append(w, t); return c;
   }));
+
+  const rang = JSON.stringify(s.rang || []);
+  if (rang !== lastRang) { lastRang = rang; drawRang(s.rang || []); }
 
   const work = JSON.stringify(s.tasks || []);
   if (work !== lastWork) {

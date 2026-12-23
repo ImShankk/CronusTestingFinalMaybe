@@ -73,7 +73,7 @@
   .btn.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
   .btn.danger:hover { border-color: rgba(228,139,116,.5); color: var(--bad); }
   .btn:disabled { opacity: .45; cursor: default; }
-  input[type=text], input[type=number], input[type=time], select, textarea {
+  input[type=text], input[type=number], input[type=time], input[type=datetime-local], select, textarea {
     background: var(--bg0); border: 1px solid var(--line2); color: var(--ink); border-radius: 9px; padding: 7px 10px; font: inherit; outline: none; }
   input:focus, select:focus, textarea:focus { border-color: var(--accent-line); }
   .muted { color: var(--muted); } .faint { color: var(--faint); }
@@ -96,6 +96,10 @@
   #perm .row .btn { padding: 9px 18px; font-size: 14px; }
   #perm .yes { background: var(--warn); border-color: var(--warn); color: var(--accent-ink); font-weight: 600; }
   #perm .yes:hover { filter: brightness(1.08); background: var(--warn); }
+  /* a reminder that has just gone off */
+  .rang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 28px 0; padding: 10px 12px 10px 16px; border: 1px solid var(--line);
+          border-left: 3px solid var(--accent); background: var(--bg2); border-radius: 12px; }
+  .rang p { margin: 0; flex: 1 1 220px; font: 400 17px/1.35 var(--voice); overflow-wrap: anywhere; }
 
   /* conversation */
   #v-chat { grid-template-columns: 1fr 340px; }
@@ -228,7 +232,7 @@
   .tabs { display: flex; gap: 4px; }
   .tabs button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; }
   .tabs button.on { background: var(--accent-dim); color: var(--ink); }
-  input[type=time], input[type=checkbox] { color-scheme: dark; accent-color: var(--accent); }
+  input[type=time], input[type=datetime-local], input[type=checkbox] { color-scheme: dark; accent-color: var(--accent); }
   .tier { display: inline-block; white-space: nowrap; min-width: 52px; text-align: center; font: 600 10.5px var(--ui); letter-spacing: .1em; text-transform: uppercase; border-radius: 6px; padding: 2px 6px; border: 1px solid var(--line2); color: var(--muted); }
   .tier.low { color: var(--good); border-color: rgba(134,199,168,.32); }
   .tier.medium { color: var(--accent); border-color: var(--accent-line); }
@@ -291,6 +295,8 @@
       <span class="muted" id="permHow" style="margin-left:auto;font-size:12.5px"></span></div>
   </div>
 
+  <div id="rang" aria-live="polite"></div>
+
   <section class="view split on" id="v-chat">
     <div class="chat">
       <div class="log" id="log"></div>
@@ -306,7 +312,7 @@
   </section>
 
   <section class="view" id="v-reminders">
-    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts.</p>
+    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts. When one goes off, you can put it off with the buttons that appear, or say "snooze" or "remind me again in an hour".</p>
     <table><thead><tr><th>Reminder</th><th>When</th><th>Repeats</th><th></th></tr></thead><tbody id="remRows"></tbody></table>
     <div class="empty" id="remEmpty">No reminders.</div>
   </section>
@@ -525,7 +531,7 @@ function updated() {   // Chronos was updated: load the new page, unless you're 
   location.reload();
   return true;
 }
-let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "";
+let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "", lastRang = "[]";
 async function poll() {
   try {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
@@ -555,6 +561,18 @@ function renderLive() {
   }
   if (p) $("permHow").textContent = p.aloud === false ? "Chronos will ask out loud when it's quiet" : "or answer out loud";
   lastPerm = p ? p.id : null;
+  // reminders that have just gone off
+  const rang = (S.rang || []).filter((r) => S.ts - r.at < 3600), gk = JSON.stringify(rang);
+  if (gk !== lastRang) {
+    lastRang = gk;
+    if (view === "chat") setTimeout(loadHistory, 400);
+    $("rang").innerHTML = rang.map((r) => `<div class="rang"><p>${esc(r.text)}</p>` +
+      [["10 minutes", "10 min"], ["1 hour", "1 hour"], ["tomorrow", "Tomorrow"], ["done", "Done"]].map(([w, l]) =>
+        `<button class="btn" data-again="${r.id}" data-when="${w}">${l}</button>`).join("") + "</div>").join("");
+    $("rang").querySelectorAll("[data-again]").forEach((b) => b.onclick = async () => {
+      try { const a = await api("/api/reminders/again", { id: +b.dataset.again, when: b.dataset.when }); if (a.when) toast("Again " + a.when); } catch (e) { toast(e.message); }
+    });
+  }
   // cards
   const key = JSON.stringify((S.cards || []).map((c) => c.seq));
   if (key !== lastCards) {
@@ -627,13 +645,29 @@ $("ask").addEventListener("keydown", (e) => {
 $("stop").onclick = () => api("/interrupt", {}).catch(() => {});
 
 /* ---------- reminders ---------- */
+let remEdit = 0;                            // the one being changed: don't draw over it
 async function loadReminders() {
+  if (remEdit && $("remText")) return;
   try {
     const { reminders } = await api("/api/reminders");
     $("remEmpty").style.display = reminders.length ? "none" : "block";
     $("remRows").innerHTML = reminders.map((r) => `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
-      <td class="muted">${esc(r.repeats ?? r.repeat ?? "")}</td><td style="text-align:right"><button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
-    $("remRows").querySelectorAll("button").forEach((b) => b.onclick = async () => {
+      <td class="muted">${esc(r.repeats ?? r.repeat ?? "")}</td><td style="text-align:right;white-space:nowrap">${r.repeat ? `<button class="btn" data-skip="${r.id}" title="Leave out the next one; the ones after it stay">Skip next</button> ` : ""}<button class="btn" data-edit="${r.id}">Change</button> <button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
+    const change = async (body, said) => { try { const r = await api("/api/reminders/change", body); remEdit = 0; toast(said + " " + r.when); loadReminders(); } catch (e) { toast(e.message); } };
+    $("remRows").querySelectorAll("[data-skip]").forEach((b) => b.onclick = () => change({ id: +b.dataset.skip, skip: true }, "Skipped. The next one is"));
+    $("remRows").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
+      const r = reminders.find((x) => x.id === +b.dataset.edit), row = b.closest("tr");
+      remEdit = r.id;
+      row.innerHTML = `<td><input type="text" id="remText" style="width:100%" aria-label="What to remind you of" value="${esc(r.text)}"></td>
+        <td><input type="datetime-local" id="remWhen" aria-label="When" value="${esc(r.due_edit || "")}">${r.repeat ? '<div class="faint" style="font-size:12px;margin-top:4px">A new time is for every time, not only the next.</div>' : ""}</td>
+        <td class="muted">${esc(r.repeats || "")}</td><td style="text-align:right;white-space:nowrap"><button class="btn primary" id="remSave">Save</button> <button class="btn" id="remBack">Back</button></td>`;
+      const back = () => { remEdit = 0; $("remRows").textContent = ""; loadReminders(); };
+      const save = () => { const at = $("remWhen").value; change({ id: r.id, text: $("remText").value, when: at === r.due_edit ? "" : at }, "Changed:"); };
+      $("remSave").onclick = save; $("remBack").onclick = back;
+      row.onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") back(); };
+      $("remText").focus();
+    });
+    $("remRows").querySelectorAll("[data-id]").forEach((b) => b.onclick = async () => {
       if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Cancel"; }, 3000); return; }
       try { await api("/api/reminders/cancel", { id: +b.dataset.id }); toast("Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }
     });

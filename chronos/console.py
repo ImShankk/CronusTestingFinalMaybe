@@ -50,6 +50,32 @@ def match(text: str) -> str | None:
     return _INDEX.get(normalize(text))
 
 
+_FEW = {"a": 1, "an": 1, "one": 1, "a couple of": 2, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10,
+        "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50}
+_AGAIN = re.compile(r"^(?:please )?(?:snooze|remind me again|again)(?: (?:it|that|this|the reminder|that reminder))?"
+                    r"(?: (?:for|in)? ?(half an|\d{1,3}|" + "|".join(sorted(_FEW, key=len, reverse=True)) +
+                    r") (minutes?|mins?|hours?)| (tomorrow))?(?: please)?$")
+
+
+def again(text: str) -> str:
+    """"Snooze", "remind me again in an hour": when, as clock.parse_when takes
+    it, or "tomorrow". "" if it's anything else ("snooze until five" is for
+    Claude). Only means something just after a reminder."""
+    n = normalize(text)
+    m = _AGAIN.match(n)
+    if not m or n in ("again", "please again", "again please"):
+        return ""
+    many, unit, tomorrow = m.groups()
+    if tomorrow:
+        return "tomorrow"
+    if not many:
+        return "10 minutes"
+    if many == "half an":
+        return "30 minutes" if unit.startswith("hour") else ""
+    many = _FEW.get(many) or int(many)
+    return f"{many} {'hours' if unit.startswith('hour') else 'minutes'}" if many else ""
+
+
 def is_quit(text: str, quit_phrases) -> bool:
     n = normalize(text)
     return any(n == normalize(q) for q in quit_phrases)

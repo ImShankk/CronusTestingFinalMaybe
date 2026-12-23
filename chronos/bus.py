@@ -67,7 +67,7 @@ class Bus:
         self.pending: dict | None = None
         self.reminders: list[dict] = []
         self.tasks: list[dict] = []   # work going on beside the conversation (tasks.Manager.brief)
-        self.alert = ""
+        self.rang: list[dict] = []    # reminders that have just gone off, until they're dealt with
         self.screen_at = 0.0          # when Chronos last took a picture of the screen
         self.info: dict = dict(info or {})
         self._busy_at = time.time()   # the last time anything was going on
@@ -215,10 +215,10 @@ class Bus:
             self._bump()
             self.screen_at = time.time()
 
-    def set_alert(self, text: str) -> None:
+    def set_rang(self, items: list[dict]) -> None:
         with self._lock:
             self._bump()
-            self.alert = text
+            self.rang = [{k: r[k] for k in ("id", "text", "kind", "at")} for r in items]
 
     # ---- read side -----------------------------------------------------------
     def snapshot(self) -> dict:
@@ -241,7 +241,7 @@ class Bus:
                 "pending": dict(self.pending) if self.pending else None,
                 "reminders": list(self.reminders),
                 "tasks": list(self.tasks),
-                "alert": self.alert,
+                "rang": list(self.rang),
                 "screen_at": self.screen_at,
                 "info": dict(self.info),
                 "ts": now,

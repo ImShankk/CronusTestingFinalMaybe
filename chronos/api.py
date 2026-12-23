@@ -3,6 +3,7 @@ reads included). Everything stays on this machine.
 
   GET  /api/history      recent conversation turns
   GET  /api/reminders    upcoming reminders       POST /api/reminders/cancel {id}
+                         ...change {id, when?, text?, skip?}, and again {id, when} for one that has just gone off
   GET  /api/routines     routines + held results  POST /api/routines/pause {id, paused}
                                                   POST /api/routines/delete {id}
   GET  /api/tasks        tasks, newest first      POST /api/tasks/cancel {id}
@@ -258,6 +259,25 @@ class DesktopApi:
             if r is None:
                 raise ApiError(404, "no such reminder")
             return {"cancelled": r.id}       # the reminder loop republishes within 2 s
+        if path == "/api/reminders/again":       # one that has just gone off: again later, or done
+            try:
+                at = app.put_off(int(data.get("id", 0)), str(data.get("when") or ""), "app")
+            except LookupError as e:
+                raise ApiError(404, str(e.args[0]))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+            return {"when": clock.spoken_when(at, app.now()) if at else ""}
+        if path == "/api/reminders/change":
+            now = app.now()
+            when = str(data.get("when") or "").strip()
+            try:
+                r = app.store.change(int(data.get("id", 0)), now=now,
+                                     text=str(data["text"]) if data.get("text") is not None else None, due=clock.parse_when(when, now) if when else None, skip=bool(data.get("skip")))
+            except ValueError as e:
+                raise ApiError(400, str(e))
+            if r is None:
+                raise ApiError(404, "no such reminder")
+            return self._reminder(r)
         if path == "/api/routines/pause":
             # pausing is always safe; resuming restores one you approved when it was set up
             paused = bool(data.get("paused", True))
@@ -502,6 +522,7 @@ class DesktopApi:
         try:
             due = r.due_dt.astimezone(self.app.tz)
             d["due_local"] = due.strftime("%a %d %b, %H:%M")
+            d["due_edit"] = due.strftime("%Y-%m-%dT%H:%M")
             d["when"] = clock.spoken_when(due, self.app.now())
             d["repeats"] = routines.describe_repeat(r.repeat) if r.repeat else ""
         except Exception:

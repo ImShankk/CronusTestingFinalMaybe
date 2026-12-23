@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
-from chronos import activity, history, webpush
+from chronos import activity, clock, history, webpush
 from chronos.bus import numbers
 from chronos.log import log
 from chronos.reminders import LockedJson
@@ -485,6 +485,14 @@ class PhoneApi:
                 raise PhoneError(404, "that isn't running any more")
             app._from_thread("work_stop", wid, "phone")
             return self._json({"ok": True})
+        if path == "/phone/reminder":        # one that has just gone off: again later, or done
+            try:
+                at = app.put_off(int(data.get("id", 0)), str(data.get("when") or ""), "phone")
+            except LookupError as e:
+                raise PhoneError(404, str(e.args[0]))
+            except ValueError as e:
+                raise PhoneError(400, str(e))
+            return self._json({"when": clock.spoken_when(at, app.now()) if at else ""})
         if path == "/phone/dismiss":
             app.bus.dismiss_card(int(data.get("seq", 0)))
             return self._json({"ok": True})
@@ -552,7 +560,7 @@ class PhoneApi:
         return {
             "version": s["version"], "state": s["state"], "activity": s["activity"],
             "captions": s["captions"], "cards": s["cards"], "pending": s["pending"],
-            "coming": s["reminders"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
+            "coming": s["reminders"], "rang": s["rang"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
             "clips": app.phone_voice.clips_after(clip_seq),
             "phone_turn": app.mouth.target == "phone",
             "brain": app.brain_ok, "name": app.name, "pages": s["info"].get("pages", ""),

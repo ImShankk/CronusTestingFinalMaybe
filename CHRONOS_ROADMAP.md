@@ -184,7 +184,10 @@ wrong fixed.
 | Windows forgot where they were and could hold up a shutdown | They open where you left them, and close at once |
 
 New along the way: reminders on a day of the month, the last day, every year, weekends or
-every other week, and changing, snoozing or skipping one without making it again.
+every other week, and changing, snoozing or skipping one without making it again. When one
+goes off there are buttons for 10 minutes, an hour, tomorrow and done, on the PC and the
+phone, and "snooze" works at once, without asking Claude. The Reminders page can change a
+reminder and skip the next of a repeating one.
 
 ## Next
 

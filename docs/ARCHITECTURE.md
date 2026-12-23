@@ -108,6 +108,11 @@ and routines. A repeat is a short text (`daily`, `weekly:mon,thu`, `monthly:last
 made, so it doesn't move with the clocks, and `next_after` counts in the person's time
 zone. A repeat from before that, whose time had slipped, is put right by `_clock_time`.
 
+A reminder that has gone off is in `app.rang` for three hours, or until someone deals with
+it. The pages and the phone show it with buttons, and all of them (and "snooze", from
+`console.again`) end in `app.put_off`, which sets a new one-off with the same words and
+origin. It's locked, so two screens can't both do it.
+
 ## The pages
 
 They ask for the state several times a second (the phone waits for a change). Two things

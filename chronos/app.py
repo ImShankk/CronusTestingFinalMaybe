@@ -31,7 +31,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
@@ -55,6 +55,8 @@ SETTLE_ASKED_S = 20         # ...if what it said last was a question
 ROUTINE_LIMIT_S = 20 * 60
 TICK_S = 3                  # how often it looks for a routine to run or a result to hand over
 WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
+RANG_S = 3 * 3600           # for this long after a reminder went off, the phone offers to put it off (the PC for less)
+AGAIN_S = 15 * 60           # ...and "snooze" means that one
 HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
 HEADS_UP_AFTER_S = 120      # not in the first moments after starting
 MEMORY_S = 45               # how often it looks for new words to learn the meaning of
@@ -239,6 +241,8 @@ class Chronos:
         self._heads_at = 0.0             # when it last looked for something to bring up
         self.saying = ""                 # your words in the turn that's running
         self.said_last = ""              # the last sentence Chronos said
+        self.rang: list[dict] = []       # reminders that have just gone off, newest last
+        self._rang_lock = threading.Lock()
         self.told: list[str] = []        # said to you since the last turn, unknown to its session
         self.forgot: list[forget.Done] = []              # forgotten, but this conversation may still have it in mind
         chronos_tools.ON_FORGOT = self.on_forgot
@@ -819,6 +823,9 @@ class Chronos:
         batch, self.forgot = self.forgot, []
         for d in batch:
             try:
+                with self._rang_lock:
+                    self.rang = [r for r in self.rang if not d.look.hits(r["text"])]
+                    self.bus.set_rang(self.rang)
                 holds = await asyncio.to_thread(forget.copies_of, d.look)
                 sid = getattr(self.brain, "session_id", None)
                 if d.here or sid and any(p.stem == sid for p in holds):
@@ -1492,6 +1499,10 @@ class Chronos:
         verb = console.match(text)
         if verb:
             return await self.run_console(verb)
+        when = console.again(text)
+        if when and self.rang and time.time() - self.rang[-1]["at"] < AGAIN_S:
+            self.speak(await asyncio.to_thread(self._snooze, when))
+            return True
         await self.cancel_turn()
         await self.after_forgetting()
         if hasattr(self.brain, "trail"):
@@ -1622,6 +1633,8 @@ class Chronos:
                 log(f"[reminder] #{rem.id} couldn't go the usual way ({e!r}); saying it here")
                 self.speak(f"Reminder: {_sentence(rem.text)}", to="pc")
         try:
+            if self.rang:
+                await asyncio.to_thread(self._tidy_rang)
             self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))
         except Exception:
             pass
@@ -1645,7 +1658,7 @@ class Chronos:
         else:
             line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {_sentence(rem.text)}"
                     if late else f"Reminder: {_sentence(rem.text)}")
-        self.bus.set_alert(rem.text)
+        self._has_rung(rem, due)
         self.told.append(line)
         kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
         how = to
@@ -1688,6 +1701,59 @@ class Chronos:
                 how = "phone + notified"
         history.record(f"({kind})", line, [], source=kind)        # so it's in the conversation, on every screen
         log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
+
+    def _has_rung(self, rem, due) -> None:
+        with self._rang_lock:
+            self.rang = [r for r in self.rang if r["id"] != rem.id][-3:] + [
+                {"id": rem.id, "text": rem.text, "kind": rem.kind, "at": time.time(), "due": due,
+                 "origin": rem.origin, "device": rem.device}]
+            self.bus.set_rang(self.rang)
+
+    def _tidy_rang(self) -> None:
+        """Drop the old ones, and any you've had set again."""
+        again = {(r.text.lower(), datetime.fromisoformat(r.created).timestamp()) for r in self.store.all()
+                 if r.created and not r.repeat}
+        with self._rang_lock:
+            keep = [r for r in self.rang if time.time() - r["at"] < RANG_S
+                    and not any(text == r["text"].lower() and made > r["at"] for text, made in again)]
+            if len(keep) != len(self.rang):
+                self.rang = keep
+                self.bus.set_rang(keep)
+
+    def put_off(self, rid: int, when: str, by: str) -> datetime | None:
+        """A reminder that has just gone off: once more, "tomorrow" (at the
+        same time) or in "10 minutes"; or it's "done". Called from any thread.
+        Returns when it'll be. LookupError: it isn't there any more.
+        ValueError: that's no time."""
+        now = self.now()
+        with self._rang_lock:
+            it = next((r for r in self.rang if r["id"] == rid), None)
+            if it is None:
+                raise LookupError("that reminder has already been dealt with")
+            at = None
+            if when == "tomorrow":
+                due, day = it["due"].astimezone(self.tz), 0
+                while at is None or at - now < timedelta(hours=12):
+                    at = datetime.combine(now.date() + timedelta(days=day), due.time(), tzinfo=self.tz)
+                    day += 1
+            elif when != "done":
+                at = clock.parse_when(when, now)
+            if at is not None:
+                self.store.add(it["text"], at, now=now, kind=it["kind"], origin=it["origin"], device=it["device"])
+                self.told.append(f"They put \u201c{it['text']}\u201d off until {clock.spoken_when(at, now)}.")
+            self.rang = [r for r in self.rang if r is not it]
+            self.bus.set_rang(self.rang)
+        log(f"[reminder] #{rid} " + (f"put off until {at:%Y-%m-%d %H:%M}" if at else "done") + f" ({by})")
+        return at
+
+    def _snooze(self, when: str) -> str:
+        try:
+            return f"Okay, again {clock.spoken_when(self.put_off(self.rang[-1]['id'], when, 'voice'), self.now())}."
+        except (LookupError, IndexError):
+            return "There's nothing to put off now."
+        except (ValueError, TimeoutError, OSError) as e:
+            log(f"[reminder] couldn't put it off: {e!r}")
+            return "I couldn't put that off. Try asking me to set it again."
 
     # ---- listeners (threads) -----------------------------------------------------
     def _start_talk_key(self) -> None:

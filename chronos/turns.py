@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from chronos import console, sound
-from chronos.echo import N, RATE, SLIP, Echo, Played, delay
+from chronos.echo import N, RATE, SLIP, Echo, Played, delay, join, loudest, loudness
 from chronos.log import log
 from chronos.speech import normalize
 
@@ -159,7 +159,7 @@ class Voice:
             pcm = (np.clip(x[:480], -1, 1) * 32767).astype(np.int16).tobytes()
             return float(self._vad.is_speech(pcm, RATE))
         p, self._h, self._c = self._run(None, {
-            "input": np.concatenate([self._last, x])[None].astype(np.float32), "h": self._h, "c": self._c})
+            "input": join(self._last, x)[None], "h": self._h, "c": self._c})
         self._last = x[-64:]
         return float(np.ravel(p)[0])
 
@@ -234,10 +234,10 @@ class Listener:
         self._pairs.clear()
 
     def _without_echo(self, mic: np.ndarray, played: np.ndarray) -> np.ndarray:
-        loud = float(np.abs(played).max()) > 1e-3
+        loud = loudest(played) > 1e-3
         if loud:
             self._far = self.i
-        self._late = np.concatenate([self._late, mic])
+        self._late = join(self._late, mic)
         mic, self._late = self._late[:WINDOW], self._late[WINDOW:]
         if not self.playing:
             return mic
@@ -289,7 +289,7 @@ class Listener:
                 self._recent.append(p > .5)
             elif self.echo.steady:          # (if not, there's no telling yet: neither you nor nothing)
                 faint = LEFTOVER if self.i - self._moved_at <= RINGS else FAINT
-                self._recent.append(p > .6 and float(np.sqrt(np.mean(x * x))) > faint * self.echo.level)
+                self._recent.append(p > .6 and loudness(x) > faint * self.echo.level)
             else:
                 return []
             if sum(self._recent) < 4:
@@ -401,7 +401,7 @@ class HandsFree:
                 raise RuntimeError("the microphone stopped sending sound")
             time.sleep(max(.002, (WINDOW - there) / RATE / 2))
         data, lost = stream.read(WINDOW)
-        return data[:, 0].copy(), bool(lost)
+        return join(data[:, 0]), bool(lost)
 
     def _lost_some(self) -> None:
         self.played.resync()                 # some sound was lost: the two no longer line up

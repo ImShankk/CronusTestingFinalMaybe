@@ -94,11 +94,14 @@ class Played:
         with self._lock:
             if self._r is None:
                 self._r = max(self._w, int((now - self._t0) * RATE)) - self.lead
-            i = np.arange(self._r, self._r + n)
             self._ahead.append(self._w - self._r)
+            out = np.empty(n)
+            for k in range(0, n, N):                 # (a little at a time: see Echo.clean)
+                i = np.arange(self._r + k, self._r + min(k + N, n))
+                part = self._buf[i % _SPAN]
+                part[(i >= self._w) | (i < max(0, self._w - _SPAN))] = 0
+                out[k:k + N] = part
             self._r += n
-            out = self._buf[i % _SPAN]
-            out[(i >= self._w) | (i < max(0, self._w - _SPAN))] = 0
             return out
 
     def resync(self) -> None:
@@ -155,16 +158,18 @@ class Echo:
         self._known: np.ndarray | None = None        # the filter when it last worked well
         self._came = np.zeros(4096)                  # what came back lately...
         self._should = np.zeros(4096)                # ...and what should have, by that filter
+        self._at = 0                                 # (both go round and round: this is where the oldest is)
         self._on = self._quiet = self._unsure = 0
         self._errs = np.zeros(3)                     # how much is left: by this filter, by the known one, by none
         self.steady = True
         self.off = 0                                 # how far it has been moved
         self.slips = 0
-        self._X = np.zeros((PARTS, f), complex)      # what was played lately
-        self._loud = np.zeros((PARTS, f))            # ...and how loud that was
+        self._X = collections.deque([np.zeros(f, complex)] * PARTS, PARTS)      # what was played lately, newest first
+        self._loud = collections.deque([np.zeros(f)] * PARTS, PARTS)            # ...and how loud that was
         self._W = np.zeros((PARTS, f), complex)      # what the room does to it
         self._P = np.ones((PARTS, f))                # ...and how unsure that is
         self._x = np.zeros(2 * N)
+        self._was = 0.0                              # how loud the last of it was
         self._noise = np.full(f, 1e-4)
         self._e = np.zeros(2 * N)
         self._y = np.zeros(2 * N)
@@ -179,27 +184,30 @@ class Echo:
 
     def clean(self, mic: np.ndarray, played: np.ndarray) -> np.ndarray:
         """numpy lets other threads have Python during every Fourier transform,
-        and any step on more than 500 numbers. If one of them is busy, it's a
-        millisecond before this one gets it back, and there are only 16 for all
-        of this. So the transforms are done together where they can be, and the
-        rest a row at a time."""
+        and any step on more than 500 numbers, even a copy. If one of them is
+        busy, it's a millisecond before this one gets it back, and there are only
+        16 for all of this. So the transforms are done together where they can
+        be, and everything else a row at a time, however odd that looks."""
         # 1: what should have come back, and what did
         self._x = np.concatenate([self._x[N:], played])
-        self._X = np.roll(self._X, 1, axis=0)
-        self._X[0] = np.fft.rfft(self._x)
-        self._loud = np.roll(self._loud, 1, axis=0)
-        self._loud[0] = _power(self._X[0])
+        self._X.appendleft(np.fft.rfft(self._x))
+        self._loud.appendleft(_power(self._X[0]))
         y, should = self._expected()
         if self._follow(mic, y, should):
             y, _ = self._expected()
         e = mic - y
         self._e = np.concatenate([self._e[N:], e])
         self._y = np.concatenate([self._y[N:], y])
-        E, S, Y = np.fft.rfft(np.stack([np.concatenate([np.zeros(N), e]), self._e * self._window, self._y * self._window]))
+        three, w = np.zeros((3, 2 * N)), self._window
+        three[0, N:] = e
+        for half in (slice(0, N), slice(N, 2 * N)):
+            three[1, half] = self._e[half] * w[half]
+            three[2, half] = self._y[half] * w[half]
+        E, S, Y = np.fft.rfft(three)
         # 2: learn from the difference, less when somebody else is talking
         self._noise = .7 * self._noise + .3 * _power(E)
-        PX = self._P * self._loud
-        mu = 1 / (PX.sum(0) + .2 * self._noise + 1e-9)
+        PX = [p * loud for p, loud in zip(self._P, self._loud)]
+        mu = 1 / (sum(PX) + .2 * self._noise + 1e-9)
         back = np.empty((PARTS + 1, N + 1), complex)             # (the last is what comes out, from 3)
         muE = (mu * E).conj()
         for i in range(PARTS):
@@ -215,32 +223,46 @@ class Echo:
         self._gain = np.where(gain > self._gain, .4 * self._gain + .6 * gain, gain)
         back[PARTS] = S * self._gain
         back = np.fft.irfft(back, axis=1)
-        out, g = back[PARTS] * self._window, back[:PARTS]
-        g[:, N:] = 0
-        a = .9984 if np.abs(self._x).max() > 1e-4 else 1.0       # nothing's playing: nothing to unlearn
+        out, g = back[PARTS], back[:PARTS]
+        for row in g:
+            row[N:] = 0
+        a = .9984 if max(np.abs(played).max(), self._was) > 1e-4 else 1.0       # nothing's playing: nothing to unlearn
+        self._was = np.abs(played).max()
         g = np.fft.rfft(g, axis=1)
-        PX *= mu
         for i in range(PARTS):
+            PX[i] *= mu
             W, P = self._W[i], self._P[i]
             W += g[i]
             W *= a
             P *= a * a * (1 - .5 * PX[i])
             P += (1 - a * a) * _power(W)
-        done = out[:N] + self._ola
-        self._ola = out[N:]
+        done = out[:N] * w[:N] + self._ola
+        self._ola = out[N:] * w[N:]
         self.level = max(float(np.sqrt(np.mean(y * y))), .8 * self.level)
         return done.astype(np.float32)
 
     def _expected(self) -> np.ndarray:
         """What should come back by the filter as it is, and by the known one."""
-        W = self._W if self._known is None else self._known
-        return np.fft.irfft(np.stack([(self._X * self._W).sum(0), (self._X * W).sum(0)]))[:, N:]
+        both = np.zeros((2, N + 1), complex)
+        for x, w in zip(self._X, self._W):
+            both[0] += x * w
+        if self._known is None:
+            both[1] = both[0]
+        else:
+            for x, w in zip(self._X, self._known):
+                both[1] += x * w
+        return np.fft.irfft(both)[:, N:]
+
+    def _lately(self, n: int) -> tuple[np.ndarray, np.ndarray]:
+        """The last `n` samples of what came back and what should have."""
+        i = np.arange(self._at - n, self._at)
+        return self._came[i], self._should[i]
 
     def _follow(self, mic: np.ndarray, y: np.ndarray, should: np.ndarray) -> bool:
         """Has the echo moved? True if the filter was moved with it."""
         known = self._known
-        self._came = np.concatenate([self._came[N:], mic])
-        self._should = np.concatenate([self._should[N:], should])
+        self._came[self._at:self._at + N], self._should[self._at:self._at + N] = mic, should
+        self._at = (self._at + N) % 4096
         if float(np.mean(should * should)) < 1e-7:
             self._quiet += 1
             return False
@@ -299,7 +321,7 @@ class Echo:
 
     def _moved(self, n: int) -> tuple[int, bool]:
         """(samples later than it should be, whether that's clear)"""
-        a, b = np.diff(self._came[-n:]), np.diff(self._should[-n:])
+        a, b = map(np.diff, self._lately(n))
         size = 8192
         c = np.fft.irfft(np.fft.rfft(a, size) * np.fft.rfft(b, size).conj())
         c = np.concatenate([c[-SLIP:], c[:SLIP + 1]]) / (np.sqrt((a @ a) * (b @ b)) + 1e-12)
@@ -307,6 +329,26 @@ class Echo:
         if c[k] < .4:
             return 0, False
         return (k - SLIP, True) if c[k] > c[SLIP] + .02 else (0, True)
+
+
+def join(*parts: np.ndarray) -> np.ndarray:
+    """np.concatenate, but keeping its turn (see Echo.clean)."""
+    out, at = np.empty(sum(p.size for p in parts), parts[0].dtype), 0
+    for p in parts:
+        for k in range(0, p.size, N):
+            bit = p[k:k + N]
+            out[at:at + bit.size] = bit
+            at += bit.size
+    return out
+
+
+def loudest(x: np.ndarray) -> float:
+    return max(float(np.abs(x[k:k + N]).max()) for k in range(0, x.size, N))
+
+
+def loudness(x: np.ndarray) -> float:
+    """Its root mean square."""
+    return float(np.sqrt(sum(float(np.sum(x[k:k + N] * x[k:k + N])) for k in range(0, x.size, N)) / x.size))
 
 
 def _power(x: np.ndarray) -> np.ndarray:

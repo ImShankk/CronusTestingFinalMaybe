@@ -270,3 +270,51 @@ def _free_port():
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+# ---- the windows ------------------------------------------------------------------
+def test_windows_stay_where_you_can_see_them():
+    from chronos.desktop import fit
+    work = (0, 0, 1920, 1040)
+    assert fit((100, 100, 440, 540), work) == (100, 100, 440, 540)               # fine where it is
+    assert fit((1700, 100, 2040, 540), work) == (1700, 100, 2040, 540)           # half off, on purpose
+    assert fit((1900, 100, 2240, 540), work) == (1580, 100, 1920, 540)           # a sliver left: pushed back in
+    assert fit((9000, 9000, 9340, 9440), work) == (1580, 600, 1920, 1040)        # its screen is gone
+    assert fit((100, -300, 440, 140), work) == (100, 0, 440, 440)                # can't reach the top of it
+    assert fit((0, 0, 340, 440), work, corner=24) == (1556, 576, 1896, 1016)
+    assert fit((50, 50, 1290, 870), (0, 0, 1024, 728)) == (0, 0, 1024, 728)      # bigger than the screen
+    assert fit((-1500, 100, -1160, 540), (-1920, 0, 0, 1040)) == (-1500, 100, -1160, 540)    # a screen on the left
+
+
+def test_what_the_windows_remember(tmp_path, monkeypatch):
+    from chronos import desktop
+    monkeypatch.setattr(desktop, "PREFS_FILE", tmp_path / "state" / "desktop.json")
+    writes = []
+    real = desktop.save_prefs
+    monkeypatch.setattr(desktop, "save_prefs", lambda p: (writes.append(dict(p)), real(p)))
+    s = desktop.Shell()
+    window = lambda shape: SimpleNamespace(native=SimpleNamespace(WindowState=shape))
+    s.companion, s.main = window("Normal"), window("Normal")
+    for i in range(50):
+        s._companion_moved(i, i)
+    s._main_resized(1100, 700)
+    s.main = window("Minimized")
+    s._main_resized(160, 28)                              # it used to open that small the next time
+    s.companion = window("Minimized")
+    s._companion_moved(-32000, -32000)                    # ...and the companion off every screen
+    s.main = window("Maximized")
+    s._main_resized(1936, 1056)
+    assert not writes                                     # not at every step of a drag
+    s.quit(stop_engine=False)
+    assert len(writes) == 1
+    assert desktop.load_prefs() == {"companion_pos": [49, 49], "main_size": [1100, 700], "main_max": True}
+
+
+def test_a_damaged_window_file_is_no_problem(tmp_path, monkeypatch):
+    from chronos import desktop
+    monkeypatch.setattr(desktop, "PREFS_FILE", tmp_path / "desktop.json")
+    for junk in ("", "[1, 2]", "{\"companion_pos\"", "null"):
+        (tmp_path / "desktop.json").write_text(junk)
+        assert desktop.load_prefs() == {}
+    assert desktop._pair([1.5, 2]) == [1, 2]
+    assert desktop._pair("ab") is desktop._pair([1]) is desktop._pair(["1", 2]) is desktop._pair(None) is None

@@ -40,19 +40,75 @@ LAUNCHER = ROOT / "Chronos.pyw"
 
 
 # ---- preferences (window positions, always-on-top) ---------------------------
+_prefs_lock = threading.Lock()
+
+
 def load_prefs() -> dict:
     try:
-        return json.loads(PREFS_FILE.read_text(encoding="utf-8"))
+        prefs = json.loads(PREFS_FILE.read_text(encoding="utf-8"))
+        return prefs if isinstance(prefs, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
 def save_prefs(prefs: dict) -> None:
-    try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
-        PREFS_FILE.write_text(json.dumps(prefs, indent=1), encoding="utf-8")
-    except OSError:
-        pass
+    new = PREFS_FILE.with_suffix(".tmp")
+    with _prefs_lock:
+        try:
+            PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            new.write_text(json.dumps(prefs, indent=1), encoding="utf-8")
+            os.replace(new, PREFS_FILE)
+        except OSError as e:
+            log(f"[desktop] couldn't save the window settings: {e!r}")
+
+
+def _pair(value) -> list[int] | None:
+    """Two whole numbers, out of a file that may hold anything."""
+    ok = isinstance(value, list) and len(value) == 2 and all(isinstance(v, (int, float)) for v in value)
+    return [int(v) for v in value] if ok else None
+
+
+# ---- windows stay where you can see them --------------------------------------
+def fit(win: tuple, work: tuple, corner: int | None = None) -> tuple:
+    """Where a window belongs on a screen (both left, top, right, bottom):
+    where it is if you can see it there, or else pushed back in. `corner`
+    puts it at the bottom right instead, that far from the edges."""
+    x, y, w, h = win[0], win[1], win[2] - win[0], win[3] - win[1]
+    fits = w <= work[2] - work[0] and h <= work[3] - work[1]
+    if not fits:
+        w, h = min(w, work[2] - work[0]), min(h, work[3] - work[1])
+    if corner is not None:
+        x, y = work[2] - w - corner, work[3] - h - corner
+    else:
+        seen = max(0, min(x + w, work[2]) - max(x, work[0])) * max(0, min(y + h, work[3]) - max(y, work[1]))
+        if fits and seen >= .4 * w * h and y >= work[1] - 8:       # (the top edge is where you'd take hold of it)
+            return x, y, x + w, y + h
+    x, y = max(work[0], min(x, work[2] - w)), max(work[1], min(y, work[3] - h))
+    return x, y, x + w, y + h
+
+
+def bring_into_view(hwnd: int, corner: int | None = None) -> None:
+    """A screen that was unplugged, or a new resolution, can leave a window
+    somewhere you can't see."""
+    from ctypes import wintypes
+
+    class INFO(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("screen", wintypes.RECT), ("work", wintypes.RECT),
+                    ("flags", wintypes.DWORD)]
+    u = ctypes.WinDLL("user32")              # (a private copy: these types are for these calls)
+    u.MonitorFromRect.restype = ctypes.c_void_p
+    u.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
+    u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    u.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    hwnd = ctypes.c_void_p(hwnd)
+    r, info = wintypes.RECT(), INFO(size=ctypes.sizeof(INFO))
+    if u.IsIconic(hwnd) or u.IsZoomed(hwnd) or not u.GetWindowRect(hwnd, ctypes.byref(r)) \
+            or not u.GetMonitorInfoW(u.MonitorFromRect(ctypes.byref(r), 2), ctypes.byref(info)):      # 2: the nearest
+        return
+    now, w = (r.left, r.top, r.right, r.bottom), info.work
+    x, y, right, bottom = fit(now, (w.left, w.top, w.right, w.bottom), corner)
+    if (x, y, right, bottom) != now:
+        u.SetWindowPos(hwnd, None, x, y, right - x, bottom - y, 0x14)       # NOZORDER | NOACTIVATE
 
 
 # ---- launch at login (HKCU Run; visible in Task Manager > Startup apps) ------
@@ -292,10 +348,13 @@ class Engine:
 # ---- the shell ---------------------------------------------------------------
 class Shell:
     COMPANION = (340, 440)
+    MAIN_MIN = (900, 600)
 
     def __init__(self, background: bool = False):
         self.cfg = load()
         self.prefs = load_prefs()
+        self._saving: threading.Timer | None = None
+        self._main_seen = False
         self.background = background
         self.quitting = False
         self.engine = Engine(int(self.cfg.get("face_port", 8790)),
@@ -350,40 +409,43 @@ class Shell:
 
     def set_on_top(self, on: bool) -> None:
         self.prefs["on_top"] = on
-        save_prefs(self.prefs)
+        self._save_now()
         if self.companion:
             self.companion.on_top = on
         if self.icon:
             self.icon.update_menu()
 
     # ---- windows ----------------------------------------------------------------
-    def _companion_pos(self):
-        import webview
-        pos = self.prefs.get("companion_pos")
-        if pos:
-            return pos
-        try:
-            s = webview.screens[0]
-            return [s.width - self.COMPANION[0] - 24, s.height - self.COMPANION[1] - 72]
-        except Exception:
-            return [None, None]
-
     def make_windows(self) -> None:
         import webview
-        x, y = self._companion_pos()
+        x, y = _pair(self.prefs.get("companion_pos")) or (None, None)
         hidden = self.background
         self.companion = webview.create_window(
             "Chronos", self.engine.page("?view=companion"), js_api=self.api_for("companion"),
             width=self.COMPANION[0], height=self.COMPANION[1], x=x, y=y, frameless=True, easy_drag=False,
             resizable=False, on_top=self.on_top, hidden=hidden, background_color="#06080b", shadow=True)
-        size = self.prefs.get("main_size") or [1240, 820]
+        size = _pair(self.prefs.get("main_size")) or [1240, 820]
         self.main = webview.create_window(
             "Chronos", self.engine.page("app"), js_api=self.api_for("main"), width=size[0], height=size[1],
-            min_size=(900, 600), hidden=True, background_color="#06080b")
+            min_size=self.MAIN_MIN, hidden=True, background_color="#06080b")
         for w in (self.companion, self.main):
             w.events.closing += (lambda win=w: self._closing(win))
+            w.events.before_show += (lambda win=w: self._made(win))
         self.companion.events.moved += self._companion_moved
         self.main.events.resized += self._main_resized
+
+    def _made(self, win) -> None:
+        """The window is there but hasn't been seen yet. (On the windows' own thread.)"""
+        try:
+            first = win is self.companion and not _pair(self.prefs.get("companion_pos"))
+            self._into_view(win, corner=24 if first else None)
+            win.native.FormClosing += self._windows_closing
+        except Exception as e:
+            log(f"[desktop] placing a window: {e!r}")
+
+    def _into_view(self, win, corner: int | None = None) -> None:
+        if win.native is not None:
+            bring_into_view(win.native.Handle.ToInt64(), corner)
 
     def _closing(self, win):
         if self.quitting:
@@ -391,23 +453,79 @@ class Shell:
         win.hide()                       # closing a window hides it; Quit is in the tray
         return False
 
+    def _windows_closing(self, sender, args) -> None:
+        """Hiding instead of closing would also stop the PC from shutting
+        down or restarting ("this app is preventing..."). After _closing."""
+        if str(args.CloseReason) == "WindowsShutDown":
+            args.Cancel = False
+            log("[desktop] Windows is shutting down")
+            threading.Thread(target=self._windows_ends, daemon=True).start()
+
+    def _windows_ends(self) -> None:
+        """There are a few seconds, if that. (Not quit(): the shutdown may yet
+        be called off, and the app would be gone.)"""
+        self._save_now()
+        try:
+            from chronos import update
+            update.closed_normally()
+        except Exception as e:
+            log(f"[desktop] {e!r}")
+
+    def _remember(self, key: str, value) -> None:
+        """Written down once you've stopped dragging, not at every step."""
+        self.prefs[key] = value
+        with _prefs_lock:
+            if self._saving is not None:
+                self._saving.cancel()
+            self._saving = threading.Timer(.6, self._save_now)
+            self._saving.daemon = True
+            self._saving.start()
+
+    def _save_now(self) -> None:
+        with _prefs_lock:
+            if self._saving is not None:
+                self._saving.cancel()
+            self._saving = None
+        save_prefs(dict(self.prefs))
+
+    @staticmethod
+    def _shape(win) -> str:
+        """Normal, Minimized or Maximized."""
+        return str(win.native.WindowState) if win.native is not None else "Normal"
+
     def _companion_moved(self, x, y):
-        self.prefs["companion_pos"] = [x, y]
-        save_prefs(self.prefs)
+        if self._shape(self.companion) == "Normal" and min(x, y) > -30000:    # (minimised, it's at -32000)
+            self._remember("companion_pos", [x, y])
 
     def _main_resized(self, w, h):
-        self.prefs["main_size"] = [w, h]
-        save_prefs(self.prefs)
+        shape = self._shape(self.main)
+        if shape == "Normal" and w >= self.MAIN_MIN[0] and h >= self.MAIN_MIN[1]:
+            self._remember("main_size", [w, h])
+        if shape != "Minimized":
+            self._remember("main_max", shape == "Maximized")
 
     def show_companion(self) -> None:
-        if self.companion:
-            self.companion.show()
-            self.companion.restore()
+        self._show(self.companion)
 
     def show_main(self) -> None:
-        if self.main:
-            self.main.show()
-            self.main.restore()
+        if self.main and not self._main_seen:        # the first time: as big as you left it
+            self._main_seen = True
+            if self.prefs.get("main_max"):
+                self.main.show()
+                self.main.maximize()
+                return
+        self._show(self.main)
+
+    def _show(self, win) -> None:
+        if not win:
+            return
+        win.show()
+        if self._shape(win) == "Minimized":          # (restoring a maximised one would shrink it)
+            win.restore()
+        try:
+            self._into_view(win)
+        except Exception as e:
+            log(f"[desktop] placing a window: {e!r}")
 
     # ---- tray -------------------------------------------------------------------
     def make_tray(self) -> None:
@@ -475,6 +593,8 @@ class Shell:
             return
         self.quitting = True
         log("[desktop] quitting")
+        if self._saving is not None:
+            self._save_now()
         try:
             from chronos import update
             update.closed_normally()

@@ -94,11 +94,10 @@ class Desk:
                     raise OSError("no such microphone")
                 self.m = int(desk.now() * RATE)
 
-            def __enter__(self):
-                return self
+            def start(self):
+                pass
 
-            def __exit__(self, *a):
-                return False
+            abort = close = start
 
             @property
             def read_available(self):
@@ -110,7 +109,8 @@ class Desk:
                 m, self.m = self.m, self.m + n
                 return desk.hear(m, n)[:, None], False
 
-        return types.SimpleNamespace(OutputStream=Out, InputStream=In, query_hostapis=lambda: [], query_devices=lambda: [])
+        return types.SimpleNamespace(OutputStream=Out, InputStream=In, query_hostapis=lambda: [], query_devices=lambda: [],
+                                     _terminate=lambda: None, _initialize=lambda: None)
 
     def hear(self, m: int, n: int) -> np.ndarray:
         # the speakers' samples reach the air out_s after they're written: `air` is laid out by when they're

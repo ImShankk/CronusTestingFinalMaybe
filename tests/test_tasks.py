@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from chronos import activity, gate, history, presence, risk, tasks, tools
-from chronos.brain import one_turn, trouble
+from chronos.brain import one_turn
 
 from test_flow import FakeBrain, FakeEngine, captions, free_port, until
 
@@ -145,11 +145,6 @@ def test_a_broken_entry_doesnt_hide_the_others(tmp_path):
     data["items"] += [{"id": 9}, {"id": 10, "title": "x", "request": "y", "steps": [{"status": "odd"}]}]
     s.path.write_text(json.dumps(data), encoding="utf-8")
     assert [t.title for t in s.all()] == ["Good"]
-
-
-def test_failures_are_told_apart():
-    assert trouble("Not logged in") == "signin" and trouble("usage limit reached") == "limit"
-    assert trouble("connection reset") == ""
 
 
 def test_only_the_last_reply_is_the_answer():
@@ -407,7 +402,7 @@ def test_a_dropped_connection_is_picked_up_where_it_was(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("err, tries, says", [
     ("usage limit reached", 1, "usage limit"), ("Not logged in", 1, "sign-in"),
-    ("error_max_turns", 1, "more steps than"), ("Connection error", 3, "kept dropping")])
+    ("error_max_turns", 1, "more steps than"), ("Connection error", 3, "reach the internet"), ("odd", 3, "kept dropping")])
 def test_giving_up_says_why(tmp_path, monkeypatch, err, tries, says):
     monkeypatch.setattr(tasks, "RETRY_WAITS", (0.01, 0.01))
 

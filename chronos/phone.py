@@ -227,20 +227,19 @@ class PhoneVoice:
         with self._plock:
             self._pending += 1
             self._idle.clear()
-            gen = self._gen
-        self._q.put((gen, spoken, on_start))
+            self._q.put((self._gen, spoken, on_start))
 
     def stop(self) -> None:
         with self._plock:
             self._gen += 1
             self._pending = 0
-        try:
-            while True:
-                self._q.get_nowait()
-        except queue.Empty:
-            pass
-        self.clips.clear()
-        self._idle.set()
+            try:
+                while True:
+                    self._q.get_nowait()
+            except queue.Empty:
+                pass
+            self.clips.clear()
+            self._idle.set()
         self.bus.bump()
 
     def set_ticking(self, on: bool) -> None:
@@ -300,8 +299,9 @@ class PhoneVoice:
                 return
             self._pending = max(0, self._pending - 1)
             done = self._pending == 0
+            if done:
+                self._idle.set()
         if done:
-            self._idle.set()
             cb = self.on_drained
             if cb:
                 try:
@@ -449,7 +449,8 @@ class PhoneApi:
             v = int(q.get("v", -1))
             if v == app.bus.version:
                 app.bus.wait_change(v, float(q.get("wait", POLL_WAIT_S)))
-            app.phone_here(True)
+            if app.phone_visible:                 # it may have been put away while this waited
+                app.phone_here(True)
             return self._json(self.state(int(q.get("clip", 0))))
         if path == "/phone/audio":
             mp3 = app.phone_voice.clip(int(q.get("seq", 0)))

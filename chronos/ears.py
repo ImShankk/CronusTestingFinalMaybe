@@ -13,13 +13,16 @@ import os
 import sys
 import threading
 import time
+from contextlib import contextmanager
 
 import numpy as np
 
+from chronos import sound
 from chronos.log import log
 
 RATE = 16000
 FRAME = 480            # 30ms, a size webrtcvad accepts
+GPU_AGAIN_S = 300      # the graphics card was full: use the processor for this long, then try it again
 TAIL_FRAMES = 3        # recorded after the talk key comes up
 
 # What Whisper tends to "hear" in near-silence.
@@ -76,7 +79,8 @@ class Ears:
         self.model = None
         self.device_desc = ""
         self._lock = threading.Lock()
-        self.mic = find_mic(cfg.get("mic_device", ""))
+        self._spare = None                  # the same on the processor, for when the graphics card is full
+        self._gpu_at = 0.0                  # when to try the graphics card again
         prompt_names = ", ".join(n for n in (cfg.get("name"), cfg.get("user_name")) if n)
         self.prompt = f"{prompt_names}." if prompt_names else None
 
@@ -121,12 +125,9 @@ class Ears:
             log(f"[ears] {dur:.1f}s of near-silence (level {rms:.4f}); is the right mic selected?")
             return ""
         t = time.time()
-        model = self.warm()
+        self.warm()
         with self._lock:      # one transcription at a time (key and open mic share the model)
-            segments, _ = model.transcribe(
-                audio, language="en", beam_size=1, condition_on_previous_text=False,
-                without_timestamps=True, initial_prompt=self.prompt, vad_filter=False)
-            text = " ".join(s.text.strip() for s in segments).strip()
+            text = self._words(audio)
         n = " ".join(text.lower().strip(" .,!?").split())
         if n in _JUNK and audio.size < RATE * 1.5:
             log(f"[ears] dropped {text!r} (what Whisper hears in noise)")
@@ -135,11 +136,50 @@ class Ears:
             + ("" if text else ", no words"))
         return text
 
+    def _words(self, audio: np.ndarray) -> str:
+        def hear(model) -> str:
+            segments, _ = model.transcribe(
+                audio, language="en", beam_size=1, condition_on_previous_text=False,
+                without_timestamps=True, initial_prompt=self.prompt, vad_filter=False)
+            return " ".join(s.text.strip() for s in segments).strip()
+        on_gpu = self.device_desc.endswith(" on cuda")
+        if not on_gpu or time.monotonic() >= self._gpu_at:
+            try:
+                return hear(self.model)
+            except RuntimeError as e:
+                if not on_gpu:
+                    raise
+                # a game has the graphics card's memory: a second slower is better than not heard
+                self._gpu_at = time.monotonic() + GPU_AGAIN_S
+                log(f"[ears] whisper failed on the graphics card ({str(e)[:100]}); using the processor for now")
+        if self._spare is None:
+            from faster_whisper import WhisperModel
+            self._spare = WhisperModel(self.cfg.get("stt_model") or "small.en", device="cpu", compute_type="int8")
+        return hear(self._spare)
+
     # ---- capture ---------------------------------------------------------------
+    @contextmanager
     def stream(self, block: int = FRAME):
+        """The microphone, open and listening."""
         import sounddevice as sd
-        return sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
-                              blocksize=block, device=self.mic)
+
+        def make():
+            return sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=block,
+                                  device=find_mic(self.cfg.get("mic_device", "")))
+        sound.watch()
+        if sound.stale():
+            sound.look_again()
+        try:
+            stream = sound.opened(make)
+        except Exception as e:                  # what's plugged in may have changed
+            log(f"[ears] the microphone didn't open ({str(e)[:100]}); looking at what's plugged in")
+            if not sound.look_again():
+                raise
+            stream = sound.opened(make)
+        try:
+            yield stream
+        finally:
+            sound.closed(stream)
 
     def record_held(self, is_held, max_s: float = 90.0, min_s: float = 0.3):
         """Record while is_held() is true. Returns float32 audio or None."""

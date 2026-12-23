@@ -29,7 +29,7 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
+import traceback
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -59,9 +59,12 @@ HEADS_UP_S = 20             # how often it looks at whether there's something to
 HEADS_UP_AFTER_S = 120      # not in the first moments after starting
 MEMORY_S = 45               # how often it looks for new words to learn the meaning of
 FORGOT = ("(You asked me to forget something.)", "It's forgotten.")     # what's kept of the turn it was done in
+SIGN_IN = "Claude Code isn't signed in on this computer. Run claude auth login in a terminal, then ask me again."
 ATTENTIVE_S = 20        # wake mode: how long after a reply follow-ups need no name
 GRACE_S = 1.2           # silence mid-reply before the face says "thinking"
 CARRY_S = 2.5           # speak again within this of stopping, before you've heard an answer, and it's one sentence
+BRAIN_AGAIN_S = 300     # not connected to Claude: how often it tries again by itself
+STILL_TRYING = 4        # Claude can't be reached: say so after this many tries (about five seconds)
 MIC_TRIES = 5           # how often a failing always-on microphone is opened again (over 15 s) before giving up
 
 
@@ -213,6 +216,9 @@ class Chronos:
         self._folder_scan_at = 0.0
         self.brain = Brain(cfg, can_use_tool=self._gate)
         self.brain_ok = False
+        self.brain_why = ""              # why not: "signin", "offline"... or "" for no idea
+        self._brain_at = 0.0             # when to try connecting to it again
+        self._brain_lock = asyncio.Lock()
         self.open_session = lambda gate_, side: Brain(self.cfg, can_use_tool=gate_, side=side)
         self.tasks = tasks.Manager(
             tasks.TaskStore(STATE_DIR / "tasks.json"), open_session=self._open_task, asked=self._asked,
@@ -665,7 +671,7 @@ class Chronos:
         self.mouth.stop()
         self.mouth.set_ticking(False)
         if self.brain_ok:
-            await self.brain.reset()
+            await self._rebuild(self.brain.reset())
 
     async def run_turn(self, text: str, shown: str | None = None, source: str = "") -> bool:
         """One spoken turn. `shown` is what the history records as the
@@ -679,7 +685,7 @@ class Chronos:
         cap = SpokenCaption(self.bus)
         self.cap, self.turn_tools, self.answering, self.joining = cap, tools, source != "routine", False
         t0 = time.time()
-        finished = False
+        finished, failed = False, ""
         # the tools (in this process) see where this was asked from, so a
         # reminder set on the phone rings on the phone
         dev = self.phone_device if source == "phone" else None
@@ -702,13 +708,15 @@ class Chronos:
                     log(f"[tool] {val}")
                     tools.append(str(val)[:200])
                     self.mouth.set_ticking(True)
+                elif kind == "retry":
+                    self._still_trying(*val, quiet=bool(spoken))
                 elif kind == "error":
-                    self.report_error(str(val))
+                    failed = self.report_error(str(val))
             if spoken:
                 say(f"[{self.name.lower()}] {' '.join(spoken)}")
-                if source == "phone" and not self._on_phone():
-                    self.notify("reply", self.name, " ".join(spoken), tag="reply")
             finished = True
+        except Exception as e:                   # never leave a question hanging in silence
+            failed = self.report_error(repr(e))
         finally:
             chronos_tools.ORIGIN = {}
             here = [d for d in self.forgot if d.here]
@@ -726,7 +734,70 @@ class Chronos:
                 self.answering = False
                 if not self.pending:
                     self.bus.set_state("idle")
-        return finished
+        reply = " ".join(filter(None, [*spoken, failed]))
+        if reply and source == "phone" and not self._on_phone():
+            self.notify("reply", self.name, reply, tag="reply")
+        return finished and not failed
+
+    def _still_trying(self, why: str, attempt: int, quiet: bool = False) -> None:
+        """Claude can't be reached, and Claude Code keeps trying (for up to
+        three minutes). Say so instead of ticking away without a word."""
+        self.bus.set_activity("waiting for the internet" if why == "offline" else "waiting for Claude")
+        if attempt == STILL_TRYING and not quiet and why in ("offline", "busy"):
+            self.speak("I can't reach the internet right now. I'll keep trying." if why == "offline" else
+                       "Claude's very busy right now, so this may take a moment.")
+
+    # ---- connecting to Claude ----------------------------------------------------------
+    async def _wake_brain(self) -> bool:
+        """It didn't start, or its sign-in ran out. Try again: you may have
+        put it right since, and shouldn't have to start Chronos again."""
+        async with self._brain_lock:
+            if self.brain_ok:
+                return True
+            self._brain_at = time.monotonic() + BRAIN_AGAIN_S
+            if await asyncio.to_thread(claude_logged_in) is False:
+                self.brain_why = "signin"
+                return False
+            if not getattr(self.brain, "session_id", None):
+                self.brain.session_id = self._last_session()
+            if not await self._rebuild(self.brain.restart()):
+                return False
+            log("[chronos] connected to Claude again")
+            return True
+
+    async def _rebuild(self, work) -> bool:
+        """`work` starts the conversation's session again. If it can't, the
+        next thing you ask tries once more."""
+        try:
+            await asyncio.wait_for(work, 120)
+        except Exception as e:
+            log(f"[chronos] couldn't connect to Claude: {e!r}")
+            self.brain_ok, self.brain_why = False, trouble(repr(e))
+            self._brain_at = time.monotonic() + BRAIN_AGAIN_S
+            return False
+        self.brain_ok, self.brain_why = True, ""
+        return True
+
+    def _last_session(self) -> str | None:
+        return (saved_session(float(self.cfg.get("resume_within_hours") or 0))
+                if self.cfg.get("resume_last_session", True) else None)
+
+    async def _brain_tick(self) -> None:
+        if not self.brain_ok and time.monotonic() >= self._brain_at and self._quiet():
+            if await self._wake_brain():
+                self.bus.caption("chronos", "I'm connected again.")
+
+    async def _answer(self, text: str, source: str) -> None:
+        """A turn, once there's a brain to have it."""
+        if not self.brain_ok:
+            self.bus.set_state("thinking", activity="connecting")
+            if not await self._wake_brain():
+                self.bus.set_state("idle")
+                self.speak(SIGN_IN if self.brain_why == "signin" else
+                           "I can't connect to my brain, so right now I can only tell the time and announce "
+                           "reminders you've already set. Ask me again and I'll try once more.")
+                return
+        await self.run_turn(text, source=source)
 
     # ---- after something's been forgotten (forget.py) --------------------------------------
     def on_forgot(self, done: forget.Done) -> None:
@@ -888,7 +959,10 @@ class Chronos:
         try:
             self.bus.set_activity("writing a memory checkpoint")
             self.brain.doing = "checkpoint"
+            await self.brain.reset()                 # the last one may have broken off halfway
             ok, summary, err = await one_turn(self.brain, f"{clock.stamp(self.now())} {prompt}", "checkpoint")
+        except Exception as e:                       # the session died: it can wait
+            ok, summary, err = False, "", repr(e)[:300]
         finally:
             self.brain.doing = ""
             self.bus.set_activity("")
@@ -915,6 +989,7 @@ class Chronos:
         while not self.stopping.is_set():
             await asyncio.sleep(20)
             try:
+                await self._brain_tick()
                 await self._checkpoint_tick()
             except Exception as e:           # it can try again later
                 log(f"[checkpoint] tick failed: {e!r}")
@@ -1322,17 +1397,27 @@ class Chronos:
             except Exception as e:                 # a bad routine must never stop the others
                 log(f"[routine] tick failed: {e!r}")
 
-    def report_error(self, msg: str) -> None:
+    def report_error(self, msg: str) -> str:
+        """Say what went wrong, in words you can do something with. Returns them."""
         log(f"[brain] error: {msg[:300]}")
         kind = trouble(msg)
         if kind == "signin":
-            self.speak("I can't reach my brain: Claude Code's sign-in has expired. "
-                       "Run claude auth login in a terminal, then start me again. "
-                       "The troubleshooting guide has a fix that stops it expiring.")
+            self.brain_ok, self.brain_why = False, kind      # start it afresh next time: you'll have signed in by then
+            self._brain_at = time.monotonic() + BRAIN_AGAIN_S
+            line = SIGN_IN + " The troubleshooting guide has a fix that stops it expiring."
         elif kind == "limit":
-            self.speak("I've hit the plan's usage limit for now. Try me again a little later.")
+            until = getattr(self.brain, "limit_until", 0) or 0
+            line = "I've hit the plan's usage limit. " + (
+                f"It resets {clock.spoken_when(datetime.fromtimestamp(until, self.tz), self.now())}."
+                if until > time.time() else "Try me again a little later.")
+        elif kind == "offline":
+            line = "I couldn't reach the internet. Check the connection, then ask me again."
+        elif kind == "busy":
+            line = "Claude's too busy to answer right now. Try me again in a minute."
         else:
-            self.speak("Something went wrong on my end. The details are in my log.")
+            line = "Something went wrong on my end. The details are in my log."
+        self.speak(line)
+        return line
 
     # ---- what came in ------------------------------------------------------------
     async def handle_text(self, text: str, started_at: float | None = None, via: str = "pc") -> bool:
@@ -1402,11 +1487,7 @@ class Chronos:
         await self.after_forgetting()
         if hasattr(self.brain, "trail"):
             self.brain.trail.heard(text)            # sites you name can be opened without asking
-        if not self.brain_ok:
-            self.speak("My brain isn't connected, so right now I can only tell the time "
-                       "and announce reminders you've already set.")
-            return True
-        self.turn = asyncio.create_task(self.run_turn(text, source="phone" if via == "phone" else ""))
+        self.turn = asyncio.create_task(self._answer(text, "phone" if via == "phone" else ""))
         return True
 
     async def run_console(self, verb: str) -> bool:
@@ -1432,8 +1513,10 @@ class Chronos:
             await self.cancel_turn()
             self.speak("Thinking harder from here." if verb == "deep" else "Quick mode.")
             model = (self.cfg.get("deep_model") or self.cfg["model"]) if verb == "deep" else self.cfg["model"]
-            await self.brain.set_effort(effort, model)
-            self.bus.set_info(effort=effort, model=model)
+            if await self._rebuild(self.brain.set_effort(effort, model)):
+                self.bus.set_info(effort=effort, model=model)
+            else:
+                self.speak("That didn't work: I couldn't reconnect to my brain. I'll try again when you next ask something.")
         elif verb in ("open", "ptt", "wake"):
             if self.text_only:
                 self.speak("There's no microphone in text mode.")
@@ -1470,14 +1553,27 @@ class Chronos:
             await self.cancel_turn()
             self.speak("Fresh session.")
             self.told.clear()
-            await self.brain.restart(fresh=True)
+            await self._rebuild(self.brain.restart(fresh=True))
         elif verb == "compact":
             await self.cancel_turn()
-            self.bus.set_state("thinking", activity="compacting")
-            async for _ in self.brain.ask("/compact"):
-                pass
-            self.speak("Compacted.")
+            self.turn = asyncio.create_task(self._compact())
         return True
+
+    async def _compact(self) -> None:
+        """Beside the main loop: it takes a while, and you can stop it."""
+        self.bus.set_state("thinking", activity="compacting")
+        err = "" if self.brain_ok else "not connected"
+        try:
+            if not err:
+                async for kind, val in self.brain.ask("/compact"):
+                    err = str(val) if kind == "error" else err
+        except Exception as e:
+            err = repr(e)
+        finally:
+            self.bus.set_activity("")
+        if err:
+            log(f"[console] compact: {err[:300]}")
+        self.speak("Compacted." if not err else "I couldn't do that just now. The details are in my log.")
 
     async def reminder_loop(self) -> None:
         for store in (self.store, self.routines, self.tasks.store, self.devices, files.LOG, self.heads):
@@ -1578,6 +1674,10 @@ class Chronos:
                 self.speak(line)
         else:
             self.speak(line, to=to)
+            if to == "phone" and phone_push and rem.kind != FOLLOW_UP:
+                # the app's open, but it may have its sound off, or just have been put away
+                self.notify(kind, self.name, line, tag=f"reminder-{rem.id}", only=self._push_target(self.phone_device))
+                how = "phone + notified"
         log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
 
     # ---- listeners (threads) -----------------------------------------------------
@@ -1596,8 +1696,13 @@ class Chronos:
             if audio is None:
                 log("[ears] talk key tapped too briefly to record")
             self._from_thread("heard_start")
-            text = self.ears.transcribe(audio) if audio is not None else ""
             dur = 0.0 if audio is None else audio.size / 16000
+            try:
+                text = self.ears.transcribe(audio) if audio is not None else ""
+            except Exception as e:           # this thread is the talk key: it has to live on
+                log(f"[ears] couldn't work out the words: {e!r}")
+                self._from_thread("ears_error", str(e))
+                continue
             self._from_thread("utterance", text, pressed, dur)
 
     # ---- hands-free (turns.py) ----------------------------------------------------------
@@ -1754,7 +1859,7 @@ class Chronos:
         if not quiet:
             self.speak(self.greeting())
 
-        def trouble(text: str) -> None:
+        def needs_a_hand(text: str) -> None:
             if quiet:
                 self.bus.caption("chronos", text)
                 self.bus.card("Chronos needs a hand", text)
@@ -1764,20 +1869,18 @@ class Chronos:
 
         # the login check takes seconds; don't make the brain wait for it
         login = self.loop.run_in_executor(None, claude_logged_in)
-        resume = (saved_session(float(self.cfg.get("resume_within_hours") or 0))
-                  if self.cfg.get("resume_last_session", True) else None)
         try:
-            resumed = await asyncio.wait_for(self.brain.start(resume), 120)
+            resumed = await asyncio.wait_for(self.brain.start(self._last_session()), 120)
             self.brain_ok = True
             log(f"[chronos] brain ready ({'resumed' if resumed else 'fresh'})")
         except Exception as e:
             log(f"[chronos] brain failed to start: {e!r}")
         if await login is False:
-            self.brain_ok = False
-            trouble("One problem: Claude Code isn't signed in on this computer, so I can't think yet. "
-                       "Run claude auth login in a terminal, then start me again.")
+            self.brain_ok, self.brain_why = False, "signin"
+            needs_a_hand("One problem: " + SIGN_IN)
         elif not self.brain_ok:
-            trouble("I couldn't connect to my brain. The details are in my log.")
+            needs_a_hand("I couldn't connect to my brain. I'll keep trying; the details are in my log.")
+        self._brain_at = time.monotonic() + BRAIN_AGAIN_S
         # Not "ready" until it can actually hear and answer out loud: talking
         # to a Chronos whose voice is still loading feels like being ignored.
         for fut in warming:
@@ -1817,88 +1920,15 @@ class Chronos:
         try:
             while True:
                 item = await self.inbox.get()
-                kind = item[0]
-                if kind == "press":
-                    self.mouth.target = "pc"
-                    self._active()
-                    # the key always wins: stop talking, drop the turn, listen
-                    if self.mouth.speaking or self._turn_running():
-                        self._cut_at = time.monotonic()
-                        if not self.pending:
-                            await self.cancel_turn()
-                        else:
-                            self.mouth.stop()
-                    self.bus.set_state("listening")
-                elif kind == "heard_start":
-                    self._active()
-                    self.bus.set_state("thinking", activity="transcribing")
-                elif kind == "utterance":
-                    _, text, started, dur = item
-                    self.bus.set_activity("")
-                    if not text:
-                        if dur >= 1.0 and not self.pending:
-                            # a real attempt to talk came back empty: say so,
-                            # never leave the person wondering if they were heard
-                            self.speak("Sorry, I didn't catch that.")
-                        elif not self._foreground():
-                            self.bus.set_state("idle")
-                        continue
-                    if not await self.handle_text(text, started):
+                try:
+                    if not await self._deal_with(item):
                         break
-                elif kind == "hearing":          # the always-on mic: somebody's started talking
-                    if self.mic_mode == "open":
-                        self._active()
-                    if self.mic_mode == "open" or self._in_conversation():
-                        self.mouth.set_ticking(False)
-                        self.bus.set_state("listening")
-                elif kind == "not_for_me":       # ...and it was nothing
-                    if not self.pending and not self.mouth.speaking:
-                        self.bus.set_state("thinking" if self._foreground() else "idle")
-                        self.mouth.set_ticking(self._foreground())
-                elif kind == "heard":            # ...and this is what they said
-                    go = await self._heard(*item[1:])
-                    self.mouth.pc.release()
-                    if not go:
+                except Exception as e:           # one bad moment must never end the line
+                    log(f"[chronos] {item[0]} went wrong: {e!r}\n{traceback.format_exc()[-1500:]}")
+                    if item[0] == "quit":
                         break
-                elif kind == "show":
-                    window.open_face(self.server.window_url(), True)
-                elif kind == "quit":
-                    if len(item) > 1 and item[1]:       # quietly: an update, or another copy taking over
-                        log("[chronos] closing quietly")
-                        await self.cancel_turn()
-                    else:
-                        await self.handle_text(f"goodbye {self.name}")
-                    break
-                elif kind in ("typed", "ask"):
-                    if not await self.handle_text(item[1]):
-                        break
-                elif kind == "phone":
-                    _, text, started = item
-                    await self.handle_text(text, started, via="phone")
-                elif kind == "permit":
-                    _, pid, allow, *via = item
-                    q = self.questions.get(pid) or (self.pending if self.pending and self.pending["id"] == pid else None)
-                    if q and not q["fut"].done():
-                        q["via"] = via[0] if via else "pc"
-                        q["fut"].set_result(bool(allow))
-                elif kind == "interrupt":
-                    await self.cancel_turn()
-                    self.bus.set_state("idle")
-                elif kind == "forgot":
-                    if not self._turn_running():     # if one is, it's done before the next
-                        await self.after_forgetting()
-                elif kind == "work_stop":
-                    self._spawn(self.stop_work(item[1], by=item[2]))
-                elif kind == "task_again":
-                    try:
-                        self.tasks.again(item[1])
-                    except (ValueError, OSError) as e:
-                        log(f"[task] #{item[1]} couldn't be started again: {e}")
-                elif kind == "mic_error":
-                    self.speak("My microphone isn't working. Check that one is plugged in, "
-                               "then tell me in the chat window.")
-                    if self.mic_mode in ("open", "wake"):
-                        self.set_mic_mode("ptt")
+                    if item[0] in ("utterance", "heard", "typed", "ask", "phone"):
+                        self.report_error(repr(e))
         finally:
             self.stopping.set()
             for t in loops:
@@ -1916,9 +1946,100 @@ class Chronos:
             say("[chronos] line closed.")
         return 0
 
+    async def _deal_with(self, item: tuple) -> bool:
+        """One thing that came in. Returns False to hang up."""
+        kind = item[0]
+        if kind == "press":
+            self.mouth.target = "pc"
+            self._active()
+            # the key always wins: stop talking, drop the turn, listen
+            if self.mouth.speaking or self._turn_running():
+                self._cut_at = time.monotonic()
+                if not self.pending:
+                    await self.cancel_turn()
+                else:
+                    self.mouth.stop()
+            self.bus.set_state("listening")
+        elif kind == "heard_start":
+            self._active()
+            self.bus.set_state("thinking", activity="transcribing")
+        elif kind == "utterance":
+            _, text, started, dur = item
+            self.bus.set_activity("")
+            if not text:
+                if dur >= 1.0 and not self.pending:
+                    # a real attempt to talk came back empty: say so,
+                    # never leave the person wondering if they were heard
+                    self.speak("Sorry, I didn't catch that.")
+                elif not self._foreground():
+                    self.bus.set_state("idle")
+                return True
+            if not await self.handle_text(text, started):
+                return False
+        elif kind == "hearing":          # the always-on mic: somebody's started talking
+            if self.mic_mode == "open":
+                self._active()
+            if self.mic_mode == "open" or self._in_conversation():
+                self.mouth.set_ticking(False)
+                self.bus.set_state("listening")
+        elif kind == "not_for_me":       # ...and it was nothing
+            if not self.pending and not self.mouth.speaking:
+                self.bus.set_state("thinking" if self._foreground() else "idle")
+                self.mouth.set_ticking(self._foreground())
+        elif kind == "heard":            # ...and this is what they said
+            go = await self._heard(*item[1:])
+            self.mouth.pc.release()
+            if not go:
+                return False
+        elif kind == "show":
+            window.open_face(self.server.window_url(), True)
+        elif kind == "quit":
+            if len(item) > 1 and item[1]:       # quietly: an update, or another copy taking over
+                log("[chronos] closing quietly")
+                await self.cancel_turn()
+            else:
+                await self.handle_text(f"goodbye {self.name}")
+            return False
+        elif kind in ("typed", "ask"):
+            if not await self.handle_text(item[1]):
+                return False
+        elif kind == "phone":
+            _, text, started = item
+            await self.handle_text(text, started, via="phone")
+        elif kind == "permit":
+            _, pid, allow, *via = item
+            q = self.questions.get(pid) or (self.pending if self.pending and self.pending["id"] == pid else None)
+            if q and not q["fut"].done():
+                q["via"] = via[0] if via else "pc"
+                q["fut"].set_result(bool(allow))
+        elif kind == "interrupt":
+            await self.cancel_turn()
+            self.bus.set_state("idle")
+        elif kind == "forgot":
+            if not self._turn_running():     # if one is, it's done before the next
+                await self.after_forgetting()
+        elif kind == "work_stop":
+            self._spawn(self.stop_work(item[1], by=item[2]))
+        elif kind == "task_again":
+            try:
+                self.tasks.again(item[1])
+            except (ValueError, OSError) as e:
+                log(f"[task] #{item[1]} couldn't be started again: {e}")
+        elif kind == "ears_error":
+            self.speak("My speech recognition isn't working, so I can't hear you for now. You can type to me; "
+                       "the details are in my log.")
+            if not self._foreground():
+                self.bus.set_state("idle")
+        elif kind == "mic_error":
+            self.speak("My microphone isn't working. Check that one is plugged in, "
+                       "then tell me in the chat window.")
+            if self.mic_mode in ("open", "wake"):
+                self.set_mic_mode("ptt")
+        return True
+
     def _warm_ears(self) -> None:
         try:
             self.ears.warm()
         except Exception as e:
             log(f"[ears] failed to load: {e!r}")
-            self._from_thread("mic_error", str(e))
+            self._from_thread("ears_error", str(e))

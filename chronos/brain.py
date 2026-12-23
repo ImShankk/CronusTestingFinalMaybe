@@ -16,6 +16,7 @@ read, and never becomes the conversation picked up at the next launch.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import warnings
 from collections.abc import AsyncIterator
@@ -38,6 +39,10 @@ from chronos.speech import SentenceStream
 from chronos.trail import Trail
 
 SESSION_FILE = STATE_DIR / "session.txt"
+
+
+class SessionEnded(RuntimeError):
+    """Claude Code's process went away."""
 
 
 class Brain:
@@ -68,6 +73,7 @@ class Brain:
         self._dirty = False
         self.turns = 0
         self.cost = 0.0
+        self.limit_until = 0.0           # when the plan's limit resets, once it's been hit
 
     # ---- lifecycle -----------------------------------------------------------
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
@@ -245,15 +251,15 @@ class Brain:
                 n += 1
                 if type(msg).__name__ == "ResultMessage":
                     self._note_result(msg)
-                    break
-            return n
+                    return n
+            raise SessionEnded                # its process is gone: there's no ending to wait for
 
         try:
             n = await asyncio.wait_for(drain(), timeout)
             log(f"[brain] drained interrupted turn ({n} stale messages)")
             self._dirty = False
-        except Exception:
-            log("[brain] stream desynced; rebuilding the session")
+        except Exception as e:
+            log(f"[brain] stream desynced ({type(e).__name__}); rebuilding the session")
             await self.restart()
 
     def _note_result(self, msg) -> None:
@@ -273,8 +279,29 @@ class Brain:
 
     async def ask(self, text: str) -> AsyncIterator[tuple[str, object]]:
         """One turn. Yields ("say", sentence), ("tool", name), ("error", msg),
-        and finally ("done", ResultMessage)."""
-        assert self._client is not None, "brain not started"
+        ("retry", (why, how many times)) while Claude can't be reached, and
+        finally ("done", ResultMessage).
+
+        Claude Code's own process can die: the PC ran out of memory, or it
+        crashed while nobody was talking. If that shows before anything has
+        been said or done, it's started again and asked once more; halfway
+        through, asking again could do something twice, so it's an error."""
+        for again in (False, True):
+            began = False
+            try:
+                async for item in self._ask(text):
+                    began = began or item[0] in ("say", "tool", "done")
+                    yield item
+                return
+            except Exception as e:
+                if began or again:
+                    raise
+                log(f"[brain] the session had died ({str(e)[:120]!r}); starting it again")
+                await self.restart()
+
+    async def _ask(self, text: str) -> AsyncIterator[tuple[str, object]]:
+        if self._client is None:
+            raise SessionEnded("not connected")
         self._dirty, self._outside = True, ""
         await self._client.query(text)
         stream = SentenceStream()
@@ -330,6 +357,15 @@ class Brain:
                     tail = stream.flush()
                     if tail:
                         yield "say", tail
+            elif kind == "SystemMessage":
+                data = getattr(msg, "data", None) or {}
+                if data.get("subtype") == "api_retry":
+                    yield "retry", (_RETRYING.get(str(data.get("error")), "offline" if not data.get("error_status")
+                                                  else "busy"), int(data.get("attempt") or 0))
+            elif kind == "RateLimitEvent":
+                info = getattr(msg, "rate_limit_info", None)
+                if getattr(info, "status", "") == "rejected":
+                    self.limit_until = float(getattr(info, "resets_at", None) or 0)
             elif kind == "ResultMessage":
                 self._dirty = False
                 self.turns += 1
@@ -341,21 +377,31 @@ class Brain:
                     yield "error", str(getattr(msg, "result", "") or getattr(msg, "subtype", "error"))
                 yield "done", msg
                 return
+        raise SessionEnded("Claude Code stopped before it had finished")
 
 
 def pre_allowed() -> set[str]:
     return set(READ_ONLY) | set(tools.TOOL_NAMES)
 
 
+_RETRYING = {"authentication_failed": "signin", "billing_error": "limit"}     # its own words for why it's trying again
+_KINDS = (
+    ("busy", re.compile(r"not your usage limit|overloaded|\b(500|502|503|504|529)\b|server-side issue|temporarily limiting")),
+    ("signin", re.compile(r"authenticat|logged in|oauth|\blogin\b|invalid api key|\b401\b")),
+    ("limit", re.compile(r"usage|hit your .*limit|limit reached|out of .*credit|credit balance")),
+    ("busy", re.compile(r"rate.?limit|too many requests|\b429\b")),
+    ("offline", re.compile(r"econn|enotfound|eai_again|etimedout|enetunreach|ehostunreach|getaddrinfo|fetch failed|"
+                           r"connection (refused|error|reset|closed|dropped)|unable to connect|network|"
+                           r"can.?t reach|timed out|socket")),
+)
+
+
 def trouble(msg: str) -> str:
     """What kind of failure this is: "signin", "limit" (the plan's usage
-    limit) or "" (anything else, such as the connection dropping)."""
+    limit), "busy" (Claude's end, and it passes), "offline" (this end) or ""
+    (anything else)."""
     low = str(msg or "").lower()
-    if "authenticat" in low or "logged in" in low or "oauth" in low or "login" in low:
-        return "signin"
-    if "rate" in low and "limit" in low or "usage" in low:
-        return "limit"
-    return ""
+    return next((kind for kind, words in _KINDS if words.search(low)), "")
 
 
 async def one_turn(brain, text: str, tag: str) -> tuple[bool, str, str]:

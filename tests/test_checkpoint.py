@@ -167,7 +167,7 @@ def test_talking_cancels_a_checkpoint_without_losing_it(tmp_path, monkeypatch):
         await asyncio.sleep(0.1)
         assert a.background and not a._foreground()     # the face doesn't show "thinking" for it
         await a.cancel_turn()
-        assert not a.background and brain.resets == 1
+        assert not a.background and brain.resets == 2  # before it began, and when it was cut short
 
     try:
         asyncio.run(go())

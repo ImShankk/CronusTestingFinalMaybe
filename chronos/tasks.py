@@ -606,7 +606,9 @@ class Manager:
         if not ok:
             kind = trouble(err)
             problem = {"limit": "I've hit the plan's usage limit for now.",
-                       "signin": "Claude Code's sign-in has expired."}.get(kind) or (
+                       "signin": "Claude Code's sign-in has expired.",
+                       "offline": "I couldn't reach the internet.",
+                       "busy": "Claude was too busy to answer."}.get(kind) or (
                 "It took more steps than I allow myself." if "max_turns" in err else
                 "The connection kept dropping, or something else went wrong; the details are in my log.")
             return dict(status="partly" if t.count() else "failed", problem=problem, result=by_steps(t))
@@ -628,7 +630,7 @@ class Manager:
                 ok, text, err = await one_turn(run.session, f"{self.stamp()} {prompt}".strip(), f"task {run.task.id}")
             except Exception as e:           # the session itself died
                 ok, text, err = False, "", repr(e)[:300]
-            if ok or wait is None or trouble(err) or "max_turns" in err:
+            if ok or wait is None or trouble(err) in ("signin", "limit") or "max_turns" in err:
                 break
             log(f"[task] #{run.task.id} {err or 'stopped short'}; carrying on in {wait}s")
             await asyncio.sleep(wait)

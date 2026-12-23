@@ -624,7 +624,7 @@ def test_a_microphone_that_fails_is_tried_again_and_never_leaves_it_holding(desk
     app.mouth.pc.hold(1)
     desk.broken = True
     app._open_mic_thread(app._mic_gen)
-    assert waits == [1, 2, 4, 8] and said[-1][0] == "mic_error" and desk.opened == app_mod.MIC_TRIES
+    assert waits == [1, 2, 4, 8] and said[-1][0] == "mic_error" and desk.opened == app_mod.MIC_TRIES + 1
     assert not app.mouth.pc.held and app.mouth.pc.played is None and app.hands_free is None
 
 

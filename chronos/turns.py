@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from chronos import console
+from chronos import console, sound
 from chronos.echo import N, RATE, SLIP, Echo, Played, delay
 from chronos.log import log
 from chronos.speech import normalize
@@ -334,8 +334,8 @@ class Listener:
 
 # ---- on the real microphone ---------------------------------------------------------------------
 class HandsFree:
-    """One microphone session: runs until abort() is true, or raises if the
-    microphone fails.
+    """One microphone session: runs until abort() is true (or there's a
+    different microphone to use), or raises if the microphone fails.
 
       judge(text, over)  who it's for: "" if it's for Chronos, or why it isn't
       on_start()         somebody's talking to it (or might be)
@@ -368,12 +368,14 @@ class HandsFree:
             with self.ears.stream(WINDOW) as stream:
                 self.played.resync()
                 while not self.abort():
-                    sound, lost = self._read(stream)
-                    if sound is None:
+                    if sound.let_go():
+                        return                  # the speakers or the microphone changed: start again on the new ones
+                    heard, lost = self._read(stream)
+                    if heard is None:
                         return
                     if lost:
                         self._lost_some()
-                    self.hear(sound)
+                    self.hear(heard)
         finally:
             self._done.set()
             self.mouth.played = None
@@ -396,14 +398,14 @@ class HandsFree:
         self.played.resync()                 # some sound was lost: the two no longer line up
         self.listener.forget_room(lined_up=True)
 
-    def hear(self, sound: np.ndarray) -> None:
+    def hear(self, mic: np.ndarray) -> None:
         """32 ms from the microphone."""
         L = self.listener
         played = self.played.take(WINDOW, time.perf_counter())
         if self.deaf() or (not self.talk_over() and self.mouth.speaking):
             L.deaf()
             return
-        for kind, s, *rest in L.feed(sound, played):
+        for kind, s, *rest in L.feed(mic, played):
             if kind == "start":
                 # stopped again as soon as it carried on, and again: that's not a person
                 again = s.over and time.monotonic() - self._carried_on < 2.5
@@ -446,7 +448,7 @@ class HandsFree:
         if s is not None and not s.dropped and L.i - s.start < _windows(15) and self._may_hold(s):
             self.mouth.hold(.5)
         if self.ears.bus is not None and not L.playing:
-            self.ears.bus.feed_mic(sound)
+            self.ears.bus.feed_mic(mic)
         self._tell(L)
 
     def _tell(self, L: Listener) -> None:
@@ -481,13 +483,13 @@ class HandsFree:
     def _work(self) -> None:
         while not self._done.is_set():
             try:
-                kind, s, sound, *n = self._jobs.get(timeout=.3)
+                kind, s, heard, *n = self._jobs.get(timeout=.3)
             except queue.Empty:
                 continue
             if s.dropped or (kind == "words" and n[0] != s.asked):
                 continue                      # they've carried on since: there's a newer one, or will be
             try:
-                text = self.ears.transcribe(sound)
+                text = self.ears.transcribe(heard)
             except Exception as e:
                 log(f"[ears] couldn't work out the words: {e!r}")
                 text = ""

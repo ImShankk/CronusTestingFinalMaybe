@@ -30,9 +30,11 @@ import sys
 import tempfile
 import threading
 import time
+from functools import partial
 
 import numpy as np
 
+from chronos import sound
 from chronos.log import log
 from chronos.speakable import speakable
 from chronos.speech import for_speech
@@ -40,6 +42,8 @@ from chronos.speech import for_speech
 RATE = 24000
 BLOCK = 960            # 40ms at 24kHz
 SYNTH_LOCK = threading.Lock()   # one voice model; the phone's voice takes turns with this one
+LOOK_S, LOOK_MAX_S = 1, 8       # no speakers: look again after this long, then less often (and only to say something)
+GPU_AGAIN_S = 300      # the graphics card was full: use the processor for this long, then try it again
 IDLE_BLOCK = 240       # 10ms of silence while idle: new speech waits at most this long
 
 
@@ -118,15 +122,47 @@ class KokoroEngine:
         except Exception:
             self.device = "cpu"
 
+        self._gpu, self._back_at = "" if self.device == "cpu" else self.device, 0.0
+
+    def _move(self, device: str) -> None:
+        self.pipe.model.to(device)
+        self.device = device
+
+    def _say(self, piece: str) -> list[np.ndarray]:
+        out = []
+        for _, _, audio in self.pipe(piece, voice=self.voice, speed=self.speed):
+            if hasattr(audio, "detach"):                     # a torch tensor, maybe on the GPU
+                audio = audio.detach().float().cpu().numpy()
+            a = trim_silence(np.clip(np.asarray(audio, dtype=np.float32), -1.0, 1.0))
+            if a.size:
+                out.append(a)
+        return out
+
     def synth(self, text: str):
+        if self._gpu and self.device == "cpu" and time.monotonic() >= self._back_at:
+            self._try_gpu()
         for piece, pause in clauses(text, split_long=self.device == "cpu"):
-            for _, _, audio in self.pipe(piece, voice=self.voice, speed=self.speed):
-                if hasattr(audio, "detach"):                     # a torch tensor, maybe on the GPU
-                    audio = audio.detach().float().cpu().numpy()
-                a = trim_silence(np.clip(np.asarray(audio, dtype=np.float32), -1.0, 1.0))
-                if a.size:
-                    yield a
+            try:
+                parts = self._say(piece)
+            except RuntimeError as e:
+                if self.device == "cpu":
+                    raise
+                # a game has the graphics card's memory: slower is better than silent
+                log(f"[mouth] the voice failed on the graphics card ({str(e)[:100]}); using the processor for now")
+                self._back_at = time.monotonic() + GPU_AGAIN_S
+                self._move("cpu")
+                parts = self._say(piece)
+            yield from parts
             yield np.zeros(int(pause * RATE), dtype=np.float32)
+
+    def _try_gpu(self) -> None:
+        self._back_at = time.monotonic() + GPU_AGAIN_S
+        try:
+            self._move(self._gpu)
+            self._say("Ready.")
+            log("[mouth] the voice is back on the graphics card")
+        except RuntimeError:
+            self._move("cpu")
 
 
 class SapiEngine:
@@ -137,13 +173,15 @@ class SapiEngine:
         import soundfile as sf
         fd, path = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
-        safe = text.replace("'", "''")
+        # The words never become part of the command: PowerShell takes several
+        # kinds of quote mark for the end of a string, and would run the rest.
         script = ("Add-Type -AssemblyName System.Speech; "
                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                  f"$s.SetOutputToWaveFile('{path}'); $s.Speak('{safe}'); $s.Dispose()")
+                  "$s.SetOutputToWaveFile($env:CHRONOS_SAY_TO); $s.Speak($env:CHRONOS_SAY); $s.Dispose()")
         try:
-            subprocess.run(["powershell", "-NoProfile", "-Command", script],
-                           capture_output=True, timeout=30,
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=dict(os.environ, CHRONOS_SAY=text.replace("\0", " ")[:8000], CHRONOS_SAY_TO=path),
+                           capture_output=True, timeout=30, check=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             data, sr = sf.read(path, dtype="float32", always_2d=False)
             if data.ndim > 1:
@@ -207,24 +245,30 @@ class Mouth:
         self.said: collections.deque = collections.deque(maxlen=6)   # ...and the last few
         self._held_until = 0.0
         self._stream = None
+        self._waits, self._again_at = 0, 0.0      # times there was no output, and when to look again
         threading.Thread(target=self._synth_loop, name="mouth-synth", daemon=True).start()
-        threading.Thread(target=self._play_loop, name="mouth-play", daemon=True).start()
+        self._player = threading.Thread(target=self._play_loop, name="mouth-play", daemon=True)
+        self._player.start()
 
     # ---- engine --------------------------------------------------------------
     def warm(self):
         with self._engine_lock:
             if self.engine is not None:
                 return self.engine
-            try:
-                t = time.time()
-                self.engine = KokoroEngine(self.cfg.get("voice"), self.cfg.get("speed", 1.0),
-                                           self.cfg.get("tts_device", "auto"))
-                list(self.engine.synth("Ready."))          # first call is the slow one
-                log(f"[mouth] kokoro ready ({self.engine.voice} on {self.engine.device}) "
-                    f"in {time.time() - t:.1f}s")
-            except Exception as e:
-                log(f"[mouth] kokoro failed ({e!r}); using the Windows voice")
-                self.engine = SapiEngine() if sys.platform == "win32" else None
+            device = self.cfg.get("tts_device") or "auto"
+            for dev in dict.fromkeys((device, "cpu")):     # (a full graphics card is no reason to lose the voice)
+                try:
+                    t = time.time()
+                    engine = KokoroEngine(self.cfg.get("voice"), self.cfg.get("speed", 1.0), dev)
+                    list(engine.synth("Ready."))           # first call is the slow one
+                    log(f"[mouth] kokoro ready ({engine.voice} on {engine.device}) in {time.time() - t:.1f}s")
+                    self.engine = engine
+                    return engine
+                except Exception as e:
+                    log(f"[mouth] kokoro failed on {dev} ({e!r})")
+            if sys.platform == "win32":
+                log("[mouth] using the Windows voice")
+                self.engine = SapiEngine()
             return self.engine
 
     # ---- public ----------------------------------------------------------------
@@ -238,18 +282,18 @@ class Mouth:
         text = speakable(for_speech(text))       # captions keep the written form
         if not text:
             return
-        with self._plock:
-            self._pending += 1
-            self._idle.clear()
-            gen = self._gen
-        self.bus.set_voice(True)
-
         def begin():
             self.saying = text
             self.said.append(text)
             if on_start is not None:
                 on_start()
-        self._text_q.put((gen, text, begin))
+        # all of it at once: something finishing or being stopped on another
+        # thread at this moment must not count this as finished too
+        with self._plock:
+            self._pending += 1
+            self._idle.clear()
+            self.bus.set_voice(True)
+            self._text_q.put((self._gen, text, begin))
 
     @property
     def held(self) -> bool:
@@ -269,14 +313,14 @@ class Mouth:
         with self._plock:
             self._gen += 1
             self._pending = 0
-        for q in (self._text_q, self._audio_q):
-            try:
-                while True:
-                    q.get_nowait()
-            except queue.Empty:
-                pass
-        self.bus.set_voice(False)
-        self._idle.set()
+            for q in (self._text_q, self._audio_q):
+                try:
+                    while True:
+                        q.get_nowait()
+                except queue.Empty:
+                    pass
+            self.bus.set_voice(False)
+            self._idle.set()
 
     def set_ticking(self, on: bool) -> None:
         self._ticking = bool(on) and bool(self.cfg.get("thinking_tick", True))
@@ -289,13 +333,8 @@ class Mouth:
     def shutdown(self) -> None:
         self.stop()
         self._stop.set()
-        if self._stream is not None:
-            try:
-                self._stream.abort()      # drop what's buffered; we're leaving
-                self._stream.close()
-            except Exception:
-                pass
-            self._stream = None
+        if threading.current_thread() is not self._player:
+            self._player.join(1)          # it lets go of the speakers itself
 
     # ---- threads -------------------------------------------------------------
     def _finish_one(self, gen: int) -> None:
@@ -304,9 +343,10 @@ class Mouth:
                 return
             self._pending = max(0, self._pending - 1)
             done = self._pending == 0
+            if done:
+                self.bus.set_voice(False)
+                self._idle.set()
         if done:
-            self.bus.set_voice(False)
-            self._idle.set()
             cb = self.on_drained
             if cb:
                 try:
@@ -335,22 +375,48 @@ class Mouth:
                 log(f"[mouth] synth failed for {text[:60]!r}: {e!r}")
             self._audio_q.put((gen, None, on_start))   # end of this utterance
 
+    def _let_go(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            sound.closed(stream)
+
     def _open(self):
-        if self.mute or self._stream is not None:
-            return self._stream
-        import sounddevice as sd
-        for label, kw in _output_paths(sd):
-            try:
-                stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32",
-                                         latency="low", **kw)
-                stream.start()
-                self._stream = stream
-                log(f"[mouth] audio out via {label} (buffer {stream.latency * 1000:.0f} ms)")
-                return stream
-            except Exception as e:
-                log(f"[mouth] audio out via {label} unavailable: {str(e)[:100]}")
-        log("[mouth] no audio output at all; running silent")
-        self.mute = True
+        """The speakers, opened if they aren't. None (for now) if there are
+        none: they may be asleep, or come back when something's plugged in."""
+        if self.mute:
+            return None
+        if self._stream is not None:
+            if not sound.let_go():
+                return self._stream
+            self._let_go()                   # somebody wants a fresh look, or there's a new default
+        if sound.stale() and sound.look_again():
+            self._waits, self._again_at = 0, 0.0
+        if time.monotonic() < self._again_at:
+            return None
+        try:
+            sound.watch()
+            import sounddevice as sd
+            for again in (False, True):
+                for label, kw in _output_paths(sd):
+                    try:
+                        self._stream = sound.opened(partial(sd.OutputStream, samplerate=RATE, channels=1,
+                                                            dtype="float32", latency="low", **kw))
+                        log(f"[mouth] audio out via {label} (buffer {self._stream.latency * 1000:.0f} ms)")
+                        self._waits = 0
+                        return self._stream
+                    except Exception as e:
+                        if not self._waits:
+                            log(f"[mouth] audio out via {label} unavailable: {str(e)[:100]}")
+                if again or not sound.look_again():      # it may only be the list that's out of date
+                    break
+            if not self._waits:
+                log("[mouth] no audio output for now; I'll keep looking")
+        except (ImportError, OSError) as e:  # no sound system on this computer at all
+            log(f"[mouth] no sound here ({e!r}); running silent")
+            self.mute = True
+            return None
+        self._waits += 1
+        self._again_at = time.monotonic() + min(LOOK_S * 2 ** (self._waits - 1), LOOK_MAX_S)
         return None
 
     def _write(self, block: np.ndarray) -> None:
@@ -364,18 +430,19 @@ class Mouth:
         try:
             stream.write(block.reshape(-1, 1))
         except Exception as e:
-            # a device unplugged or the default changed: the next write
-            # reopens on whatever the default is now
-            log(f"[mouth] output error ({e!r}); reopening")
-            try:
-                stream.abort()
-                stream.close()
-            except Exception:
-                pass
-            self._stream = None
-            time.sleep(0.2)
+            if self._stop.is_set():
+                return
+            log(f"[mouth] output error ({e!r}); reopening on whatever there is now")
+            self._let_go()
+            sound.look_again()
 
     def _play_loop(self):
+        try:
+            self._play()
+        finally:
+            self._let_go()                # drop what's buffered; we're leaving
+
+    def _play(self):
         silence = np.zeros(IDLE_BLOCK, dtype=np.float32)
         while not self._stop.is_set():
             try:

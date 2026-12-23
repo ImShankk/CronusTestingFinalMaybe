@@ -822,6 +822,11 @@ def _count(e: Element) -> int:
     return 1 + sum(_count(k) for k in e.kids)
 
 
+def _page(e: Element) -> bool:
+    """Whether a browser has described the page itself yet, not just its own buttons."""
+    return e.type == "Document" and bool(e.kids) or any(_page(k) for k in e.kids)
+
+
 def _tree(hwnd: int) -> Element:
     """The window's parts. Browsers and apps built on one only start
     describing themselves when first asked, so those get a moment."""
@@ -833,14 +838,16 @@ def _tree(hwnd: int) -> Element:
     try:
         t = time.monotonic()
         root = _on_helper(once)
-        # one that took a while had plenty to say, so it's already talking
-        if time.monotonic() - t < 0.7 and computer._class(hwnd).startswith(("Chrome_WidgetWin", "Mozilla")):
+        # One that took a while had plenty to say, so it's already talking. If the page isn't
+        # in it, though, it's only that the PC is busy.
+        if (computer._class(hwnd).startswith(("Chrome_WidgetWin", "Mozilla"))
+                and (time.monotonic() - t < 0.7 or not _page(root))):
             size, end = _count(root), time.monotonic() + 4
             quiet = 0
             while time.monotonic() < end and quiet < 2:
                 time.sleep(0.35)
                 root = _on_helper(once)
-                quiet, size = (quiet + 1 if _count(root) == size and size > 12 else 0), _count(root)
+                quiet, size = (quiet + 1 if _count(root) == size and _page(root) else 0), _count(root)
         return root
     except Gone:
         raise ComputerError("That window closed while I was reading it.")

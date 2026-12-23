@@ -103,6 +103,7 @@ Still to confirm on the real PC: the same by voice, with the apps used every day
 | A website's bad moment could look like a cancelled week | A change is believed on the second look; an empty calendar after six hours |
 | An assistant that notices things might act on them | It can only tell or ask. A yes goes through the same questions as anything else |
 | With no time zone set, times after the clocks change were an hour off | They follow the PC's own clock changes |
+| On a busy PC, reading a web page could stop at the browser's own buttons | It waits until the page itself is there |
 | Searching Chronos's `state` folder could show its keys without asking | That's asked now, like reading them |
 
 Tested by replaying days of changes, including two weeks with restarts, nights

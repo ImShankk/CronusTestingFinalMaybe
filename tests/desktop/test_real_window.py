@@ -204,7 +204,15 @@ def test_a_web_page_in_a_browser(tmp_path):
         shut(p)
 
 
-def test_a_very_long_page_is_read_in_good_time(tmp_path):
+@pytest.mark.parametrize("busy", [0, 0.8])
+def test_a_very_long_page_is_read_in_good_time(tmp_path, monkeypatch, busy):
+    """On a busy PC the first look is slow, though the browser has only got as far as its own buttons."""
+    helper, looks = controls._on_helper, []
+
+    def slow(fn, *a, **k):
+        looks.append(time.sleep(0 if looks else busy))
+        return helper(fn, *a, **k)
+    monkeypatch.setattr(controls, "_on_helper", slow)
     page = tmp_path / "long.html"
     page.write_text("<title>Long page</title>" + "".join(
         f"<p>Row {i} <a href='#{i}'>open {i}</a> <button>Delete {i}</button></p>" for i in range(2500)), encoding="utf-8")
@@ -214,7 +222,7 @@ def test_a_very_long_page_is_read_in_good_time(tmp_path):
         time.sleep(3)
         t = time.monotonic()
         said = controls.read("Long page")
-        print(f"{time.monotonic() - t:.1f}s, {len(said)} letters")
+        print(f"{time.monotonic() - t:.1f}s, {len(said)} letters, {len(looks)} looks")
         assert "\u201cDelete 3\u201d" in said and len(said) < 16_000 and time.monotonic() - t < 15
     finally:
         shut(p)

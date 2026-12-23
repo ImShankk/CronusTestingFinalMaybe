@@ -384,6 +384,31 @@ def test_a_frozen_app_is_called_that_and_not_touched(pc):
     assert "not responding" in computer.describe_windows([Win(7, "Form", "form", 1, frozen=True)])
 
 
+@pytest.mark.parametrize("looks,read", [
+    ([(0.9, "frame"), (0.9, "frame"), (0.9, "page")], "page"),        # a busy PC: slow, and the page isn't there yet
+    ([(0.1, "frame")] * 4 + [(0.1, "page")], "page"),                 # quick, but the page takes its time
+    ([(2.5, "page")], "page"),                                        # a long page that's already talking: once is enough
+    ([(0.1, "frame")], "frame"),                                      # there is no page: not for ever
+])
+def test_a_browser_gets_time_to_describe_the_page(monkeypatch, looks, read):
+    frame = lambda: [Part("Button", f"Button {i}") for i in range(20)]
+    trees = {"frame": Part("Window", "Edge", *frame(), Part("Document", "Long page")),
+             "page": Part("Window", "Edge", *frame(), Part("Document", "Long page", Part("Button", "Delete 3")))}
+    clock, seen = [0.0], []
+
+    def look(fn, *a, **k):
+        took, what = looks[min(len(seen), len(looks) - 1)]
+        clock[0] += took
+        seen.append(what)
+        return trees[what]
+    monkeypatch.setattr(controls, "_on_helper", look)
+    monkeypatch.setattr(computer, "_class", lambda h: "Chrome_WidgetWin_1")
+    monkeypatch.setattr(controls.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(controls.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    assert controls._tree(1) is trees[read] and clock[0] < 6
+    assert len(looks) > 1 or read == "frame" or len(seen) == 1
+
+
 def test_an_app_that_hangs_is_left_behind():
     import threading
     helper, stuck = controls._Helper(), threading.Event()

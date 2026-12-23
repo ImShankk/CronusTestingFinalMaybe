@@ -49,6 +49,9 @@ def test_everything_else_is_asked_every_time(c):
     ("Get-Service | Where-Object {$_.Status -eq 'Running'} | Measure-Object", "get-service"),
     ("cat notes.md | head -20", "cat"), ("grep -n todo a.txt | sort | wc -l", "grep"), ("rg todo src", "rg"), ("ps aux | grep python", "ps"),
     ("dir | findstr pdf", "dir"), ("findstr /s budget *.txt", "findstr"), ("cat a.md | Select-String budget", "cat"), ("find . -name '*.py'", "find"),
+    ("cat *.md", "cat"), ("cat docs/*.md", "cat"), ('Get-Content "C:/Users/me/My Documents/*.txt"', "get-content"),
+    ("Select-String -Path notes/*.md -Pattern budget", "select-string"), ("grep -n 'to.*do' a.txt", "grep"), ("ls *.json", "ls"),
+    ('dir | find "pdf"', "dir"), ("Get-Process chrome*", "get-process"), ("wc -l src/*", "wc"), ("find . -name '*.json'", "find"),
     ("nvidia-smi", "nvidia-smi"), ("nvidia-smi --query-gpu=memory.used,temperature.gpu --format=csv", "nvidia-smi"),
     ("Get-CimInstance Win32_OperatingSystem -Property Caption", "get-ciminstance"),
     ("python --version", approvals.VERSION), ("node.exe --version", approvals.VERSION)])
@@ -76,6 +79,12 @@ def test_looking_and_cutting_it_down_is_remembered(c, what):
     "findstr /s token *.json", "findstr /si token *", "Get-ChildItem -Recurse | Select-String key", "ls | sls key", "diff -r state x",
     "ps e", "ps auxe", "ps aux e", "Get-CimInstance Win32_Environment", "Get-CimInstance -Query 'select * from Win32_Environment'",
     "Get-Process | Select-Object -ExpandProperty StartInfo", "Get-Process | Where-Object {$_.StartInfo}",
+    # a name that could be any file, Chronos's own keys too
+    "cat st*/f*.json", "cat ./s*/*.json", "cat */*.json", "cat *", "cat ~/.s*/id_*", "type s*\\f*.json", "Get-Content */*.json", "gc *",
+    'Get-Content "*.json"', "Get-Content -Path a.txt,s*/f*.json", "Select-String token */*.json", "grep token *", "grep token */*",
+    "grep KEY .e*", "grep KEY .*", "sort s*/*.json", "head -5 s?ate/f?ce.json", "cat [s]tate/[f]ace.json", "diff a.txt s*/face.json",
+    "ls | grep token s*/f*.json", 'find "token" s*\\f*.json', 'find /i "token" face.json', "git diff --no-index a.txt b.txt",
+    "cat s*/f.txt", "rg token s*/f*.json",
     "tail -f log.txt", "python --version | python", "python --version; notepad", "python x.py --version"])
 def test_what_only_seems_to_look_is_asked_every_time(c):
     assert _cmd(c) is None

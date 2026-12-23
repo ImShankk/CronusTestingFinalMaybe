@@ -158,7 +158,7 @@ When the microphone is always on, anyone or anything in the room could say "okay
 
 ## It asks again about something I already allowed
 
-A yes is remembered for one folder, one app, one website, or a command that only looks at things (sorting, filtering or shortening what it shows is fine). Running code, chained commands, searching the insides of a whole folder and everything high-risk are asked each time. Broader approvals from before December 2026 were dropped, so some questions come back once.
+A yes is remembered for one folder, one app, one website, or a command that only looks at things (sorting, filtering or shortening what it shows is fine). Running code, chained commands, searching the insides of a whole folder, reading files by a pattern that could be anything (`*.json`; `*.md` or `*.txt` is fine) and everything high-risk are asked each time. Broader approvals from before December 2026 were dropped, so some questions come back once.
 
 ## Memory search misses something, or seems out of date
 

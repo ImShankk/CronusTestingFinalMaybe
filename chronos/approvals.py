@@ -11,7 +11,8 @@ design. Background work never uses these: only you, in a conversation.
     covers every Gmail read; not Calendar, and never sending)
   - a command: only a list that just looks, or that git can undo (yes to
     `git status` covers `git status`), and only when it stands alone or its
-    output is sorted, filtered or cut short.
+    output is sorted, filtered or cut short. Reading "*.json" isn't covered:
+    that could be any file, private ones too.
     Anything that could run other code (python, node, npm, powershell, a
     script) is asked every time: a yes to one python command says nothing
     about the next one
@@ -51,13 +52,21 @@ _SHAPES = {"sort-object", "sort", "select-object", "select", "where-object", "wh
            "convertto-csv", "get-unique", "select-string", "sls", "findstr", "find", "grep", "rg", "head", "tail", "wc", "cut",
            "tr", "nl", "more"}
 # ...except when told to run something, or to write to a file
-_NOT_ONLY = {"find": r"\s-(exec|ok|delete|fprint|fls|files0)", "sort": r"\s(-\w*o|--o|/o|--c|-S|-T)",
+_NOT_ONLY = {"find": r"\s-(exec|ok|delete|fprint|fls|files0)|^find(\.exe)?\s+(/\w+\s+)*\"[^\"]*\"\s+\S",   # (Windows' own reads files)
+             "sort": r"\s(-\w*o|--o|/o|--c|-S|-T)",
              "date": r"\s(-s|--set|\d|-u\s+\d)", "nvidia-smi": r"\s(?!-L\b|-q\b|--(query|format|list|help)|-i\b|\d|[\w.]+(,|$))\S",
              "tail": r"\s(-\w*f|--f|--retry)",
              # ...or to print whatever is in a whole folder, which can hold keys (Chronos's own are in state/)
              "grep": r"\s(-\w*r|--(r|deref))", "diff": r"\s(-\w*r|--r)", "findstr": r"\s/\w*s.*(\*\.(?!txt|md|csv|log|py)|\*[\s\"']|\*$)",
              "rg": r"\s(--(pre|hostname-bin|no-ignore|hidden|unrest|search-z)|-\w*[u.z]|\S*\bstate\b)",
              "ps": r"\s(?!(aux|-ef|-e|-a|-f)(\s|$))\S"}
+# These print what's in a file. A name with a * in it can turn out to be any file at all,
+# Chronos's own keys too (st*/f*.json), so only ordinary documents may be named that way.
+_READS = {"cat", "type", "head", "tail", "get-content", "gc", "select-string", "sls", "findstr", "grep", "rg", "sort", "diff", "more",
+          "nl", "cut", "fc", "comm", "tac", "less", "bat", "format-hex", "get-filehash", "strings", "od", "xxd", "hexdump"}
+_WILD = re.compile(r"[*?]|\[[^\]]*\]")
+_DOCUMENTS = re.compile(r"^(?:[^*?\[]*[\\/])?[\w -]*\*?[\w -]*\.(?:txt|md|csv|tsv|log|py|js|ts|html|css|c|h|cpp|cs|java|rs|go|tex|srt)$", re.I)
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 # The environment is where programs are handed their passwords.
 _ENVIRONMENT = re.compile(r"environment|startinfo", re.I)
 _LISTS_FILES = {"dir", "ls", "gci", "get-childitem", "gi", "get-item", "find", "where", "which", "tree"}
@@ -75,7 +84,7 @@ _GIT = {"status", "log", "diff", "show", "branch", "add", "commit", "ls-files", 
 # One command and its words. No new lines, chains, pipes, redirects, brackets
 # or backticks: each of those can carry a second command.
 _ALONE = re.compile(r"^[\w \t./\\:~*?\"'=,+@#%$-]+$")
-_GIT_RUNS = re.compile(r"\s(-c|-C|-o|-O|--(output|ext-diff|textconv|exec|upload-pack|git-dir|work-tree|config-env|"
+_GIT_RUNS = re.compile(r"\s(-c|-C|-o|-O|--(output|ext-diff|textconv|exec|upload-pack|git-dir|work-tree|config-env|no-index|"
                        r"open-files-in-pager)\b)")
 
 
@@ -93,6 +102,16 @@ def _command(cmd: str) -> str | None:
     return prog if all(_looks(r, _SHAPES) for r in rest) else None
 
 
+def _any_file(prog: str, text: str) -> bool:
+    """Does it read whatever a name with a * in it turns out to be?"""
+    if prog not in _READS or not _WILD.search(text):
+        return False
+    if prog in ("grep", "rg"):                          # what's in quotes is what to look for, not where
+        text = _QUOTED.sub("x", text)
+    words = [w.strip("\"'") for part in re.findall(r"\"[^\"]*\"|'[^']*'|[^\s\"',]+", text) for w in part.split(",")]
+    return any(_WILD.search(w) and not _DOCUMENTS.match(w) for w in words)
+
+
 def _looks(text: str, known: set[str] = _LOOKS) -> str | None:
     """The name of this one command, if it's one that only looks."""
     text = text.strip()
@@ -100,6 +119,8 @@ def _looks(text: str, known: set[str] = _LOOKS) -> str | None:
         return None
     words = text.split()
     prog = words[0].lower()
+    if _any_file(re.sub(r"\.(exe|com)$", "", prog), text):
+        return None
     if known is not _LOOKS:
         return prog if prog in known and not re.search(_NOT_ONLY.get(prog, "$^"), text, re.I) else None
     if prog in ("git", "git.exe"):

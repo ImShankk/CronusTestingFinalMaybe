@@ -261,9 +261,11 @@ def _routine_phrase(ti: dict) -> tuple[str, str]:
             tz = clock.zone(load().get("timezone"))
             now = clock.now(tz)
             at = clock.parse_when(str(ti.get("when") or ""), now)
+            repeat = routines.pinned(repeat, at)
+            at = routines.first_time(repeat, at, now)
             if not repeat:
                 trig = clock.spoken_when(at, now)
-            elif repeat in ("daily", "weekdays") or repeat.startswith("weekly:"):
+            elif routines.by_the_clock(repeat) and not repeat.startswith("every:"):
                 trig = f"{routines.describe_repeat(repeat)} at {clock.spoken_time(at)}"
             else:
                 trig = f"{routines.describe_repeat(repeat)}, starting {clock.spoken_when(at, now)}"

@@ -5,8 +5,10 @@ tool server writes it when the agent sets a reminder, and the voice engine
 reads it every couple of seconds and speaks whatever is due. Every write is
 read-modify-replace under a lock file, so the two never clobber each other.
 
-Recurrence (carried over from Cronus): daily, hourly, weekdays,
-weekly:mon,fri, every:30m, every:2h.
+Repeats: daily, hourly, weekdays, weekly:mon,fri, monthly:15 (a month without
+that day uses its last), yearly:03-14, every:30m, every:2h, every:3d, every:2w.
+Anything counted in days keeps its time on the clock when the clocks change;
+hours and minutes are real ones.
 
 A follow-up is a reminder Chronos sets itself, to check in on something you
 said you'd do; it waits until you're at the computer. Routines (routines.py)
@@ -14,6 +16,7 @@ share the same file locking.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -21,7 +24,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from chronos.log import log
@@ -39,8 +42,10 @@ def parse_recurrence(spec: str | None) -> str | None:
     s = spec.strip().lower().replace(" ", "")
     if s in ("", "none", "once", "no"):
         return None
-    if s in ("daily", "hourly", "weekdays"):
+    if s in ("daily", "hourly", "weekdays", "monthly", "yearly"):
         return s
+    if s == "weekends":
+        return "weekly:saturday,sunday"
     if s in ("weekly",):
         raise RecurrenceError("weekly needs days, e.g. weekly:monday,friday")
     if s.startswith("weekly:"):
@@ -52,39 +57,126 @@ def parse_recurrence(spec: str | None) -> str | None:
             if match[0] not in days:
                 days.append(match[0])
         return "weekly:" + ",".join(sorted(days, key=_DAYS.index))
-    m = re.fullmatch(r"every:(\d+)(m|h)", s)
+    m = re.fullmatch(r"monthly:(\d{1,2}|last)", s)
+    if m and (m.group(1) == "last" or 1 <= int(m.group(1)) <= 31):
+        return f"monthly:{31 if m.group(1) == 'last' else int(m.group(1))}"
+    m = re.fullmatch(r"yearly:(\d{1,2})-(\d{1,2})", s)
+    if m and 1 <= int(m.group(1)) <= 12 and 1 <= int(m.group(2)) <= calendar.monthrange(2024, int(m.group(1)))[1]:
+        return f"yearly:{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+    m = re.fullmatch(r"every:(\d{1,4})(m|h|d|w)", s)
     if m and int(m.group(1)) > 0:
-        if m.group(2) == "m" and int(m.group(1)) < 5:
+        n, unit = int(m.group(1)), m.group(2)
+        if unit == "m" and n < 5:
             raise RecurrenceError("shortest repeat is every 5 minutes")
-        return f"every:{int(m.group(1))}{m.group(2)}"
-    raise RecurrenceError(f"unsupported repeat {spec!r}; use daily, hourly, "
-                          f"weekdays, weekly:monday,friday, or every:30m")
+        if unit in "dw":
+            n, unit = n * (7 if unit == "w" else 1), "d"
+            if n > MAX_DAYS:
+                raise RecurrenceError("that's too long to count in days; use yearly")
+            return "daily" if n == 1 else f"every:{n}d"
+        return f"every:{n}{unit}"
+    raise RecurrenceError(f"unsupported repeat {spec!r}; use daily, hourly, weekdays, weekly:monday,friday, monthly, "
+                          f"yearly, every:30m, every:3d or every:2w")
+
+
+MAX_DAYS = 750
+
+
+def pinned(recurrence: str | None, due: datetime) -> str | None:
+    """"monthly" and "yearly" mean the day it's first due: written into the
+    repeat, so the 31st doesn't become the 28th after one February."""
+    rec = parse_recurrence(recurrence)
+    return (f"monthly:{due.day}" if rec == "monthly" else f"yearly:{due.month:02d}-{due.day:02d}" if rec == "yearly" else rec)
+
+
+def by_the_clock(recurrence: str | None) -> bool:
+    """At one time of day, on certain days, as opposed to every so many hours."""
+    rec = parse_recurrence(recurrence)
+    return bool(rec) and rec != "hourly" and not (rec.startswith("every:") and rec[-1] in "mh")
+
+
+def _falls_on(rec: str, day: date, first: date) -> bool:
+    if rec == "daily":
+        return True
+    if rec == "weekdays":
+        return day.weekday() < 5
+    kind, _, v = rec.partition(":")
+    if kind == "weekly":
+        return _DAYS[day.weekday()] in v.split(",")
+    if kind == "every":
+        return (day - first).days % int(v[:-1]) == 0
+    month, _, on = v.rpartition("-")
+    return (not month or day.month == int(month)) and \
+        day.day == min(int(on), calendar.monthrange(day.year, day.month)[1])
+
+
+def _clock_time(prev: datetime, tz) -> datetime:
+    """The date and time on the clock it was set for. It's stored with that
+    day's offset, which is an hour out once the clocks have changed, so what's
+    written counts, unless you've since moved to another time zone."""
+    here, written = prev.astimezone(tz).replace(tzinfo=None), prev.replace(tzinfo=None)
+    return written if abs(written - here) <= timedelta(hours=1) else here
 
 
 def next_after(recurrence: str, prev_due: datetime, after: datetime) -> datetime:
-    """Next occurrence strictly after `after`, keeping prev_due's clock time."""
-    rec = parse_recurrence(recurrence)
-    if rec == "hourly":
-        step = timedelta(hours=1)
-    elif rec and rec.startswith("every:"):
-        n, unit = int(rec[6:-1]), rec[-1]
+    """Next occurrence strictly after `after` (and after prev_due, for
+    anything counted in days), in `after`'s time zone."""
+    rec = pinned(recurrence, prev_due)
+    if rec is None:
+        raise RecurrenceError("it doesn't repeat")
+    if not by_the_clock(rec):
+        n, unit = (1, "h") if rec == "hourly" else (int(rec[6:-1]), rec[-1])
         step = timedelta(minutes=n) if unit == "m" else timedelta(hours=n)
-    else:
-        step = None
-    if step:
-        nxt = prev_due
+        nxt = prev_due.astimezone(timezone.utc)
         if nxt <= after:
-            k = int((after - nxt) / step) + 1
-            nxt = nxt + k * step
-        return nxt
-    allowed = (set(range(7)) if rec == "daily" else set(range(5)) if rec == "weekdays"
-               else {_DAYS.index(d) for d in rec.split(":", 1)[1].split(",")})
-    nxt = prev_due
-    for _ in range(400):
-        nxt = nxt + timedelta(days=1)
-        if nxt > after and nxt.weekday() in allowed:
-            return nxt
+            nxt += (int((after - nxt) / step) + 1) * step
+        return nxt.astimezone(after.tzinfo)
+    was = _clock_time(prev_due, after.tzinfo)
+    day = max(was.date() + timedelta(days=1), after.date())
+    for _ in range(9 * 366):                                # 29 February can be eight years off
+        if _falls_on(rec, day, was.date()):
+            nxt = datetime.combine(day, was.time(), after.tzinfo)
+            if nxt.astimezone(timezone.utc) > after:
+                return nxt
+        day += timedelta(days=1)
     raise RecurrenceError("no next occurrence")
+
+
+def first_time(recurrence: str | None, at: datetime, now: datetime) -> datetime:
+    """When something repeating first happens. A time that has passed, or a
+    day the repeat skips ("weekdays", set up on a Saturday), moves on to the
+    next one that counts."""
+    rec = pinned(recurrence, at)
+    if not rec:
+        return at
+    if at <= now - timedelta(seconds=5):
+        return next_after(rec, at, now)
+    if by_the_clock(rec) and not _falls_on(rec, at.date(), at.date()):
+        return next_after(rec, at, at)
+    return at
+
+
+def describe_repeat(repeat: str | None) -> str:
+    rec = parse_recurrence(repeat)
+    if not rec:
+        return "once"
+    if rec in ("daily", "hourly", "weekdays", "monthly", "yearly"):
+        return {"daily": "every day", "hourly": "every hour", "weekdays": "on weekdays", "monthly": "every month",
+                "yearly": "every year"}[rec]
+    kind, _, v = rec.partition(":")
+    if kind == "weekly":
+        days = [d.capitalize() for d in v.split(",")]
+        return "every " + (days[0] if len(days) == 1 else ", ".join(days[:-1]) + " and " + days[-1])
+    if kind == "monthly":
+        n = int(v)
+        nth = f"{n}{'th' if 11 <= n <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+        return ("on the last day of every month" if n == 31 else
+                f"on the {nth} of every month" + (" (or its last day)" if n > 28 else ""))
+    if kind == "yearly":
+        return f"every year on {calendar.month_name[int(v[:2])]} {int(v[3:])}"
+    n, word = int(v[:-1]), {"m": "minute", "h": "hour", "d": "day"}[v[-1]]
+    if word == "day" and n % 7 == 0:
+        n, word = n // 7, "week"
+    return f"every {word}" if n == 1 else f"every {n} {word}s"
 
 
 FOLLOW_UP = "follow_up"
@@ -309,9 +401,10 @@ class ReminderStore(LockedJson):
             raise ValueError("a reminder needs some text")
         if due.tzinfo is None:
             raise ValueError("due time must be timezone-aware")
-        repeat = parse_recurrence(repeat)
         now = now or datetime.now(due.tzinfo)
-        if due <= now - timedelta(seconds=5) and not repeat:
+        repeat = pinned(repeat, due)
+        due = first_time(repeat, due, now)
+        if due <= now - timedelta(seconds=5):
             raise ValueError("that time has already passed")
         with self._locked():
             data = self._read()
@@ -343,6 +436,40 @@ class ReminderStore(LockedJson):
                 data["items"] = keep
                 self._write(data)
             return gone
+
+    def change(self, rid: int, *, now: datetime, text: str | None = None, due: datetime | None = None,
+               repeat: str | None = None, skip: bool = False) -> Reminder | None:
+        """Change one in place. `repeat`: None leaves it, "once" stops it
+        repeating. `skip`: leave out the next time of a repeating one."""
+        with self._locked():
+            data = self._read()
+            for i, d in enumerate(data["items"]):
+                r = self._good(Reminder.load, d) if d.get("id") == rid else None
+                if r is None:
+                    continue
+                if text is not None:
+                    r.text = " ".join(text.split())
+                    if not r.text:
+                        raise ValueError("a reminder needs some text")
+                if due is not None or repeat is not None:
+                    at = due or _clock_time(r.due_dt, now.tzinfo).replace(tzinfo=now.tzinfo)
+                    kept = r.repeat
+                    if kept and due is not None and kept.partition(":")[0] in ("monthly", "yearly"):
+                        kept = kept.partition(":")[0]        # moved to another day: that's its day now
+                    r.repeat = pinned(kept if repeat is None else repeat, at)
+                    at = first_time(r.repeat, at, now)
+                    if at <= now - timedelta(seconds=5):
+                        raise ValueError("that time has already passed")
+                    r.due = at.isoformat(timespec="seconds")
+                if skip:
+                    if not r.repeat:
+                        raise ValueError("it only happens once, so there's no next time to skip to; cancel it instead")
+                    r.due = next_after(r.repeat, r.due_dt, max(now, r.due_dt.astimezone(now.tzinfo))).isoformat(
+                        timespec="seconds")
+                data["items"][i] = asdict(r)
+                self._write(data)
+                return r
+        return None
 
     def pop_due(self, now: datetime, hold_follow_ups: bool = False) -> list[tuple[Reminder, datetime]]:
         """Take everything due by `now`. One-shots are removed; repeating ones

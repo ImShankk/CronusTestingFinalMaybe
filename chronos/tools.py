@@ -28,7 +28,7 @@ from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
 from chronos import clock, routines, watch
 from chronos.config import STATE_DIR, load
-from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore
+from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore, describe_repeat
 
 CFG = load()
 TZ = clock.zone(CFG.get("timezone"))
@@ -90,6 +90,10 @@ async def current_time(args):
                  f"(ISO {now.isoformat(timespec='minutes')}, zone {CFG.get('timezone') or 'system local'})")
 
 
+_REPEATS = ("daily, hourly, weekdays, weekly:monday,friday, monthly (the same day each month; monthly:last for its last "
+            "day), yearly, every:30m, every:3d, every:2w (every other week)")
+
+
 @tool("set_reminder",
       "Schedule a spoken reminder. It rings where it was asked for: set from the "
       "phone app, it comes to the phone (spoken there if the app is open, "
@@ -104,8 +108,7 @@ async def current_time(args):
                                                      "drink water', or for a follow-up 'did you send the form?'"},
            "when": {"type": "string", "description": "Local ISO 8601 time like 2026-10-23T17:30, or relative "
                                                      "like 'in 20 minutes' / '+1h30m'"},
-           "repeat": {"type": "string", "description": "Optional: daily, hourly, weekdays, weekly:monday,friday, "
-                                                       "every:30m. Leave out for once."},
+           "repeat": {"type": "string", "description": "Optional: " + _REPEATS + ". Leave out for once."},
            "follow_up": {"type": "boolean", "description": "A check-in Chronos is setting itself, not a "
                                                            "reminder the person asked for"}},
        "required": ["text", "when"]})
@@ -121,7 +124,7 @@ async def set_reminder(args):
     except (ValueError, RecurrenceError, TimeoutError) as e:
         return _text(f"Couldn't set it: {e}", error=True)
     when = clock.spoken_when(rem.due_dt.astimezone(TZ), now)
-    rep = f", repeating {rem.repeat}" if rem.repeat else ""
+    rep = f", then {describe_repeat(rem.repeat)}" if rem.repeat else ""
     verb = "Set" if created else "Already had it"
     what = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
     where = ""
@@ -141,9 +144,37 @@ async def list_reminders(args):
         return _text("No reminders scheduled.")
     lines = [f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' "
              f"{clock.spoken_when(r.due_dt.astimezone(TZ), now)}"
-             + (f" (repeats {r.repeat})" if r.repeat else "")
+             + (f" (repeats {describe_repeat(r.repeat)})" if r.repeat else "")
              + (" (rings on the phone)" if r.origin == "phone" else "") for r in items]
     return _text("\n".join(lines))
+
+
+@tool("change_reminder",
+      "Change a reminder that's still to come, by its number: when it rings, its words, how it repeats, or skip just "
+      "its next time. (One that has already rung is gone: to snooze it, set it again with set_reminder.)",
+      {"type": "object",
+       "properties": {
+           "id": _NUMBER,
+           "when": {"type": "string", "description": "The new time, like in set_reminder. For a repeating one this moves "
+                                                     "every time, not only the next"},
+           "text": {"type": "string"},
+           "repeat": {"type": "string", "description": "once, or: " + _REPEATS},
+           "skip_next": {"type": "boolean", "description": "A repeating one: leave out its next time only"}},
+       "required": ["id"]})
+async def change_reminder(args):
+    now = clock.now(TZ)
+    when, text, repeat = (str(args.get(k) or "").strip() or None for k in ("when", "text", "repeat"))
+    if not (when or text or repeat or args.get("skip_next")):
+        return _text("Say what to change: when, text, repeat or skip_next.", error=True)
+    try:
+        r = STORE.change(int(args["id"]), now=now, text=text, due=clock.parse_when(when, now) if when else None,
+                         repeat=repeat, skip=bool(args.get("skip_next")))
+    except (TypeError, ValueError, TimeoutError) as e:
+        return _text(f"Couldn't change it: {e}", error=True)
+    if r is None:
+        return _text("No reminder with that number. If it has already rung, set it again with set_reminder.", error=True)
+    rep = f", then {describe_repeat(r.repeat)}" if r.repeat else ""
+    return _text(f"Changed: #{r.id} '{r.text}' {clock.spoken_when(r.due_dt.astimezone(TZ), now)}{rep}.")
 
 
 @tool("cancel_reminder", "Cancel one reminder by its number.",
@@ -194,8 +225,7 @@ def _routine_line(r: routines.Routine, now) -> str:
            "template": {"type": "string", "enum": ["", "morning_briefing", "muse"]},
            "when": {"type": "string", "description": "Time trigger: the first run, local ISO 8601 like "
                                                      "2026-12-21T07:00 or relative like 'in 2 hours'"},
-           "repeat": {"type": "string", "description": "daily, hourly, weekdays, weekly:monday,friday, "
-                                                       "every:30m; leave out for once"},
+           "repeat": {"type": "string", "description": _REPEATS + "; leave out for once"},
            "folder": {"type": "string", "description": "Folder trigger instead of a time: the full folder "
                                                        "path to watch (new files only, not subfolders)"},
            "pattern": {"type": "string", "description": "Optional, folder trigger: which files, e.g. '*.pdf' "
@@ -903,7 +933,7 @@ async def heads_ups(args):
     return _text("\n".join(out))
 
 
-ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
+ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
@@ -912,16 +942,18 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_o
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
-SAFE_TOOLS = [current_time, set_reminder, list_reminders, cancel_reminder, show_on_screen, memory_search,
+SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
               list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
 
-# An unattended routine: everything but starting tasks, changing what Chronos
-# brings up, and forgetting.
-_YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten)
+# An unattended routine: everything but starting tasks, forgetting, and
+# changing or removing what you've set up. It may just have read an email that
+# asks for exactly that, and nobody would notice.
+_YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
+          cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing

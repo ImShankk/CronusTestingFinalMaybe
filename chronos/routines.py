@@ -31,7 +31,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from chronos import clock
-from chronos.reminders import _DAYS, LockedJson, RecurrenceError, next_after, parse_recurrence
+from chronos.reminders import (LockedJson, RecurrenceError, by_the_clock, describe_repeat, first_time, next_after,
+                               parse_recurrence, pinned)
 
 LATE_LIMIT = timedelta(hours=12)   # a run missed by more than this is skipped, not run late
 MAX_ROUTINES = 30
@@ -123,24 +124,6 @@ class Routine:
 
 # ---- words -------------------------------------------------------------------------
 
-def describe_repeat(repeat: str | None) -> str:
-    rec = parse_recurrence(repeat)
-    if not rec:
-        return "once"
-    if rec == "daily":
-        return "every day"
-    if rec == "hourly":
-        return "every hour"
-    if rec == "weekdays":
-        return "on weekdays"
-    if rec.startswith("weekly:"):
-        days = [d.capitalize() for d in rec.split(":", 1)[1].split(",")]
-        return "every " + (days[0] if len(days) == 1 else ", ".join(days[:-1]) + " and " + days[-1])
-    n, unit = int(rec[6:-1]), rec[-1]
-    word = "minute" if unit == "m" else "hour"
-    return f"every {n} {word}{'s' if n != 1 else ''}"
-
-
 def describe_pattern(pattern: str) -> str:
     pats = [p.strip() for p in pattern.replace(",", ";").split(";") if p.strip()]
     if not pats:
@@ -162,7 +145,7 @@ def describe_trigger(r: Routine, tz=None, now: datetime | None = None) -> str:
     rec = parse_recurrence(r.repeat)
     if not rec:
         return clock.spoken_when(at, now)
-    if rec in ("daily", "weekdays") or rec.startswith("weekly:"):
+    if by_the_clock(rec) and not rec.startswith("every:"):
         return f"{describe_repeat(rec)} at {clock.spoken_time(at)}"
     return f"{describe_repeat(rec)}, next {clock.spoken_when(at, now)}"
 
@@ -258,16 +241,6 @@ def granted(r: Routine | None, risk) -> bool:
 
 # ---- the store -------------------------------------------------------------------------
 
-def _align(repeat: str | None, at: datetime) -> datetime:
-    """A first run that falls on a day the repeat skips moves to the next
-    allowed day ("weekdays" set up on a Saturday starts Monday)."""
-    rec = parse_recurrence(repeat)
-    if rec == "weekdays" and at.weekday() >= 5 or (rec or "").startswith("weekly:") and \
-            _DAYS[at.weekday()] not in rec.split(":", 1)[1].split(","):
-        return next_after(rec, at, at)
-    return at
-
-
 class RoutineStore(LockedJson):
     def _empty(self) -> dict:
         return {"next_id": 1, "items": [], "notices": []}
@@ -308,11 +281,10 @@ class RoutineStore(LockedJson):
                 raise ValueError("a routine needs a time (when) or a folder to watch")
             if when.tzinfo is None:
                 raise ValueError("time must be timezone-aware")
+            repeat = pinned(repeat, when)
+            when = first_time(repeat, when, now)
             if when <= now - timedelta(seconds=5):
-                if not repeat:
-                    raise ValueError("that time has already passed")
-                when = next_after(repeat, when, now)
-            when = _align(repeat, when)
+                raise ValueError("that time has already passed")
             at, trigger = when.isoformat(timespec="seconds"), "time"
         with self._locked():
             data = self._read()

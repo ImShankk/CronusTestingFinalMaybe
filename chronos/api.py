@@ -493,6 +493,7 @@ class DesktopApi:
             due = r.due_dt.astimezone(self.app.tz)
             d["due_local"] = due.strftime("%a %d %b, %H:%M")
             d["when"] = clock.spoken_when(due, self.app.now())
+            d["repeats"] = routines.describe_repeat(r.repeat) if r.repeat else ""
         except Exception:
             pass
         return d

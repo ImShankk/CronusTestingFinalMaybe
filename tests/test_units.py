@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from chronos import clock, console, gate
+from chronos import clock, config, console, gate, reminders
 from chronos.reminders import RecurrenceError, ReminderStore, next_after, parse_recurrence
 from chronos.speech import SentenceStream, for_speech, normalize
 
@@ -347,6 +347,100 @@ def test_next_after_keeps_clock_time():
     nxt = next_after("weekdays", fri9, fri9)
     assert nxt.strftime("%A") == "Monday"
     assert next_after("every:30m", fri9, fri9 + timedelta(minutes=95)) == fri9 + timedelta(minutes=120)
+
+
+DENVER = ZoneInfo("America/Denver")
+
+
+def _at(*when) -> datetime:
+    return datetime(*when, tzinfo=DENVER)
+
+
+def test_a_daily_reminder_keeps_its_time_when_the_clocks_change(tmp_path):
+    """It's stored with the offset of the day it was worked out."""
+    for rec, start, days in (("daily", (2027, 3, 12, 8), 5), ("daily", (2027, 11, 5, 8), 5),
+                             ("weekdays", (2027, 3, 12, 8), 5), ("every:2d", (2027, 3, 12, 8), 6),
+                             ("weekly:friday", (2027, 3, 12, 8), 15), ("daily", (2027, 3, 13, 2, 30), 4)):
+        store = ReminderStore(tmp_path / f"{rec.replace(':', '')}{start[1]}{len(start)}.json")
+        store.add("vitamins", _at(*start), rec, now=_at(*start) - timedelta(hours=1))
+        rang, now = [], _at(*start).astimezone(timezone.utc)
+        for _ in range(days * 48):
+            rang += [now.astimezone(DENVER) for _ in store.pop_due(now.astimezone(DENVER))]
+            now += timedelta(minutes=30)
+        assert len(rang) >= 3 or rec == "weekly:friday" and len(rang) == 3, rec
+        # 2:30 doesn't exist on the night they go forward: then it's an hour later, that day only
+        odd = [r for r in rang if (r.hour, r.minute) != (start[3], start[4] if len(start) > 4 else 0)]
+        assert len(odd) == (1 if start[3] == 2 else 0), (rec, rang)
+
+
+def test_one_that_had_already_slipped_an_hour_comes_right(tmp_path):
+    """Set in summer, and carried into winter by an earlier version."""
+    due = datetime.fromisoformat("2026-12-24T08:00:00-06:00")
+    assert next_after("daily", due, _at(2026, 12, 24, 7, 0, 5)) == _at(2026, 12, 25, 8)
+    # but a real move to another time zone keeps the moment, not the numbers
+    assert next_after("daily", datetime.fromisoformat("2026-12-24T08:00:00+00:00"), _at(2026, 12, 24, 1, 5)) == \
+        _at(2026, 12, 25, 1)
+
+
+def test_every_month_every_year_and_every_other_week():
+    jan31 = _at(2027, 1, 31, 9)
+    rec, at, seen = reminders.pinned("monthly", jan31), jan31, []
+    for _ in range(4):
+        at = next_after(rec, at, at)
+        seen.append((at.month, at.day, at.hour))
+    assert rec == "monthly:31" and seen == [(2, 28, 9), (3, 31, 9), (4, 30, 9), (5, 31, 9)]      # not stuck on the 28th
+    leap = _at(2028, 2, 29, 9)
+    assert reminders.pinned("yearly", leap) == "yearly:02-29"
+    assert next_after("yearly:02-29", leap, leap) == _at(2029, 2, 28, 9)
+    assert next_after("every:2w", _at(2027, 1, 7, 9), _at(2027, 1, 20, 9)) == _at(2027, 1, 21, 9)
+    assert next_after("daily", _at(2025, 1, 1, 8), _at(2027, 1, 7, 9)) == _at(2027, 1, 8, 8)          # off for years
+    assert parse_recurrence("monthly:last") == "monthly:31" and parse_recurrence("every:1d") == "daily"
+    for bad in ("monthly:0", "monthly:32", "yearly:02-30", "yearly:13-01", "every:0d", "every:99999h", "every:2000d"):
+        with pytest.raises(RecurrenceError):
+            parse_recurrence(bad)
+    words = {"monthly:1": "on the 1st of every month", "monthly:31": "on the last day of every month",
+             "monthly:12": "on the 12th of every month", "yearly:03-14": "every year on March 14", "every:2w": "every 2 weeks",
+             "every:3d": "every 3 days", "every:1h": "every hour", "every:1w": "every week",
+             "weekends": "every Saturday and Sunday"}
+    assert {k: reminders.describe_repeat(k) for k in words} == words
+
+
+def test_a_repeating_reminder_starts_on_a_day_that_counts(tmp_path):
+    store = ReminderStore(tmp_path / "r.json")
+    sat = _at(2027, 1, 9, 10)
+    assert store.add("post", sat + timedelta(hours=1), "weekdays", now=sat)[0].due_dt == _at(2027, 1, 11, 11)
+    # "every day at 8", said at 10: tomorrow, not straight away
+    assert store.add("pills", _at(2027, 1, 9, 8), "daily", now=sat)[0].due_dt == _at(2027, 1, 10, 8)
+    assert store.add("rent", _at(2027, 1, 9, 8), "monthly:1", now=sat)[0].due_dt == _at(2027, 2, 1, 8)
+    assert store.pop_due(sat) == []
+
+
+def test_changing_a_reminder(tmp_path):
+    store, now = ReminderStore(tmp_path / "r.json"), _at(2027, 1, 9, 10)
+    a, _ = store.add("dentist", _at(2027, 1, 10, 9), now=now, origin="phone", device=2)
+    got = store.change(a.id, now=now, due=_at(2027, 1, 12, 15), text="call the  dentist")
+    assert (got.id, got.text, got.due_dt, got.origin, got.device) == (a.id, "call the dentist", _at(2027, 1, 12, 15), "phone", 2)
+    with pytest.raises(ValueError):
+        store.change(a.id, now=now, due=_at(2027, 1, 1, 9))
+    with pytest.raises(ValueError):
+        store.change(a.id, now=now, skip=True)
+    assert store.change(99, now=now, text="x") is None and [r.text for r in store.all()] == ["call the dentist"]
+    b, _ = store.add("bins", _at(2027, 1, 11, 19), "weekly:monday", now=now)
+    assert store.change(b.id, now=now, skip=True).due_dt == _at(2027, 1, 18, 19)
+    assert store.change(b.id, now=now, repeat="every:2w").due_dt == _at(2027, 1, 18, 19)
+    assert store.change(b.id, now=now, repeat="once").repeat is None
+    c, _ = store.add("rent", _at(2027, 1, 15, 9), "monthly", now=now)
+    assert store.change(c.id, now=now, due=_at(2027, 1, 20, 9)).repeat == "monthly:20"
+
+
+def test_settings_changed_at_the_same_moment_both_stick(tmp_path):
+    path = tmp_path / "chronos.json"
+    threads = [threading.Thread(target=config.save_key, args=(f"k{i}", i, path)) for i in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert {f"k{i}": i for i in range(20)}.items() <= config.load(path).items()
 
 
 def test_store_add_dedupe_cancel(tmp_path):

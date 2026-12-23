@@ -57,6 +57,7 @@ def main() -> int:
         allow = data.setdefault("permissions", {}).setdefault("allow", [])
         for name in ("mcp__chronos__current_time", "mcp__chronos__list_reminders",
                      "mcp__chronos__set_reminder", "mcp__chronos__cancel_reminder",
+                     "mcp__chronos__change_reminder",
                      "mcp__chronos__show_on_screen", "mcp__chronos__memory_search",
                      "mcp__chronos__list_windows", "mcp__chronos__list_routines",
                      "mcp__chronos__pause_routine", "mcp__chronos__cancel_routine",

@@ -156,6 +156,7 @@ class Brain:
                 self._client = ClaudeSDKClient(options=self._options(resume))
                 await self._client.connect()
                 self.session_id = resume
+                self.trail.resumed = True
                 log(f"[brain] resumed session {resume[:8]}")
                 return True
             except Exception as e:

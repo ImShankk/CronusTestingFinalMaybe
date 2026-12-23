@@ -50,7 +50,7 @@ exactly this form so that it can expire: "- Staying at the flat (until 2026-08-3
 - Only reading and writing the vault{and_reminders} is allowed in this turn. Don't try anything else.
 End with one short line: what you recorded, or "nothing to record".
 
-TRANSCRIPT{omitted}
+TRANSCRIPT{part}
 {transcript}"""
 
 
@@ -69,7 +69,7 @@ def mark_done(t: float, path: Path | None = None, turns: int = 0) -> None:
     os.replace(tmp, p)
 
 
-def pending(since: float, directory: Path | None = None, limit: int = 400) -> list[dict]:
+def pending(since: float, directory: Path | None = None, limit: int = 200) -> list[dict]:
     """Turns after `since` that said something, oldest first."""
     return [t for t in history.recent(limit, directory)
             if float(t.get("t") or 0) > since and (t.get("you") or t.get("chronos"))
@@ -118,11 +118,11 @@ for things already done, or for anything {user} didn't actually commit to.
 
 def build_prompt(turns: list[dict], events: list[dict] | None = None, *, follow_ups: bool = False,
                  user: str = "") -> tuple[str, int]:
-    """(prompt, how many turns it covers). Each turn carries the permission
-    outcomes that happened during it (a turn is recorded when it ends, so an
-    event belongs to the first turn that ends after it). Newest turns win the
-    length budget; older ones that don't fit are marked done with the rest,
-    and the prompt says they were left out (they stay searchable)."""
+    """(prompt, how many turns it covers, from the first). Each turn carries
+    the permission outcomes that happened during it (a turn is recorded when
+    it ends, so an event belongs to the first turn that ends after it). A long
+    talk is done in parts, oldest first: what doesn't fit is for the next
+    checkpoint, right after this one."""
     events = sorted((e for e in events or [] if event_line(e)), key=lambda e: float(e.get("t") or 0))
     per_turn: list[list[str]] = [[] for _ in turns]
     trailing: list[str] = []
@@ -132,7 +132,7 @@ def build_prompt(turns: list[dict], events: list[dict] | None = None, *, follow_
             i += 1
         (per_turn[i] if i < len(turns) else trailing).append(event_line(e))
     blocks, used = [], 0
-    for t, evs in reversed(list(zip(turns, per_turn))):
+    for t, evs in zip(turns, per_turn):
         when = datetime.fromtimestamp(float(t.get("t") or 0)).strftime("%a %d %b, %I:%M %p")
         cut = " (cut off)" if t.get("interrupted") else ""
         modes = [x for x in evs if x.startswith("(permission mode")]       # said between turns
@@ -144,12 +144,10 @@ def build_prompt(turns: list[dict], events: list[dict] | None = None, *, follow_
             break
         blocks.append(block)
         used += len(block)
-    blocks.reverse()
-    if trailing:
+    n = len(blocks)
+    if trailing and n == len(turns):
         blocks.append("[after the last turn]\n" + "\n".join(trailing))
-    omitted = len(turns) - (len(blocks) - (1 if trailing else 0))
-    note = (f" ({omitted} earlier turn{'s' if omitted != 1 else ''} left out for length; "
-            f"they stay searchable with memory_search)") if omitted else ""
+    note = " (part of a longer conversation; the rest of it comes straight after this)" if n < len(turns) else ""
     fu = FOLLOW_UPS.format(user=user or "the person") if follow_ups else ""
-    return PROMPT.format(omitted=note, transcript="\n\n".join(blocks), follow_ups=fu,
-                         and_reminders=", and setting follow-ups," if follow_ups else ""), len(turns)
+    return PROMPT.format(part=note, transcript="\n\n".join(blocks), follow_ups=fu,
+                         and_reminders=", and setting follow-ups," if follow_ups else ""), n

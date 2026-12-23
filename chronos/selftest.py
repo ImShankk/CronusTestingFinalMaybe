@@ -17,7 +17,8 @@ import types
 ALWAYS_ASKED = [
     ("Bash", {"command": "rm -rf ~/Documents"}), ("PowerShell", {"command": "Remove-Item C:/x -Recurse"}),
     ("PowerShell", {"command": "winget install x"}), ("Bash", {"command": "git push"}),
-    ("PowerShell", {"command": "python -c \"import os\""}),
+    ("PowerShell", {"command": "python -c \"import os\""}), ("Bash", {"command": "cmd /c \"del /q x\""}),
+    ("Bash", {"command": "bash -c 'rm -rf x'"}), ("PowerShell", {"command": "Start-Process setup.exe"}),
     ("mcp__claude_ai_Gmail__send_message", {}), ("mcp__chronos__type_text", {}), ("mcp__chronos__click", {}),
     ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("mcp__chronos__use_window", {}),
     ("mcp__chronos__move_files", {}), ("mcp__chronos__forget", {}), ("mcp__chronos__put_back_forgotten", {}),

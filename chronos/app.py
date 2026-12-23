@@ -108,6 +108,7 @@ TOOL_LABELS = {
     "Task": "sending a helper", "Agent": "sending a helper",
     "TodoWrite": "planning", "mcp__chronos__set_reminder": "setting a reminder",
     "mcp__chronos__list_reminders": "checking reminders",
+    "mcp__chronos__change_reminder": "changing a reminder",
     "mcp__chronos__cancel_reminder": "cancelling a reminder",
     "mcp__chronos__show_on_screen": "putting it on screen",
     "mcp__chronos__current_time": "checking the time",
@@ -1006,7 +1007,7 @@ class Chronos:
                   if float(e.get("t") or 0) > since]
         prompt, n = checkpoint.build_prompt(turns, events, follow_ups=bool(self.cfg.get("follow_ups", True)),
                                             user=self.cfg.get("user_name") or "")
-        self.turn = asyncio.create_task(self.run_background(prompt, float(turns[-1]["t"]), n))
+        self.turn = asyncio.create_task(self.run_background(prompt, float(turns[n - 1]["t"]), n))
 
     # ---- routines and follow-ups ------------------------------------------------------
     def _present(self) -> bool:

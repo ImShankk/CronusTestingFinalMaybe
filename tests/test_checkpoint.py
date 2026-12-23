@@ -64,12 +64,19 @@ def test_permission_outcomes_are_placed_in_their_turns():
     assert "[after the last turn]\n(permission, high risk: delete y.txt: approved by voice)" in prompt
 
 
-def test_long_backlogs_keep_the_newest_turns():
+def test_a_long_talk_is_written_down_in_parts_and_none_of_it_is_skipped():
     now = time.time()
     turns = [{"t": now - 1000 + i, "you": f"turn {i} " + "x" * 800, "chronos": "ok"} for i in range(40)]
-    prompt, n = checkpoint.build_prompt(turns)
-    assert n == 40 and "turn 39" in prompt and "turn 0 " not in prompt
-    assert "left out for length" in prompt and len(prompt) < checkpoint.MAX_CHARS + 3000
+    events = [{"t": now - 961.5, "kind": "permission", "tier": "high", "what": "delete z.txt", "decision": "approved", "by": "voice"}]
+    seen, parts = [], 0
+    while turns:
+        prompt, n = checkpoint.build_prompt(turns, events)
+        assert 0 < n <= len(turns) and len(prompt) < checkpoint.MAX_CHARS + 4000
+        assert ("part of a longer conversation" in prompt) is (n < len(turns))
+        assert ("delete z.txt" in prompt) is (n == len(turns))       # it goes with the turn it happened in
+        seen += [i for i in range(40) if f"turn {i} " in prompt]
+        turns, parts = turns[n:], parts + 1
+    assert seen == list(range(40)) and parts == 3
 
 
 def test_done_marker_roundtrip(tmp_path):

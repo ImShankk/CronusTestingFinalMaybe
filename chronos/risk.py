@@ -259,15 +259,22 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
     (_p(r"\b(python[\d.]*|pythonw|py|node|deno|bun|ruby|perl|php|lua)(\.exe)?\b[\"']?"
         r"([^;&|]*\s-([a-z]{0,3}[cer]|p|-eval|-print)?(?=[\s'\"=]|$)|[^;&|]*<|\s+eval\b)"),
      "runs code written on the spot"),
-    # a command name broken up so it isn't recognisable: re`move-item, r''m, d^el
-    (_p(r"[a-z]`[a-z]|[a-z](''|\"\")[a-z]|[a-z]\^[a-z]"), "hides what it runs"),
+    (_p(r"\bsystem\s*\(|\bosascript\b|--(to-command|checkpoint-action|use-compress-program)\b|"
+        r"\b(vim?|nvim|emacs)\b[^;|]*\s(-c|--cmd|--eval|\+\S)|\bdocker\b[^;|]*\s(run|exec)\s"), "runs code written on the spot"),
+    # a command name broken up or renamed so it isn't recognisable: re`move-item, r''m, d^el, r${x}m, a variable, an alias
+    (_p(r"[a-z]`[a-z]|[a-z](''|\"\")[a-z]|[a-z]\^[a-z]|\$\{?ifs\b|[a-z]\$(\{\w*\}|[@*])|"
+        r"(^|[;&|]\s*)(\$\{?\w+\}?\s+[\w/.~*\"']|\$\()|"
+        r"(^|[;&|{(]\s*)(sal|nal|set-alias|new-alias|alias|doskey)\s"), "hides what it runs"),
     (_p(r"\[(system\.)?(?!io\.path\])(io|net|reflection|diagnostics|runtime|activator|appdomain|scriptblock|"
         r"management|microsoft\.win32|security)[\w.]*\]\s*::"), "works on files or programs through raw .NET code"),
     (_p(r"\b(runas|sudo|gsudo)\b|-verb\s+runas"), "asks for administrator rights"),
-    (_p(r"(^|[\s;&|(])(rm|rmdir|rd|del|erase|unlink|shred|sdelete)(\.exe)?(\s|$)|\b(remove-item|clear-content|"
-        r"clear-recyclebin|remove-itemproperty)\b|(^|[\s;&|(])ri\s|\bcipher(\.exe)?\s+/w|\bformat(\.com)?\s+[a-z]:|"
+    (_p(r"(^|[\s;&|(/\\])(rm|rmdir|rd|del|erase|unlink|shred|sdelete|trash(-put)?)(\.exe)?(\s|/[a-z]\b|$)|"
+        r"\b(remove-item|clear-content|clear-item|clear-eventlog|clear-recyclebin|remove-itemproperty)\b|(^|[\s;&|(])ri\s|"
+        r"\bcipher(\.exe)?\s+/w|\bformat(\.com)?\s+[a-z]:|\bwevtutil\s+(cl|clear-log)\b|"
         r"\bdiskpart\b|\bgit\s+rm\b|\bfind\b[^;|]*\s-delete\b|\brobocopy\b[^;|]*\s/(mir|purge|move?)\b|"
-        r"\b(truncate|rimraf)\s|\bdd\s[^;|]*\bof="), "deletes files"),
+        r"\b(truncate|rimraf)\s|\bdd\s[^;|]*\bof=|\.delete\w*\s*\(|(%|\bforeach(-object)?)\s+delete\b|\bprune\b|"
+        r"\b(mv|move|move-item|mi)\s[^;|]*\s(/dev/null|\$null|nul)\b|(^|[;&|]\s*)(:\s*)?>\s*[^\s&]|"
+        r"\b(drop\s+(table|database)|delete\s+from|truncate\s+table)\b"), "deletes files or data"),
     (_p(r"\bgit\s+(clean|reset\s+--hard|checkout\s+(--|\.)|restore|stash\s+(drop|clear)|filter-branch|rebase|"
         r"branch\s+-[dD]\b|tag\s+-d\b|push\s+.*(--force|-f\b|--delete|:)|(checkout|switch)\s+(-f\b|--force|"
         r"--discard-changes)|update-ref|reflog\s+(expire|delete)|gc\s+.*--prune)"), "rewrites or discards git history"),
@@ -280,20 +287,24 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
      "sends a web address from a command"),
     (_p(r"\b(pip3?|uv|npm|pnpm|yarn|choco|winget|scoop|apt(-get)?|brew|cargo|gem|conda|dotnet)\b[^;&|]*\s"
         r"(install|add|i|uninstall|remove|upgrade|update)\b|\b(install|uninstall|update)-(module|package|script)\b|"
-        r"\bmsiexec\b|\.msi\b|\badd-appxpackage\b"), "installs or removes software"),
+        r"\bmsiexec\b|\.msi\b|\badd-appxpackage\b|--(un)?install-extension\b|"
+        r"\b(npx|pnpx|bunx|uvx|pipx)\b|\b(npm\s+exec|(yarn|pnpm)\s+dlx|uv\s+tool)\b"), "installs or removes software"),
     (_p(r"\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|start-bitstransfer|bitsadmin|certutil\b.*-urlcache)\b"),
      "downloads from or sends to the internet"),
     (_p(r"\b(cmdkey|vaultcmd|get-storedcredential|convertfrom-securestring|export-pfxcertificate)\b|\.ssh\b|"
         r"\bid_(rsa|ed25519|ecdsa)\b|\.env\b|credentials?\.json|\.kdbx\b|\bsecrets?\b|\.(aws|azure|kube|gnupg|docker)\b|"
         r"\.(netrc|npmrc|pypirc|pgpass|git-credentials|pem|pfx|p12|ppk)\b|\blogin data\b|\blogins\.json|\buser data\b|"
-        r"(\benv:|[$%])\{?\w*(token|password|passwd|api_?key|credential)|"
+        r"(\benv:|[$%])\{?\w*(token|password|passwd|secret|(api|access|private)_?key|credential)|"
         r"\b(get-childitem|gci|dir|ls|get-item|gi|cat|gc)\s+[\"']?env:|^\s*(env|set|printenv)\s*$|[;&|]\s*(env|set|printenv)\s*($|[;&|])"),
      "touches stored credentials"),
-    (_p(r"(^|[\s;&|(])(send-mailmessage|ssh|scp|sftp|ftp|rsync|telnet)(\.exe)?(\s|$)|\bnet\s+use\b|"
+    (_p(r"(^|[\s;&|(])(send-mailmessage|ssh|scp|sftp|ftp|rsync|telnet|nc|ncat|netcat|socat)(\.exe)?(\s|$)|"
+        r"\bnet\s+use\b|\bhttp\.server\b|"
         r"\b(new-pssession|enter-pssession|invoke-command)\b"), "connects to another machine"),
-    (_p(r"\breg(\.exe)?\s+(add|delete|import|load|unload|copy|restore)\b|\b(set|new|remove|rename)-itemproperty\b|"
+    (_p(r"\breg(\.exe)?\s+(add|delete|import|load|unload|copy|restore)\b|\bregedit\b|\b(set|new|remove|rename)-itemproperty\b|"
         r"\bhk(lm|cu|cr|u|cc)[:\\]"), "changes the registry"),
-    (_p(r"\b(bcdedit|netsh|wmic|vssadmin|powercfg|dism|icacls|takeown|attrib|auditpol|secedit|gpupdate)\b|"
+    (_p(r"\b(bcdedit|netsh|wmic|vssadmin|powercfg|dism|icacls|takeown|attrib|auditpol|secedit|gpupdate|setx|manage-bde|"
+        r"fsutil|mountvol|odbcconf|rasdial|unblock-file)\b|\bnet\s+(stop|start|pause)\b|(^|[;&|]\s*)at\s+\d|"
+        r"\b(disable|enable|restart|remove|set)-(netadapter\w*|pnpdevice|dnsclient\w*)\b|"
         r"\bsc(\.exe)?\s+(config|delete|create|stop|start)\b|\b(set|new|stop|start|restart|remove)-service\b|"
         r"\bschtasks\b|\b(register|set|unregister)-scheduledtask\b|\bset-executionpolicy\b|\b(set|add|remove)-mppreference\b|"
         r"\b(set|new|remove|disable|enable)-netfirewall|\bnet\s+(user|localgroup|accounts|share)\b|"
@@ -301,10 +312,19 @@ SHELL_HIGH: list[tuple[re.Pattern, str]] = [
         r"\bcurrentversion\\run|start menu\\programs\\startup"), "changes system or security settings"),
     (_p(r"\b(shutdown|restart-computer|stop-computer|logoff|taskkill|stop-process|pkill|killall)\b|(^|[\s;&|])kill\s"),
      "stops programs or the computer"),
+    # the same as opening one (classify_open); a script can do anything
+    (_p(r"\b(start|start-process|saps|invoke-item|ii|explorer)\b[^;&|]*\.(exe|com|bat|cmd|ps1|vbs|js|msi|scr|lnk|jar|hta|pif)\b|"
+        r"(^|[;&|]\s*)[\"']?(\.{1,2}[\\/]\S*|[^\s\"']+\.(bat|cmd|ps1|vbs|sh|scr|pif))(?=[\s\"']|$)|"
+        r"(^|[;&|]\s*)(\.|source)\s+\S|\b(bash|sh|zsh|pwsh|powershell|cmd)(\.exe)?\b[^;&|]*[\w)]\.(sh|ps1|bat|cmd|vbs)\b"),
+     "runs a program or script file"),
     (_p(r"chronos\.json|claude(\.local)?\.md|agents\.md|\.mcp\.json|settings(\.local)?\.json|(^|[\s\"'\\/])\.claude\b|"
         r"\bchronos[\\/]\w+\.py|\b(gate|risk|approvals|trail|brain|tasks|update|desktop|server|phone|controls|files)\.py\b|"
         r"(^|[\s\"'=\\/])(state|face)[\\/]|\b(approvals|routines|tasks|phone|face|moves)\.json|\bpush_key\b|\brequirements\.txt|"
-        r"(^|[\s\"'\\/])\.git[\\/]|\.obsidian\b"), "touches Chronos's own permission rules"),
+        r"(^|[\s\"'\\/])\.git[\\/]|\.obsidian\b|"
+        # ...or the folder itself, moved, renamed or written into
+        r"(\b(cp|copy|xcopy|robocopy|mv|move|ren|rename|tee|touch|patch|install|(copy|move|rename|new|set)-(item|content)|"
+        r"add-content|out-file|sed|expand-archive|tar|unzip|git\s+apply)\b|>)[^;&|]*[\s\"'=\\/>](chronos|state|face|\.github)"
+        r"([\\/\s\"']|$)"), "touches Chronos's own permission rules"),
 ]
 
 
@@ -312,10 +332,36 @@ def classify_command(cmd: str) -> Risk:
     text = " ".join(str(cmd or "").split())
     if not text:
         return Risk(MEDIUM, "runs a command")
-    for pat, reason in SHELL_HIGH:
-        if pat.search(text):
-            return Risk(HIGH, reason)
+    for reading in (text, _bare(text)):
+        for pat, reason in SHELL_HIGH:
+            if pat.search(reading):
+                return Risk(HIGH, reason)
+    if any(_private(p) for p in _paths_in(text)):
+        return Risk(HIGH, "reads a file that can hold passwords or keys")
     return Risk(MEDIUM, "runs a command")
+
+
+def _paths_in(text: str) -> list[str]:
+    """The words of a command that could be files, with $env:X and %X% filled in."""
+    out = []
+    for quoted, word in re.findall(r"[\"']([^\"']+)[\"']|([^\s\"'|;&<>=()]+)", text)[:200]:
+        w = re.sub(r"\$env:(\w+)|%(\w+)%|\$(\w+)", lambda m: os.environ.get(m.group(1) or m.group(2) or m.group(3), m.group(0)),
+                   quoted or word, flags=re.I)
+        if re.search(r"[\\/.]", w) and "://" not in w and len(w) < 400:
+            out.append(w)
+    return out
+
+
+def _bare(text: str) -> str:
+    """The same command without what's wrapped around the words: quotes and
+    brackets (bash -c "rm x", {rm,x}), a folder (/bin/rm), a backslash (\\rm)
+    and .exe. What's in quotes may be only words, but a shell may run it too."""
+    t = re.sub(r"[\"'`{}()\[\],]+", " ", text)
+    t = re.sub(r"(?<!\S)\\(?=[a-z])", "", t, flags=re.I)
+    t = re.sub(r"(?<!\S)(?:[a-z]:)?[\\/](?:[\w. -]+?[\\/])*(?:s?bin|system32|syswow64)[\\/](?:windowspowershell[\\/]v[\d.]+[\\/])?(?=\w)",
+               "", t, flags=re.I)
+    t = re.sub(r"(?<=\w)\.(exe|com)(?=\s|$)", "", t, flags=re.I)
+    return re.sub(r"(^|[;&|]\s*)\s+", r"\1", " ".join(t.split()))
 
 
 # ---- connected accounts (MCP servers other than Chronos's own) -----------------
@@ -340,7 +386,8 @@ def changes_account(tool: str) -> bool:
 
 # ---- Chronos's own tools, including its hands on the computer ---------------------
 
-_CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_reminder", "show_on_screen",
+_CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_reminder", "cancel_reminder",
+                "show_on_screen",
                 "memory_search", "list_windows",
                 # routines: looking at them, pausing, deleting, or running one now
                 # (its steps are then judged one by one like any other turn's)
@@ -358,7 +405,10 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "cancel_remind
                 # everything about something (forget is the one that's asked)
                 "review_memory", "find_to_forget"}
 _PROGRAM_FILE = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|scr|pif|"
-                           r"cpl|jar|py|pyw|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll)$", re.I)
+                           r"cpl|jar|py|pyw|pyz|lnk|url|reg|inf|scf|appref-ms|application|gadget|ws|sys|dll|"
+                           r"mjs|cjs|wsc|sct|chm|ahk|sh|rb|pl|php|xll|docm|dotm|xlsm|xltm|pptm|potm|iso|img|vhdx?|"
+                           r"msix(bundle)?|appx(bundle)?|appinstaller|msu|cab|diagcab|settingcontent-ms|library-ms|"
+                           r"search-ms|theme|deskthemepack|command|desktop|appimage)$", re.I)
 
 
 def classify_open(ti: dict) -> Risk:
@@ -377,9 +427,11 @@ def classify_open(ti: dict) -> Risk:
             return Risk(MEDIUM, "opens a Settings page", True)
         return Risk(HIGH, "opens a kind of link I don't have a rule for", True)
     path = computer.resolve_path(target)
+    if _elsewhere(target) or _elsewhere(str(path)):          # before anything looks at it: see _elsewhere
+        return Risk(HIGH, "opens something on another machine", True)
     if ti.get("reveal"):
         return Risk(LOW, "shows a file in File Explorer", True)
-    if _PROGRAM_FILE.search(path.name):
+    if _PROGRAM_FILE.search(_plain(path.name)):
         return Risk(HIGH, "runs a program file", True)
     if path.is_dir():
         return Risk(LOW, "opens a folder", True)
@@ -494,7 +546,11 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str, trail=None) 
     if tool in _SHELL_TOOLS:
         return classify_command(str(ti.get("command", "")))
     if tool.startswith("mcp__"):
-        return classify_mcp(tool, ti)
+        r = classify_mcp(tool, ti)
+        if trail is not None and r.tier == MEDIUM and tool in (
+                "mcp__chronos__open", "mcp__claude-in-chrome__navigate"):
+            return trail.judge_opening(str(ti.get("target") or ti.get("url") or "")) or r
+        return r
     if tool in ("Task", "Agent"):
         return Risk(MEDIUM, "starts a helper agent")
     if tool in ("BashOutput", "TaskOutput", "ListMcpResourcesTool"):

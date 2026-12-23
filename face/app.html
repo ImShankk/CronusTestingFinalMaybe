@@ -621,7 +621,7 @@ async function loadReminders() {
     const { reminders } = await api("/api/reminders");
     $("remEmpty").style.display = reminders.length ? "none" : "block";
     $("remRows").innerHTML = reminders.map((r) => `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
-      <td class="muted">${esc(r.repeat || "")}</td><td style="text-align:right"><button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
+      <td class="muted">${esc(r.repeats ?? r.repeat ?? "")}</td><td style="text-align:right"><button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
     $("remRows").querySelectorAll("button").forEach((b) => b.onclick = async () => {
       if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Cancel"; }, 3000); return; }
       try { await api("/api/reminders/cancel", { id: +b.dataset.id }); toast("Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }

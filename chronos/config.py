@@ -9,6 +9,8 @@ from __future__ import annotations
 import copy
 import json
 import os
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -219,7 +221,10 @@ VOICE_DISCIPLINE = (
     "(a morning briefing, a weekly review, handling new downloads), use "
     "create_routine; the person approves it when asked. Use run_routine to "
     "run one now. A follow-up (set_reminder with follow_up) is for checking "
-    "in on something the person said they'd do. "
+    "in on something the person said they'd do. When a reminder has just rung "
+    "and they say 'snooze it' or 'ten more minutes', set it again for then "
+    "(ten minutes unless they say); to move, reword or skip one that's still "
+    "to come, change_reminder. "
     "HEADS-UPS: you also watch this PC and the calendars the person has added "
     "on the Heads-ups page (work shifts, for instance), and bring up changes, "
     "clashes and trouble by yourself. For what's coming up in those "
@@ -290,11 +295,23 @@ def _resolve_dir(p: str) -> str:
     return p
 
 
+def _settled(do):
+    """Windows says "access denied" while another part of Chronos (or a virus
+    scan) has the file open for a moment: wait for it."""
+    for attempt in range(25):
+        try:
+            return do()
+        except PermissionError:
+            if attempt == 24:
+                raise
+            time.sleep(0.02)
+
+
 def load(path: Path | None = None) -> dict:
     cfg = copy.deepcopy(DEFAULTS)
-    path = path or CONFIG_PATH
+    path = Path(path or CONFIG_PATH)
     try:
-        user = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        user = json.loads(_settled(path.read_bytes).decode("utf-8-sig"))
         if isinstance(user, dict):
             cfg.update({k: v for k, v in user.items() if not k.startswith("//")})
     except FileNotFoundError:
@@ -310,12 +327,19 @@ def load(path: Path | None = None) -> dict:
     return cfg
 
 
+_saving = threading.Lock()
+
+
 def save_key(key: str, value, path: Path | None = None) -> None:
     """Persist one setting, keeping everything else in the file as written.
     Used by spoken controls ("hands free" sticks for the next launch)."""
-    path = Path(path or CONFIG_PATH)
+    with _saving:                            # two settings changed at once must both stick
+        _save_key(key, value, Path(path or CONFIG_PATH))
+
+
+def _save_key(key: str, value, path: Path) -> None:
     try:
-        raw = path.read_bytes()
+        raw = _settled(path.read_bytes)
         data = json.loads(raw.decode("utf-8-sig"))
         if not isinstance(data, dict):
             raise ValueError("not a list of settings")
@@ -327,4 +351,4 @@ def save_key(key: str, value, path: Path | None = None) -> None:
     data[key] = value
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    _settled(lambda: os.replace(tmp, path))

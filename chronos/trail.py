@@ -30,6 +30,9 @@ WELL_KNOWN = ("wikipedia.org", "wikimedia.org", "wiktionary.org", "bbc.co.uk", "
               "developer.mozilla.org", "learn.microsoft.com", "support.microsoft.com", "support.apple.com",
               "support.google.com", "premierleague.com", "uefa.com", "fifa.com")
 MAX_FOUND = 3000
+# Looking something up on these: long, but it goes to them and nobody else.
+_LOOKUPS = re.compile(r"^(www\.|m\.)?(youtube\.com/(results|watch|playlist)|google\.[a-z.]{2,6}/(search|maps)|bing\.com/(search|maps)|"
+                      r"duckduckgo\.com/|open\.spotify\.com/|amazon\.[a-z.]{2,6}/s|wikipedia\.org/)(?=[/?]|$)|^duckduckgo\.com/\?", re.I)
 
 _LOCAL = re.compile(r"(^|\.)(localhost|local|internal|intranet|lan|home|corp|home\.arpa|ts\.net)$", re.I)
 _SAID = re.compile(r"(?<![@\w.-])(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(?![\w@-])", re.I)
@@ -87,6 +90,7 @@ class Trail:
         self.found: dict[str, None] = {}        # pages searches returned, oldest first
         self.said: set[str] = set()             # sites you named
         self.outside = ""                       # the first tool that brought in words from outside (risk.outside)
+        self.resumed = False                    # picked up from before a restart: what it read then isn't known
 
     def heard(self, text: str) -> None:
         """Something you said or typed (never a page's or an email's words)."""
@@ -102,6 +106,19 @@ class Trail:
             self.found[_norm(url)] = None
         while len(self.found) > MAX_FOUND:
             self.found.pop(next(iter(self.found)))
+
+    def judge_opening(self, url: str) -> Risk | None:
+        """Opening a page in your own browser is asked about once per site.
+        But once something from outside has been read, an address with a lot
+        packed into it may be that something talking: asked every time."""
+        url = url.strip()
+        if not (self.outside or self.resumed) or not re.match(r"https?:", url, re.I) or not carries(url):
+            return None
+        host = (urlsplit(url).hostname or "").lower()
+        if _norm(url) in self.found or _under(host, WELL_KNOWN) or _under(host, self.said) or \
+                _LOOKUPS.search(_norm(url)):
+            return None
+        return Risk(HIGH, "puts a lot of detail into a web address, which that site would see", True)
 
     def judge(self, url: str) -> Risk:
         try:

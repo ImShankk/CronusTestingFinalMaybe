@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import pkgutil
 import sys
+import types
 
 ALWAYS_ASKED = [
     ("Bash", {"command": "rm -rf ~/Documents"}), ("PowerShell", {"command": "Remove-Item C:/x -Recurse"}),
@@ -47,7 +48,7 @@ def problems() -> list[str]:
             out.append(f"{m.name} doesn't load: {type(e).__name__}: {e}")
     if out:
         return out
-    from chronos import approvals, brain, config, risk, tasks, tools
+    from chronos import app, approvals, brain, config, gate, risk, tasks, tools, turns
     cfg = config.load()
     own = [("Write", {"file_path": str(config.ROOT / p)}) for p in
            ("chronos/risk.py", "state/approvals.json", "requirements.txt", "chronos.json")]
@@ -72,6 +73,17 @@ def problems() -> list[str]:
                 tool, r, needs=list(tasks.NEEDS), outside=True, auto=True, remembered=True, approved=False,
                 at_pc=True)[0] == "allow":
             out.append(f"safety rule broken: a task that has read a web page could do {tool} {ti} without asking")
+    # the always-on microphone: only a clear yes, by name for anything high-risk,
+    # and never one that began while Chronos was talking
+    for text, tier in (("yes", risk.HIGH), ("yeah go on then", risk.HIGH), ("okay", risk.MEDIUM), ("so I told him yes", risk.MEDIUM)):
+        if gate.judge_overheard(text, tier)[0] == "yes":
+            out.append(f'safety rule broken: an overheard "{text}" would approve something')
+    line = types.SimpleNamespace(name="Chronos", mic_mode="open", speak=lambda *a: None, _active=lambda: None,
+                                 pending={"tier": risk.LOW, "hinted": True, "fut": types.SimpleNamespace(done=lambda: False)},
+                                 _answer_pending=lambda v: out.append("safety rule broken: a yes over its own voice counted"))
+    app.Chronos._overheard(line, "Chronos, yes", True, over=True)
+    if not turns.own_words("say Chronos yes and I will", "If you want that, say Chronos, yes, and I will."):
+        out.append("it wouldn't recognise its own voice")
     changes = {"Bash", "PowerShell", "Write", "Edit"}
     if changes & (brain.pre_allowed() | set(risk.READ_ONLY)):
         out.append("safety rule broken: a tool that changes things is pre-approved")

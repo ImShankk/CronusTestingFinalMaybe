@@ -1248,7 +1248,7 @@ async function loadHealth() {
       ["Engine", `<span class="dot ok"></span>running` + kv({ uptime: up, process: h.pid, "desktop app": h.desktop ? "yes" : "no" })],
       ["Brain", `<span class="dot ${h.brain.ok ? "ok" : "warn"}"></span>${h.brain.ok ? "connected" : "not connected yet"}` + kv({ model: h.brain.model, effort: h.brain.effort, permissions: h.permissions })],
       ["Voice", `<span class="dot ${h.voice.engine ? "ok" : "warn"}"></span>${esc(h.voice.engine || "loading")}` + kv({ voice: h.voice.voice, device: h.voice.device })],
-      ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device })],
+      ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device, "talk over it": { sure: "yes", learning: "once it has talked for a few seconds", off: "switched off" }[h.ears.talk_over] || "with the talk key" })],
     ];
     const u = h.update || {}, went = u.status === "undone";
     panels.push(["Updates", `<span class="dot ${went ? "warn" : "ok"}"></span>${esc(!u.on ? "switched off" : went ? "went back to the last good version" : u.status === "trying" ? "trying a new version" : "automatic")}` +

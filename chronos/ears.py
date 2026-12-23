@@ -4,12 +4,10 @@ Two ways to listen:
   record_held   push to talk: the mic opens when the key goes down and
                 closes when it comes up. Closed otherwise, so room audio and
                 Chronos's own voice can never trigger a turn.
-  listen_once   hands-free: always listening, voice activity detection
-                decides where an utterance starts and ends.
+  hands-free    always listening: turns.py, on the stream opened here.
 """
 from __future__ import annotations
 
-import collections
 import glob
 import os
 import sys
@@ -138,16 +136,16 @@ class Ears:
         return text
 
     # ---- capture ---------------------------------------------------------------
-    def _stream(self):
+    def stream(self, block: int = FRAME):
         import sounddevice as sd
         return sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
-                              blocksize=FRAME, device=self.mic)
+                              blocksize=block, device=self.mic)
 
     def record_held(self, is_held, max_s: float = 90.0, min_s: float = 0.3):
         """Record while is_held() is true. Returns float32 audio or None."""
         chunks = []
         t0 = time.time()
-        with self._stream() as stream:
+        with self.stream() as stream:
             while is_held() and time.time() - t0 < max_s:
                 data, _ = stream.read(FRAME)
                 block = data[:, 0].copy()
@@ -163,45 +161,3 @@ class Ears:
         if audio.size < RATE * min_s:
             return None
         return audio
-
-    def listen_once(self, gate=lambda: False, abort=lambda: False,
-                    max_s: float = 30.0, end_silence_ms: int = 750):
-        """Hands-free: block until one utterance is heard, return its audio.
-        gate() true = deaf for now (Chronos is talking). abort() true = give
-        up and return None (mode switched, shutting down)."""
-        import webrtcvad
-        vad = webrtcvad.Vad(2)
-        preroll = collections.deque(maxlen=10)
-        voiced_window = collections.deque(maxlen=10)
-        recording: list[np.ndarray] = []
-        silent = 0
-        end_frames = max(1, end_silence_ms // 30)
-        started = 0.0
-        with self._stream() as stream:
-            while True:
-                if abort():
-                    return None
-                data, _ = stream.read(FRAME)
-                block = data[:, 0].copy()
-                if gate():
-                    preroll.clear(); voiced_window.clear(); recording = []; silent = 0
-                    continue
-                if self.bus:
-                    self.bus.feed_mic(block)
-                pcm16 = (np.clip(block, -1, 1) * 32767).astype(np.int16).tobytes()
-                try:
-                    voiced = vad.is_speech(pcm16, RATE)
-                except Exception:
-                    voiced = False
-                if not recording:
-                    preroll.append(block)
-                    voiced_window.append(voiced)
-                    if sum(voiced_window) >= 7:
-                        recording = list(preroll)
-                        started = time.time()
-                        silent = 0
-                    continue
-                recording.append(block)
-                silent = 0 if voiced else silent + 1
-                if silent >= end_frames or time.time() - started > max_s:
-                    return np.concatenate(recording)

@@ -50,6 +50,7 @@ SETTINGS = {
     "voice": ("text", None, "Voice", "live"),
     "speed": ("number", [0.8, 1.5], "Speaking rate", "live"),
     "mic_mode": ("choice", ["ptt", "wake", "open"], "Microphone", "live"),
+    "talk_over": ("bool", None, "Hands-free: stop and listen when I talk over it", "live"),
     "ptt_key": ("text", None, "Talk key", "restart"),
     "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
     "thinking_tick": ("bool", None, "Tick while thinking", "live"),
@@ -472,7 +473,7 @@ class DesktopApi:
         if key == "keep_history_days":
             app._tidied = 0.0            # at the next quiet moment, not half a day from now
             return True
-        if key in ("search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
+        if key in ("talk_over", "search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
                    "computer_control", "screen_access", "heads_ups"):
             return True                  # read fresh from cfg each time
         return False
@@ -534,6 +535,14 @@ class DesktopApi:
             self._running = update.version()[:7]
         return self._running
 
+    def _talk_over(self) -> str:
+        """Can you interrupt by talking? "" (the microphone isn't always on),
+        "off", "learning" (it can't tell its own voice from yours yet), "sure"."""
+        h = self.app.hands_free
+        if h is None:
+            return ""
+        return h.state if self.app.cfg.get("talk_over", True) else "off"
+
     def _health(self):
         app = self.app
         eng = app.mouth.engine
@@ -541,8 +550,8 @@ class DesktopApi:
              "desktop": bool(os.environ.get("CHRONOS_DESKTOP")),
              "voice": {"engine": getattr(eng, "name", None), "voice": getattr(eng, "voice", None),
                        "device": getattr(eng, "device", None)},
-             "ears": {"mode": app.mic_mode, "model": app.cfg.get("stt_model"),
-                      "device": getattr(app.ears, "device", None) if app.ears else None},
+             "ears": {"mode": app.mic_mode, "talk_over": self._talk_over(), "model": app.cfg.get("stt_model"),
+                      "device": getattr(app.ears, "device_desc", None) if app.ears else None},
              "brain": {"model": app.cfg.get("model"), "effort": app.cfg.get("effort"), "ok": app.brain_ok},
              "permissions": app.cfg.get("permission_mode", "ask"),
              "reminders": len(app.store.all()), "routines": len(app.routines.all())}

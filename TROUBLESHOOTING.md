@@ -113,7 +113,22 @@ The brain re-aligns its message stream after every interruption, and rebuilds th
 
 By design. That phrase only covers ordinary changes (medium risk). Deleting, installing, downloading, sending, publishing, registry, system or security settings, credentials, and Chronos's own code and permission rules are high risk and are always asked; the question says why ("this one deletes files"). The tiers are fixed rules in `chronos/risk.py`. The full window's **Activity** page shows every decision, its tier, and who made it.
 
+## It doesn't stop when I talk over it
+
+- It's only for wake word mode and hands-free. With push to talk the microphone is closed: press the key, Esc or Stop.
+- Look at **Health**, under Ears. "Once it has talked for a few seconds" means it's still learning how its own voice sounds in your room, and it starts over whenever the microphone reopens. If it stays like that through a long answer, the log says "my own voice still gets through": see the next section.
+- In wake word mode, when it spoke up by itself, say its name or "stop".
+- Very loud speakers next to the microphone can drown you out. Turn them down a little, or move the microphone away.
+
+## It stops for no reason, or answers itself
+
+- If somebody else or a television is talking, that's what it heard. Say "wake word mode".
+- If it's quiet, its own voice is getting through. Look in the log for "heard my own voice". Sound effects on the speakers or microphone (Windows enhancements, a soundbar's "virtual surround") change the sound after Chronos has sent it, so switch those off first.
+- To go back to how it was, turn off **Settings > Hands-free: stop and listen when I talk over it**. It then doesn't listen while it's talking.
+
 ## Chronos ignores my "yes" in hands-free mode
+
+A yes that starts while Chronos is still talking never counts, because it could be its own voice. Let it finish asking, then say it.
 
 When the microphone is always on, anyone or anything in the room could say "okay". So a high-risk question needs its name: "Chronos, yes". Clicking Allow, the phone, and holding the talk key work as before. For ordinary questions say "yes" or "go ahead"; "okay" and "sure" aren't clear enough.
 

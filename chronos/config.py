@@ -84,6 +84,9 @@ DEFAULTS: dict = {
     #         ("Hey Chronos, ..."), then stays attentive for follow-ups.
     # "open": always listening, acts on everything it hears.
     "mic_mode": "ptt",
+    # In "wake" and "open": talk over Chronos and it stops to listen. Off, it
+    # can't hear you until it has finished (the talk key always cuts in).
+    "talk_over": True,
     "ptt_key": "right_ctrl",
     # Microphone by NAME ("" = system default). Names survive replugging;
     # indices don't.
@@ -183,6 +186,17 @@ VOICE_DISCIPLINE = (
     "in words first; when asked to do something, just make the tool call. "
     "Before a tool call that will take more than a moment, say a few words "
     "first (varied, never the same stock phrase) so the line isn't silent. "
+    "BEING INTERRUPTED is normal conversation. A note in brackets may say where "
+    "they cut you off: they heard nothing after that. Answer what they say "
+    "now, without apologising or starting your last answer again; if they "
+    "say go on, carry on from there. They change subject without announcing "
+    "it: if what they say isn't about the last thing, follow them, and don't "
+    "drag the old subject along. Not everything is a job: chat back when "
+    "they're chatting, answer when they're asking, and act only when they "
+    "want something done; if you can't tell which, ask in a few words. They "
+    "talk through a microphone, so a word that makes no sense was probably "
+    "misheard: go by what they most likely said, and check before acting on "
+    "it if it matters. "
     "MEMORY: for anything about earlier decisions, people, projects, "
     "preferences or past conversations, check with memory_search (then Read "
     "the note) instead of going on what's in context; if it isn't there, say "

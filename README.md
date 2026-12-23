@@ -8,7 +8,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 
 ## What it does
 
-- **Talks.** Push-to-talk (Right Ctrl), wake word ("Hey Chronos, ..."), or hands-free. Replies stream sentence by sentence and can be interrupted at any moment.
+- **Talks.** Push-to-talk (Right Ctrl), wake word ("Hey Chronos, ..."), or hands-free. Replies stream sentence by sentence and can be interrupted at any moment. With the microphone always on you just talk over it: it goes quiet, listens, and either answers you or carries on where it was.
 - **Works.** Reads, writes and searches files, runs commands, browses the web, and uses whatever accounts your Claude Code has connected (Gmail, Calendar, Docs and so on).
 - **Asks first, by risk.** Fixed rules in code sort every action into three tiers. Reading and memory notes never ask. Ordinary changes are asked out loud ("Quick check: I want to... Okay?") unless you've told it to stop asking. Deleting, installing, sending, system settings and the like are always asked, and the question says why ("this one deletes files"). Only a plain yes or a click approves, and every decision is logged. With the microphone always on, a high-risk question needs its name too: "Chronos, yes".
 - **Remembers.** An Obsidian-compatible vault of notes: who you are, what's open, a daily log. It searches the vault and every past conversation, by meaning as well as by words, before answering questions about the past, says so when something isn't there instead of guessing, and after a quiet spell writes a short checkpoint of the conversation into the vault on its own. You can look over what it has learned and where it came from, and tell it to forget anything.
@@ -142,7 +142,7 @@ These exact phrases control the session itself and never reach the model:
 | "cancel the task" / "cancel all tasks" | stop a background task, or everything running in the background |
 | "think harder" / "quick mode" | effort high / low |
 | "wake word mode" | listen for "Hey Chronos"; follow-ups within 20 s need no name (saved) |
-| "push to talk" / "hands free" | hold the key / act on everything heard (saved; hands-free wants headphones) |
+| "push to talk" / "hands free" | hold the key / act on everything heard (saved) |
 | "stop asking for permission", then "confirm" | ordinary changes go ahead without asking; high-risk ones are still asked (saved) |
 | "start asking again" | ask before every change (saved) |
 | "clear the session" / "compact the session" | fresh conversation / summarize to save context |
@@ -159,6 +159,7 @@ These exact phrases control the session itself and never reach the model:
 | `effort` | `low` | low keeps spoken replies quick |
 | `ptt_key` | `right_ctrl` | e.g. `f9`, `home`, `scroll_lock`, `right_alt` |
 | `mic_mode` | `ptt` | `wake` (say "Hey Chronos") or `open` (hands-free) |
+| `talk_over` | `true` | with the microphone always on: stop and listen when you talk over it. Off, it doesn't listen while it's talking |
 | `mic_device` | `""` | part of a mic's name to pin it; empty uses the Windows default |
 | `voice` | `bm_george` | Kokoro voice; first letter is the accent (`b` British, `a` American) |
 | `speed` | `1.15` | speaking rate inside the voice model (1.0 ≈ 165 words/min, 1.15 ≈ 185) |
@@ -183,6 +184,23 @@ These exact phrases control the session itself and never reach the model:
 | `face_port` | `8790` | the face's local port |
 
 Changes apply at the next start; spoken controls apply immediately.
+
+### Talking over it
+
+This is for wake word mode and hands-free. Push to talk stays the default, with the microphone closed until you hold the key.
+
+| You say, while it's talking | It |
+|---|---|
+| "stop", "wait", "hold on", "that's enough" | stops |
+| a question, a correction, a new subject | stops, and answers that. It knows where you cut it off, so "go on" works |
+| "right", "mm-hm", "okay", "wow" | pauses for a moment, then carries on |
+| "yes", over a question that needs permission | says it was still talking and waits for you to say it again. "No" counts at once |
+
+- **It learns your room first.** To hear you it has to take its own voice out of the microphone, and it needs a second or two of its own talking to learn how that sounds. Until then it can't be interrupted by voice; the key, Esc and the Stop button always work. **Health** shows when it's ready. With headphones there's nothing to learn.
+- **You can pause mid-thought.** It answers about half a second after a finished sentence, and waits longer after "I was thinking about the...".
+- **In wake word mode**, you can talk over an answer without its name. When it spoke up by itself (a reminder, say), other talk in the room doesn't stop it: use its name, or "stop".
+- **A television counts as people talking.** In hands-free mode it can interrupt and be answered. Wake word mode suits a noisy room better.
+- Sound is worked on in memory on this PC and never saved or sent. Only the words go to Claude, and only when they're meant for Chronos.
 
 ## How it works
 
@@ -249,7 +267,7 @@ Changes apply at the next start; spoken controls apply immediately.
 
 | Path | What lives there |
 |---|---|
-| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `mouth`, `speakable` (spoken forms), `keys`, `risk`, `gate`, `trail` and `approvals` (permissions), `update` and `selftest` (updates), `activity` (the action log), `memory` and `meaning` (search), `review` and `forget` (what it learned, and deleting it), `checkpoint`, `computer` (windows, apps, keyboard, mouse, screen), `controls` (buttons and fields by name), `files` (organising files), `tasks`, `routines`, `watch`, `calendars` and `health` (heads-ups), `presence`, `phone` (pairing, the phone's voice and requests), `webpush` (encrypted notifications), `qr`, `tailscale`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
+| `chronos/` | the engine: `app` (the loop), `brain`, `ears`, `turns` (whose turn it is to talk), `echo` (taking its own voice out of the microphone), `mouth`, `speakable` (spoken forms), `keys`, `risk`, `gate`, `trail` and `approvals` (permissions), `update` and `selftest` (updates), `activity` (the action log), `memory` and `meaning` (search), `review` and `forget` (what it learned, and deleting it), `checkpoint`, `computer` (windows, apps, keyboard, mouse, screen), `controls` (buttons and fields by name), `files` (organising files), `tasks`, `routines`, `watch`, `calendars` and `health` (heads-ups), `presence`, `phone` (pairing, the phone's voice and requests), `webpush` (encrypted notifications), `qr`, `tailscale`, `console`, `tools`, `reminders`, `history`, `server`, `api` (the full window's data), `bus`, `window`; and `desktop` (the desktop app) |
 | `face/` | the face and companion (`index.html`), the full window (`app.html`), and the icon |
 | `voicelab/` | the voice lab: engine runners, installer, audition page builder |
 | `templates/` | public starting points for `CLAUDE.md`, `AGENTS.md` and the vault |

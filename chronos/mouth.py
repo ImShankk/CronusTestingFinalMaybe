@@ -21,6 +21,7 @@ degrades instead of going mute.
 """
 from __future__ import annotations
 
+import collections
 import os
 import queue
 import re
@@ -158,6 +159,13 @@ class SapiEngine:
                 pass
 
 
+def _step_back(audio: np.ndarray, i: int) -> int:
+    """Where to carry on after being held at sample i: the quietest moment
+    from a second before that to a fifth of a second before."""
+    spots = range(max(0, i - RATE), max(1, i - RATE // 5), BLOCK // 2)
+    return min(spots, key=lambda j: float(np.square(audio[j:j + BLOCK]).sum()), default=0)
+
+
 def _output_paths(sd):
     """Windows' WASAPI path buffers about 25 ms of audio where the default
     MME path buffers about 95 ms: that difference is heard on every reply and
@@ -194,6 +202,10 @@ class Mouth:
         self._tick_pos = 0
         self._stop = threading.Event()
         self.on_drained = None            # called when the last utterance ends
+        self.played = None                # echo.Played, while the microphone is always on
+        self.saying = ""                  # the sentence you're hearing now...
+        self.said: collections.deque = collections.deque(maxlen=6)   # ...and the last few
+        self._held_until = 0.0
         self._stream = None
         threading.Thread(target=self._synth_loop, name="mouth-synth", daemon=True).start()
         threading.Thread(target=self._play_loop, name="mouth-play", daemon=True).start()
@@ -231,10 +243,29 @@ class Mouth:
             self._idle.clear()
             gen = self._gen
         self.bus.set_voice(True)
-        self._text_q.put((gen, text, on_start))
+
+        def begin():
+            self.saying = text
+            self.said.append(text)
+            if on_start is not None:
+                on_start()
+        self._text_q.put((gen, text, begin))
+
+    @property
+    def held(self) -> bool:
+        return time.monotonic() < self._held_until
+
+    def hold(self, seconds: float) -> None:
+        """Somebody's talking: stop where it is, ready to carry on. It wears
+        off by itself unless it's renewed, so nothing can leave it holding."""
+        self._held_until = max(self._held_until, time.monotonic() + seconds)
+
+    def release(self) -> None:
+        self._held_until = 0.0
 
     def stop(self) -> None:
         """Cut off mid-word and forget everything queued."""
+        self.release()
         with self._plock:
             self._gen += 1
             self._pending = 0
@@ -324,6 +355,9 @@ class Mouth:
 
     def _write(self, block: np.ndarray) -> None:
         stream = self._open()
+        played = self.played
+        if played is not None and stream is not None:
+            played.put(block, time.monotonic())       # so the microphone can tell this voice from yours
         if stream is None:
             time.sleep(block.size / RATE)
             return
@@ -347,7 +381,7 @@ class Mouth:
             try:
                 gen, audio, on_start = self._audio_q.get(timeout=0.005)
             except queue.Empty:
-                if self._ticking and not self.speaking:
+                if self._ticking and not self.speaking and not self.held:
                     end = self._tick_pos + IDLE_BLOCK
                     if end > self._tick.size:
                         self._tick_pos, end = 0, IDLE_BLOCK
@@ -356,6 +390,8 @@ class Mouth:
                 elif self._stream is not None:
                     self._write(silence)          # keep the device warm, no pops
                 continue
+            while self.held and gen == self._gen and not self._stop.is_set():
+                self._write(silence)              # you're talking: don't start on top of you
             if gen != self._gen:
                 continue
             if on_start is not None:
@@ -366,9 +402,17 @@ class Mouth:
             if audio is None:
                 self._finish_one(gen)
                 continue
-            for i in range(0, audio.size, BLOCK):
-                if gen != self._gen or self._stop.is_set():
-                    break
+            i, paused = 0, False
+            while i < audio.size and gen == self._gen and not self._stop.is_set():
                 block = audio[i:i + BLOCK]       # the last one may be short; no padding
+                if self.held:
+                    self._write(silence if paused else block * np.linspace(1, 0, block.size, dtype=np.float32))
+                    paused = True
+                    continue
+                if paused:                       # carry on from just before, between two words if there's a gap
+                    i, paused = _step_back(audio, i), False
+                    block = audio[i:i + BLOCK]
+                    block = block * np.linspace(0, 1, block.size, dtype=np.float32)
                 self.bus.feed_audio(block)
                 self._write(block)
+                i += BLOCK

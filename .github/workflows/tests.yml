@@ -40,7 +40,7 @@ jobs:
 
   # The parts that work real windows, on a real Windows desktop: a throwaway
   # window and folder of their own, nothing else. And the search by meaning
-  # with its real model.
+  # and hearing you over its own voice, with their real models.
   desktop:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -57,8 +57,8 @@ jobs:
         run: |
           grep -vi '^kokoro' requirements.txt > ci-requirements.txt
           python -m pip install -r ci-requirements.txt
-      - name: Real windows, real search model
+      - name: Real windows, real search and speech models
         env:
           CHRONOS_REAL_DESKTOP: "1"
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: python -u -m pytest tests/desktop -v -rA --durations=0 -o faulthandler_timeout=60

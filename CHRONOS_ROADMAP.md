@@ -137,13 +137,36 @@ order to delete notes, which it pointed out and didn't follow.
 Still to confirm on the real PC: the model's download, and how well it finds things in
 the real vault.
 
+### Phase 6: natural voice
+
+| Problem | Now |
+|---|---|
+| Hands-free couldn't hear you while it was talking, so only the key could stop it | Talk over it: it goes quiet, listens, and answers you or carries on |
+| Its own voice in the microphone made that unsafe | A filter on this PC takes its voice out. Until that's shown to work, it doesn't listen while talking |
+| Any sound over it would have ended the answer | "Right" and "mm-hm" don't. Neither do its own words, or other people when it spoke up by itself |
+| A pause to think ended your turn | It waits longer after an unfinished sentence, and joins the halves if you carry on before it answers |
+| After an interruption, Claude didn't know what you'd heard | It's told where you cut in, so "go on" carries on from there |
+| A yes could have been its own voice | One that starts while it's talking never approves anything, whatever the risk |
+| Health always showed the speech recognition's device as missing | It shows it, and whether it can be interrupted |
+
+No new packages, and nothing more on the graphics card: about 3% of one processor
+core while it talks, less when it's quiet.
+
+Tested with recorded speech in simulated rooms and simulated Windows sound devices,
+then with the running app at a virtual desk with its real voice and speech
+recognition, and rehearsed there with the real Claude program: a question in the
+middle of an explanation, "go on", and a change of subject.
+
+Still to confirm on the real PC: the real room, microphone and speakers. That's
+the part a simulation can't settle. If it misbehaves, one switch in Settings turns
+talking over it off.
+
 ## Next
 
 Each phase starts only when it's been agreed.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **6. Natural voice** | Interrupting by voice, better turn-taking | medium to large, high |
 | **7. Football** | Fixtures, results, comparisons and predictions, with facts kept apart from opinions | medium, low |
 | **8. Camera** | "What am I holding?", one picture at a time, on request | medium, low |
 
@@ -165,6 +188,10 @@ Each phase starts only when it's been agreed.
   OneDrive, backups. Nor what Anthropic keeps under the account's terms.
 - Search by meaning works best in English and sometimes offers something unrelated
   when there's no answer.
+- With an open microphone, a television or another person counts as somebody
+  talking. Chronos can't tell voices apart.
+- For its first second or two of talking after the microphone opens, it can't be interrupted by voice.
+- What it says on the phone can't be interrupted by voice; the phone's button does that.
 - The Windows fallback voice, used only when Kokoro can't start, needs
   sturdier handling of unusual punctuation.
 - Cards on the phone show raw `**bold**` marks.
@@ -193,6 +220,12 @@ Each phase starts only when it's been agreed.
   but once for a list of steps that belong together.
 - **Search by meaning sits beside the word search** and never replaces it: names and
   exact words are what it's worst at.
+- **Talking over it is off until it's proven, every time.** Not hearing you for a
+  moment is better than arguing with itself.
+- **Pause first, decide after.** The words take up to a second to recognise. Going quiet at once
+  feels right, and carrying on costs little.
+- **No separate model for "have you finished?"** One was tried, and it called most
+  mid-sentence pauses finished. The words themselves do better.
 - **Forgetting goes by your words.** What only means the same is offered, not picked.
 - **Files are moved by Chronos's own code, not by shell commands**, so what you
   approve is what happens and it can be undone.

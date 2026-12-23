@@ -10,7 +10,7 @@ Desktop app (desktop.py: windows, tray, updates)
   │  starts, watches and restarts the engine; talks to it over 127.0.0.1
   ▼
 Engine (app.py: one loop, one inbox)
-  ├─ in:    talk key + microphone (keys, ears) · typing · iPhone (phone)
+  ├─ in:    talk key or an open microphone (keys, turns, echo, ears) · typing · iPhone (phone)
   ├─ brain: one warm Claude Code session for the conversation (brain)
   ├─ beside it: up to two more sessions, for tasks and unattended routines (tasks, routines)
   ├─ watch: calendars and this PC, by plain rules, in a thread (watch, calendars, health)
@@ -38,9 +38,41 @@ same files. Claude Code's own permission prompts apply there.
 4. A tool call goes to the gate, and may stop there for your answer.
 5. Everything said is saved to history. Every decision goes to the activity log.
 
-New speech cancels the running turn, never a task. Memory checkpoints use the
+New speech cancels the running turn, never a task (with an open microphone, once
+its words show it was meant to: below). Memory checkpoints use the
 conversation's session when nothing else is happening and give way the moment
 you speak.
+
+## An open microphone
+
+For wake word mode and hands-free (`turns.HandsFree`, one audio thread and one
+that turns sound into words). Push to talk doesn't use any of it.
+
+```
+speakers ◀─ mouth ─ copy of what's played ─┐
+                                           ▼
+microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that speech? ─▶ turns.Listener
+   ─ somebody's talking ─▶ mouth.hold() ─ words ─▶ app._for_whom ─ "nod", "echo", "room" ─▶ mouth.release()
+                                                                 └ meant for Chronos ─▶ app._heard ─▶ the usual turn
+```
+
+- `echo.py` is an adaptive filter in numpy. It was measured against the two usual
+  libraries on recorded speech in simulated rooms, and heard people over loud
+  speakers more often than either. `Played` lines up what was played with
+  what was heard by one clock; `delay` measures how late the echo is.
+- `Voice` is the Silero model that comes with faster-whisper, on the processor.
+- Until the filter can take out its own voice (`Listener.sure`), nothing is
+  heard while Chronos talks. If it stops for nothing twice at the same spot, it
+  goes back to that.
+- `mouth.hold(seconds)` wears off by itself. Whatever breaks, Chronos can't be
+  left silent.
+- The end of a turn is a pause, shorter or longer depending on the words so far
+  (`unfinished`). If you go on after it has started thinking, and it hasn't said
+  or done anything yet, both halves become one turn (`_heard`, `joining`).
+- When you cut it off, the next message to Claude says what you'd heard (`_cut_off`).
+- Speech that began over its own voice is marked `over` all the way through.
+  `_overheard` never takes a yes from it, at any tier, nor the "confirm" that
+  switches questions off. A no always counts.
 
 ## Work beside the conversation
 
@@ -247,12 +279,15 @@ any "no" after taking it ─ git reset --keep to the last good version, skip thi
 changed), and can't start a real Claude session. `test_flow.py` runs a whole
 simulated session; `test_tasks.py` runs tasks with a scripted Claude through the
 real gate; `test_watch.py` replays days of changes, and `test_heads_up.py` has them
-said by the running app. GitHub runs all of them
-on Windows and Linux without PyTorch; the voice, the GPU and the phone are
-checked by hand.
+said by the running app. `test_natural_voice.py` plays recorded speech to the
+running app at a virtual desk (`virtual_desk.py`: speakers, a room and a microphone,
+in real time). GitHub runs all of them
+on Windows and Linux without PyTorch; the voice, the GPU, the phone and the
+real room are checked by hand.
 
 `tests/desktop` works real windows: a throwaway form, Notepad, Edge, File
 Explorer, and an app frozen on purpose. It also reads that PC's health and a public
-calendar, and downloads the search model to ask it known questions. An ordinary run skips it. GitHub runs it
+calendar, and downloads the search model to ask it known questions and the speech
+model to interrupt it. An ordinary run skips it. GitHub runs it
 on a spare Windows desktop (the `desktop` job); here it needs
 `CHRONOS_REAL_DESKTOP=1` and your hands off the keyboard for a minute.

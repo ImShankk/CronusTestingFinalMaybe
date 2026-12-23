@@ -10,7 +10,10 @@ from chronos.speech import normalize
 
 VERBS: dict[str, tuple[str, ...]] = {
     "stop":    ("stop", "stop talking", "be quiet", "quiet", "shush",
-                "cancel", "never mind", "nevermind", "hold on"),
+                "cancel", "never mind", "nevermind", "hold on", "stop stop", "please stop", "stop please",
+                "okay stop", "ok stop", "shut up", "enough", "thats enough", "wait", "wait wait", "wait a second",
+                "wait a minute", "hold on a second", "hold on a sec", "hang on", "hang on a second", "one second",
+                "one sec", "just a second"),
     # "stop" is only ever about what Chronos is saying or answering
     "canceltask":  ("cancel the task", "stop the task", "cancel that task", "stop that task", "cancel my task",
                     "stop my task", "cancel task", "stop task", "cancel the background task",
@@ -52,8 +55,11 @@ def is_quit(text: str, quit_phrases) -> bool:
     return any(n == normalize(q) for q in quit_phrases)
 
 
-# Whisper spells the name several ways; accept the ones that sound right.
-_WAKE = re.compile(r"^\s*(?:(?:hey|hi|hello|okay|ok|yo)[,\s]+)?(?:ch?ron[ou]s|kron[ou]s)(?![a-z])[\s,.!?:;-]*", re.I)
+# Whisper spells the name several ways; accept the ones that sound right. It
+# also runs the name into a word that starts with the same sound ("Chrono
+# stop"), and writes "Chrono's".
+_WAKE = re.compile(r"^\s*(?:(?:hey|hi|hello|okay|ok|yo)[,\s]+)?"
+                   r"(?:(?:ch?ron[ou]s|kron[ou]s|chromos|chrono['\u2019]s)(?![a-z])|chrono(?=\s+s))[\s,.!?:;-]*", re.I)
 
 
 def wake_split(text: str) -> tuple[bool, str]:

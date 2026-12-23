@@ -1,0 +1,134 @@
+"""A desk made of numbers: speakers, a room, a microphone, and people who talk.
+
+It stands in for `sounddevice`, in real time: what the app writes to the
+speakers comes back to the microphone late, through a room, along with
+whoever's talking. The timing (40 ms blocks, buffers on both sides) is what a
+Windows sound card does.
+"""
+import sys
+import threading
+import time
+import types
+
+import numpy as np
+
+from chronos.echo import _LOWPASS
+
+RATE = 16000
+
+
+def room(seconds: float = .25, seed: int = 0) -> np.ndarray:
+    """How a small room answers a click, at 24 kHz."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * 24000)) / 24000
+    h = rng.standard_normal(t.size) * np.exp(-6.9 * t / seconds) * .1
+    h[:40] = 0
+    h[60] += 1
+    return h / np.sqrt((h ** 2).sum())
+
+
+class Desk:
+    def __init__(self, echo: float = 1.0, out_s: float = .04, in_s: float = .03, answer=None, length_s: float = 120.0):
+        self.t0 = time.monotonic()
+        self.echo, self.out_s, self.in_s = echo, out_s, in_s
+        self.h = room() if answer is None else answer
+        self.air = np.zeros(int(length_s * 24000), np.float32)     # what the speakers play
+        self.near = np.zeros(int(length_s * RATE), np.float32)     # what people say
+        self.near += np.random.default_rng(1).standard_normal(self.near.size).astype(np.float32) * .001
+        self.w = 0
+        self.lock = threading.Lock()
+        self.broken = False
+        self.opened = 0
+
+    def now(self) -> float:
+        return time.monotonic() - self.t0
+
+    def talk(self, sound: np.ndarray, wait: float = 0.0) -> float:
+        """Somebody says this, starting now. Returns how long it takes."""
+        at = int((self.now() + wait) * RATE)
+        self.near[at:at + sound.size] += sound[:self.near.size - at]
+        return sound.size / RATE + wait
+
+    def loud(self, a: float, b: float) -> bool:
+        """Did anything come out of the speakers between these times?"""
+        return bool(np.abs(self.air[int(a * 24000):int(b * 24000)]).max(initial=0) > .01)
+
+    def silent_for(self) -> float:
+        """How long the speakers have been quiet."""
+        end = min(self.w, int(self.now() * 24000))
+        on = np.flatnonzero(np.abs(self.air[:end]) > .01)
+        return self.now() - (on[-1] / 24000 if on.size else 0)
+
+    # what the app sees as `sounddevice`
+    def module(self):
+        desk = self
+
+        class Out:
+            latency = desk.out_s
+
+            def __init__(self, **kw):
+                pass
+
+            def start(self):
+                pass
+
+            abort = close = start
+
+            def write(self, block):
+                x = np.asarray(block, np.float32).ravel()
+                with desk.lock:
+                    desk.w = max(desk.w, int((desk.now() + .002) * 24000))
+                    desk.air[desk.w:desk.w + x.size] = x[:max(0, desk.air.size - desk.w)]
+                    desk.w += x.size
+                    ahead = desk.w / 24000 - desk.now() - desk.out_s
+                if ahead > 0:
+                    time.sleep(ahead)
+                return False
+
+        class In:
+            def __init__(self, blocksize=480, **kw):
+                desk.opened += 1
+                if desk.broken:
+                    raise OSError("no such microphone")
+                self.m = int(desk.now() * RATE)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            @property
+            def read_available(self):
+                return 0 if desk.broken else max(0, int((desk.now() - desk.in_s) * RATE) - self.m)
+
+            def read(self, n):
+                while self.read_available < n:
+                    time.sleep(.002)
+                m, self.m = self.m, self.m + n
+                return desk.hear(m, n)[:, None], False
+
+        return types.SimpleNamespace(OutputStream=Out, InputStream=In, query_hostapis=lambda: [], query_devices=lambda: [])
+
+    def hear(self, m: int, n: int) -> np.ndarray:
+        # the speakers' samples reach the air out_s after they're written: `air` is laid out by when they're
+        # written, less what was already waiting, so it's the time they're heard
+        a, b = m // 2 * 3 - 48, m // 2 * 3 + n // 2 * 3 + 48
+        x = np.zeros(b - a + self.h.size)
+        lo = a - self.h.size
+        src = self.air[max(0, lo):max(0, b)]
+        x[x.size - src.size:] = src
+        y = np.convolve(x, self.h, "valid")[1:]
+        up = np.zeros(2 * y.size)
+        up[::2] = y
+        y = np.convolve(up, _LOWPASS, "same")[96:-96][::3][:n]
+        y = np.tanh(y * 1.5) / 1.5                    # small speakers
+        return (y * self.echo + self.near[m:m + n]).astype(np.float32)
+
+    def install(self, monkeypatch=None):
+        mod = self.module()
+        if monkeypatch:
+            monkeypatch.setitem(sys.modules, "sounddevice", mod)
+        else:
+            sys.modules["sounddevice"] = mod
+        return self

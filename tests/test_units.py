@@ -354,7 +354,7 @@ def test_with_no_zone_set_the_pcs_own_clock_changes_are_followed(monkeypatch):
     if hasattr(time_, "tzset"):
         try:
             with monkeypatch.context() as m:
-                m.setenv("TZ", "America/Edmonton")
+                m.setenv("TZ", "America/Denver")
                 time_.tzset()
                 hours = [datetime(2026, m, 15, 17, tzinfo=tz).utcoffset().total_seconds() / 3600 for m in (1, 7)]
                 shift = datetime(2026, 3, 10, 23, tzinfo=timezone.utc).astimezone(tz)

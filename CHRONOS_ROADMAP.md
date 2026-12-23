@@ -199,6 +199,10 @@ and the like can be remembered too. In return, a command that reaches another ma
 (`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary. So is reading or searching with a
 pattern that could be any file, where that reaches Chronos's own keys.
 
+It answers at once when you talk over it, also while the PC is busy. On Windows its
+listening could fall almost three seconds behind next to something heavy, and a real
+interruption soon after a false start was taken for its own voice. Both are fixed.
+
 It says once when 90% of your Claude plan's five hours or week is used, and Health shows both.
 
 And a note Chronos changed can be put back: the Memory page has what it said before each

@@ -111,6 +111,11 @@ with it.
   list it saw first, so to see a new one, everything has to let go of it at once:
   `mouth` and `ears` ask `let_go()` and open again. One look serves everyone waiting for
   it. It watches Windows' default devices.
+- numpy gives up its turn at any step on more than 500 numbers, even a copy, and beside a
+  busy thread on Windows it's about a millisecond before it gets it back. A window of
+  sound is 512. So `Echo.clean`, `Played.take` and `Listener.feed` work a row, or 256
+  samples, at a time (`echo.join`, `loudest`, `loudness`). Written the usual way they fell
+  2.9 seconds behind on GitHub's Windows; this way, 0.07. Keep to it there.
 - `sound.keep_up()` makes Python's threads take turns every 0.2 ms. By default a busy
   thread can hold the listening one up long enough that it falls behind and can't tell
   Chronos's voice from yours. The desk test runs beside a busy thread for that reason, and

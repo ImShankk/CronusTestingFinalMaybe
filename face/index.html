@@ -12,9 +12,9 @@
   :root {
     --bg0: #0b0a09; --bg1: #131210;
     --ink: #f1ebe0; --muted: rgba(241,235,224,.56); --faint: rgba(241,235,224,.3);
-    --gold: #d8ae62; --gold-soft: rgba(216,174,98,.15);    /* the accent: brass, like the icon */
-    --glass: rgba(19,18,16,.84); --edge: rgba(216,174,98,.22);
-    --accent: #d8ae62;
+    --gold: #f08bc6; --gold-soft: rgba(240,139,198,.15);    /* the accent: pink */
+    --glass: rgba(19,18,16,.84); --edge: rgba(240,139,198,.22);
+    --accent: #f08bc6;
     --display: "Cinzel", "Trajan Pro", Georgia, serif;
     --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
     --mono: "JetBrains Mono", Consolas, "Cascadia Mono", monospace;
@@ -75,10 +75,10 @@
   #said .prev { color: var(--muted); }
   #said.fade, #you.fade { opacity: 0; }
   #bar { margin-top: 16px; display: flex; gap: 10px; align-items: center; }
-  #ask { flex: 1; background: rgba(19,18,16,.7); border: 1px solid rgba(216,174,98,.18); color: var(--ink);
+  #ask { flex: 1; background: rgba(19,18,16,.7); border: 1px solid rgba(240,139,198,.18); color: var(--ink);
     border-radius: 999px; padding: 11px 18px; font: 16px var(--serif); outline: none; transition: border-color .3s, background .3s; }
   #ask::placeholder { color: var(--faint); font-style: italic; }
-  #ask:focus { border-color: rgba(216,174,98,.5); background: rgba(19,18,16,.92); }
+  #ask:focus { border-color: rgba(240,139,198,.5); background: rgba(19,18,16,.92); }
   .chips { margin-top: 10px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;
     font-family: var(--display); font-size: 9.5px; letter-spacing: .26em; color: var(--faint); }
   .chips b { color: var(--muted); font-weight: 400; }
@@ -95,7 +95,7 @@
   #perm .row { display: flex; gap: 10px; align-items: center; }
   #perm button { cursor: pointer; border-radius: 999px; padding: 8px 20px; font: 600 11px var(--display); letter-spacing: .2em;
     border: 1px solid var(--edge); background: transparent; color: var(--ink); }
-  #perm button.yes { background: #eda04f; color: #1e1407; border-color: #eda04f; }
+  #perm button.yes { background: #eda04f; color: #26091a; border-color: #eda04f; }
   #perm button:hover { filter: brightness(1.12); }
   #perm .hint { margin-left: auto; font-style: italic; color: var(--faint); font-size: 14px; }
 
@@ -107,7 +107,7 @@
   #rang .row { display: flex; gap: 8px; flex-wrap: wrap; }
   #rang button { cursor: pointer; border-radius: 999px; padding: 7px 14px; font: 600 10px var(--display); letter-spacing: .14em;
     border: 1px solid var(--edge); background: transparent; color: var(--ink); }
-  #rang button.done { background: var(--gold); color: #1e1407; border-color: var(--gold); }
+  #rang button.done { background: var(--gold); color: #26091a; border-color: var(--gold); }
   #rang button:hover { filter: brightness(1.12); } #rang button:disabled { opacity: .45; }
   #perm.on ~ #rang { display: none; }
 
@@ -482,7 +482,7 @@ function resize() {
 }
 addEventListener("resize", resize); resize();
 
-const PALETTE = { idle: [216, 174, 98], listening: [134, 199, 168], thinking: [236, 199, 127], speaking: [246, 222, 172] };
+const PALETTE = { idle: [240, 139, 198], listening: [134, 199, 168], thinking: [255, 173, 216], speaking: [255, 212, 234] };
 let shift = 0, col = PALETTE.idle.slice(), spinA = 0, spinB = 0, spinC = 0, orbit = 0, ripples = [], last = performance.now(), breath = 0;
 const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];

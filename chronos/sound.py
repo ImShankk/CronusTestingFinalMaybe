@@ -42,8 +42,9 @@ def keep_up() -> None:
 
 _cv = threading.Condition()
 _open = 0                # streams there are now
-_asking = False          # somebody's waiting for everyone to let go
+_asking = 0              # how many are waiting for everyone to let go
 _looked = -1e9           # when the list was last read
+_looks = 0               # how many times it has been
 _stale = False           # the default has changed since
 _watching = False
 
@@ -87,23 +88,25 @@ def using(make):
 
 def let_go() -> bool:
     """Time to close your stream and open it again?"""
-    return _asking or _stale
+    return bool(_asking) or _stale
 
 
 def look_again(timeout: float = 1.5) -> bool:
     """Read the list of devices again. Close your own stream first. True if
     it's worth trying again now: not if it was read a moment ago, or if
     somebody else is using theirs and didn't let go."""
-    global _asking, _looked, _stale
+    global _asking, _looked, _looks, _stale
     import sounddevice as sd
     with _cv:
         if not _stale and time.monotonic() - _looked < FRESH_S:
             return False
-        _asking = True
+        _asking, before = _asking + 1, _looks
         try:
-            if not _cv.wait_for(lambda: _open == 0, timeout):
+            if not _cv.wait_for(lambda: _looks != before or _open == 0, timeout):
                 return False
-            _stale, _looked = False, time.monotonic()
+            if _looks != before:
+                return True                      # somebody else just did
+            _stale, _looked, _looks = False, time.monotonic(), _looks + 1
             sd._terminate()
             sd._initialize()
             return True
@@ -111,7 +114,7 @@ def look_again(timeout: float = 1.5) -> bool:
             log(f"[sound] couldn't read the list of devices again: {e!r}")
             return False
         finally:
-            _asking = False
+            _asking -= 1
             _cv.notify_all()
 
 

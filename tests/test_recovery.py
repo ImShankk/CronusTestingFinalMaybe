@@ -649,6 +649,33 @@ def test_a_new_default_moves_the_voice_and_the_microphone(devices):
     assert sound._open == 0
 
 
+def test_one_look_serves_everyone_who_was_waiting_for_it(devices):
+    """The voice and the microphone both notice a new default. The second used
+    to start the sound system again as well, or wait for the first to let go."""
+    held, got = sound.opened(devices.OutputStream), []
+    sound._stale = True
+    both = [threading.Thread(target=lambda: got.append(sound.look_again()), daemon=True) for _ in range(2)]
+    for t in both:
+        t.start()
+    _wait(lambda: sound._asking == 2)
+    sound.closed(held)
+    for t in both:
+        t.join(5)
+    assert got == [True, True] and devices.fresh == 1
+    assert not sound.let_go()
+
+
+def test_giving_up_waiting_does_not_let_go_for_somebody_else(devices):
+    held, got = sound.opened(devices.OutputStream), []
+    slow = threading.Thread(target=lambda: got.append(sound.look_again(5)), daemon=True)
+    slow.start()
+    _wait(lambda: sound._asking == 1)
+    assert sound.look_again(.05) is False and sound.let_go()
+    sound.closed(held)
+    slow.join(5)
+    assert got == [True] and devices.fresh == 1 and not sound.let_go()
+
+
 def test_the_microphone_is_looked_for_again(devices):
     from chronos.ears import Ears
     devices.known = False                                 # it was plugged in after Chronos started

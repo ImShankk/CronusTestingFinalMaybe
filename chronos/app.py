@@ -1637,8 +1637,8 @@ class Chronos:
         why it isn't. Asked on the microphone's thread while Chronos holds its
         breath, so it only looks. What wasn't said over Chronos goes on to
         _heard, which decides as it always has."""
-        if turns.own_words(text, " ".join(self.mouth.pc.said)):
-            return "echo"
+        if over and turns.own_words(text, " ".join(self.mouth.pc.said)):
+            return "echo"                        # (once it has finished, it's you repeating it back)
         called, rest = console.wake_split(text)
         if not over or self.pending or called or turns.hush(text) \
                 or console.is_quit(text, self.cfg["quit_phrases"]):

@@ -425,6 +425,7 @@ def test_who_may_interrupt(_chronos):
             assert app._for_whom("You've got two sports this week.", True) == "echo"
             for always in ("Stop.", "Phrono stop.", "Chrono Stop.", "Chronos, what about Friday?", "Goodbye Chronos."):
                 assert app._for_whom(always, True) == ""
+            assert app._for_whom("I've got two shifts this week?", False) == ""        # said back to it, once it's finished
             assert app._for_whom("So anyway I told him", False) == ""      # not over it: _heard decides, as before
     app.answering, pc.saying = True, "Want me to move it?"
     assert app._for_whom("Yeah.", True) == ""                              # an answer, not a nod
@@ -555,6 +556,19 @@ def test_stumbling_over_itself_ends(voice):
         h.listener.feed = lambda *a, s=s: [("start", s), ("gone", s)] if not s.dropped else []
         h.hear(np.zeros(512, np.float32))
     assert "echo" in gone and not h.listener.sure
+
+
+def test_it_hears_nothing_while_the_phone_talks_or_the_key_is_down(voice):
+    mouth = types.SimpleNamespace(speaking=False, hold=lambda s: None, release=lambda: None, played=None)
+    x = alone("who")
+    for deaf in (True, False):
+        started = []
+        voice.reset()
+        h = turns.HandsFree(types.SimpleNamespace(bus=None, transcribe=lambda s: ""), mouth, judge=lambda t, o: "",
+                            on_said=None, on_start=started.append, deaf=lambda: deaf, voice=voice)
+        for i in range(0, x.size, 512):
+            h.hear(x[i:i + 512])
+        assert started == ([] if deaf else [False])
 
 
 def test_it_says_in_the_log_when_it_cannot_be_interrupted(voice, monkeypatch):

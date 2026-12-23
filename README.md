@@ -198,7 +198,7 @@ This is for wake word mode and hands-free. Push to talk stays the default, with 
 
 - **It learns your room first.** To hear you it has to take its own voice out of the microphone, and it needs a second or two of its own talking to learn how that sounds. Until then it can't be interrupted by voice; the key, Esc and the Stop button always work. **Health** shows when it's ready. With headphones there's nothing to learn.
 - **You can pause mid-thought.** It answers about half a second after a finished sentence, and waits longer after "I was thinking about the...".
-- **In wake word mode**, you can talk over an answer without its name. When it spoke up by itself (a reminder, say), other talk in the room doesn't stop it: use its name, or "stop".
+- **In wake word mode**, you can talk over an answer without its name. When it spoke up by itself (a reminder, say), other talk in the room only makes it pause for a moment: to stop it, use its name, or say "stop".
 - **A television counts as people talking.** In hands-free mode it can interrupt and be answered. Wake word mode suits a noisy room better.
 - Sound is worked on in memory on this PC and never saved or sent. Only the words go to Claude, and only when they're meant for Chronos.
 

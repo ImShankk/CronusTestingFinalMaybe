@@ -219,6 +219,43 @@ def _aims_at_secrets(glob: str) -> bool:
         and not hits(("notes.md", "main.py", "data.json", "readme")))
 
 
+def _globs(value) -> list[str]:
+    """The patterns in a search's `glob`: spaces and commas separate them, except in {braces}."""
+    return [g.replace("\\", "/") for g in re.findall(r"(?:\{[^}]*\}|[^\s,{])+", str(value or ""))]
+
+
+def _names(glob: str, rel: str) -> bool:
+    """Does this search pattern name `rel` ("state", or "Chronos/state")? As
+    .gitignore reads them: without a /, it's about the last part alone."""
+    if glob.startswith("!"):
+        return False
+    anywhere, glob = "/" not in glob.rstrip("/"), glob.strip("/")
+    out, i = "", 0
+    while i < len(glob):
+        for piece, means in (("**/", "(?:.*/)?"), ("**", ".*"), ("*", "[^/]*"), ("?", "[^/]"), ("{", "(?:"), ("}", ")"), (",", "|")):
+            if glob.startswith(piece, i):
+                out, i = out + means, i + len(piece)
+                break
+        else:
+            m = re.compile(r"\[[^\]/]+\]").match(glob, i)
+            out += m[0].replace("[!", "[^") if m else re.escape(glob[i])
+            i = m.end() if m else i + 1
+    try:
+        return re.fullmatch(out, rel.rsplit("/", 1)[-1] if anywhere else rel, re.I) is not None
+    except re.error:
+        return True                          # can't tell
+
+
+def _opens_state(path: str, globs: list[str]) -> bool:
+    """A search from further up passes state/ by, because git ignores it. Not
+    if its pattern names that folder ("*" does): that comes first."""
+    state = ROOT / "state"
+    if not inside(state, path) or _norm(path) == _norm(state):
+        return False
+    rel = os.path.relpath(_norm(state), _norm(path)).replace("\\", "/")
+    return not (ROOT / ".git").exists() or any(_names(g, rel) for g in globs)
+
+
 def classify_look(tool: str, ti: dict) -> Risk:
     """Reading and searching files. Names are never private here; contents can be."""
     secret = Risk(HIGH, "reads a file that can hold passwords or keys")
@@ -230,10 +267,9 @@ def classify_look(tool: str, ti: dict) -> Risk:
     if tool == "Grep":
         path = str(ti.get("path") or ROOT)
         globs = [g.replace("\\", "/").rsplit("/", 1)[-1] for g in re.split(r"[\s,{}]+", str(ti.get("glob") or "")) if g]
-        if _private(path) or any(_aims_at_secrets(g) for g in globs):
+        if _private(path) or any(_aims_at_secrets(g) for g in globs) or _opens_state(path, _globs(ti.get("glob"))):
             return secret
-        # its own keys are in state/, and what it was told to forget: there, only its logs and conversations.
-        # A search from further up passes that folder by (.gitignore)
+        # its own keys are in state/, and what it was told to forget: there, only its logs and conversations
         if _norm(path) == _norm(ROOT / "state") and not (globs and all(
                 g.lower().endswith((".jsonl", ".log", ".txt", ".md")) for g in globs)):
             return secret

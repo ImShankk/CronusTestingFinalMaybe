@@ -196,7 +196,8 @@ uncommon names right about three times in four, where it was one in five.
 It asks less for things that only look. A yes to `Get-Process` now covers it with a sort or
 a filter after it, which is how it's nearly always written, and `find`, `df`, `nvidia-smi`
 and the like can be remembered too. In return, a command that reaches another machine
-(`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary.
+(`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary. So is reading or searching with a
+pattern that could be any file, where that reaches Chronos's own keys.
 
 It says once when 90% of your Claude plan's five hours or week is used, and Health shows both.
 

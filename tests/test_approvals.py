@@ -75,7 +75,7 @@ def test_looking_and_cutting_it_down_is_remembered(c, what):
     "sort --output=b.txt a.txt", "sort a.txt /o b.txt", "sort --compress-program=notepad a.txt", "date -s tomorrow",
     "date 01-01-2020", "nvidia-smi -pl 100", "nvidia-smi --gpu-reset", "nvidia-smi -i 0 -r", "ls | sort -o b.txt", "ls | uniq a b.txt",
     # the insides of a whole folder, or the environment, can hold keys
-    "grep -rn key .", "grep -Rn key state", "grep --recursive key .", "rg -uu key .", "rg --hidden key", "rg --no-ignore key", "rg key state",
+    "grep -rn key .", "grep -Rn key state", "grep --recursive key .", "rg -uu key .", "rg --hidden key", "rg --no-ignore key", "rg key -g '*'", "rg -lg '*' key", "rg --glob '*' key", "rg --iglob=* key", "rg key state",
     "findstr /s token *.json", "findstr /si token *", "Get-ChildItem -Recurse | Select-String key", "ls | sls key", "diff -r state x",
     "ps e", "ps auxe", "ps aux e", "Get-CimInstance Win32_Environment", "Get-CimInstance -Query 'select * from Win32_Environment'",
     "Get-Process | Select-Object -ExpandProperty StartInfo", "Get-Process | Where-Object {$_.StartInfo}",

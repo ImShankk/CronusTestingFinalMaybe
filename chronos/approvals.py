@@ -58,7 +58,7 @@ _NOT_ONLY = {"find": r"\s-(exec|ok|delete|fprint|fls|files0)|^find(\.exe)?\s+(/\
              "tail": r"\s(-\w*f|--f|--retry)",
              # ...or to print whatever is in a whole folder, which can hold keys (Chronos's own are in state/)
              "grep": r"\s(-\w*r|--(r|deref))", "diff": r"\s(-\w*r|--r)", "findstr": r"\s/\w*s.*(\*\.(?!txt|md|csv|log|py)|\*[\s\"']|\*$)",
-             "rg": r"\s(--(pre|hostname-bin|no-ignore|hidden|unrest|search-z)|-\w*[u.z]|\S*\bstate\b)",
+             "rg": r"\s(--(pre|hostname-bin|no-ignore|hidden|unrest|search-z)|-\w*[gu.z]|--i?glob|\S*\bstate\b)",
              "ps": r"\s(?!(aux|-ef|-e|-a|-f)(\s|$))\S"}
 # These print what's in a file. A name with a * in it can turn out to be any file at all,
 # Chronos's own keys too (st*/f*.json), so only ordinary documents may be named that way.

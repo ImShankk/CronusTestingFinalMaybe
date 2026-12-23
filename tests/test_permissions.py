@@ -5,7 +5,9 @@ always asks, in every mode; background work can't do anything past low.
 Every decision lands in the action log, with secrets masked."""
 import asyncio
 import os
+import shutil
 import socket
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -134,6 +136,41 @@ def test_ways_around_the_command_rules_are_high(c, why):
     r = cmd(c)
     assert r.tier == "high", c
     assert why in r.reason, (c, r.reason)
+
+
+# (pattern, does a search from the main folder with it go into state/?)
+SEARCHES = [("", 0), ("*.json", 0), ("**/*.json", 0), ("*.md", 0), ("**/*.py", 0), ("chronos/**", 0), ("tests/*.py", 0), ("s*.py", 0),
+            ("!*.md", 0), ("*.{ts,tsx}", 0), ("notes*", 0), ("*.json *.md", 0),
+            ("*", 1), ("**", 1), ("**/*", 1), ("*a*", 1), ("{s*,f*}", 1), ("s* f*", 1), ("s*,f*", 1), ("st?te f*", 1), ("[s]tate face*", 1),
+            ("state face.json", 1), ("STATE *", None), ("/state face*", 1), ("**/s*/ *.json", 1), ("[!a]* !*.md", 1), ("*.md *te *.json", 1)]
+
+
+@pytest.mark.parametrize("glob, opens", SEARCHES)
+def test_a_search_that_opens_the_private_folder_asks(glob, opens):
+    """A search goes by .gitignore, which keeps it out of state/. A pattern that
+    names the folder comes before that, and "*" names everything."""
+    if opens is not None:
+        assert tier("Grep", {"pattern": "token", "path": str(ROOT), "glob": glob}) == ("high" if opens else "low")
+        assert tier("Grep", {"pattern": "token", "glob": glob}) == ("high" if opens else "low")
+    up = str(ROOT.parent)
+    if tier("Grep", {"pattern": "token", "path": up}) == "low":
+        assert (tier("Grep", {"pattern": "x", "path": up, "glob": glob}) == "high") == bool(opens and "/state" != glob.split()[0] or opens is None)
+    if glob in ("*", "**/*", "*.json", "/state face*"):
+        assert tier("Grep", {"pattern": "token", "path": str(ROOT / "chronos"), "glob": glob}) == "low"
+
+
+@pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
+def test_the_search_program_agrees(tmp_path):
+    """What it really does with those patterns."""
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "face.json").write_text("token")
+    (tmp_path / ".gitignore").write_text("state/\n")
+    (tmp_path / ".git").mkdir()
+    for glob, opens in SEARCHES:
+        each = [a for g in risk._globs(glob) for a in ("--glob", g)]
+        p = subprocess.run(["rg", "-l", "token", *each, "."], cwd=tmp_path, capture_output=True, text=True)
+        assert ("face.json" in p.stdout) <= any(risk._names(g, "state") for g in risk._globs(glob)), glob
+        assert opens is None or ("face.json" in p.stdout) == bool(opens), glob
 
 
 @pytest.mark.parametrize("c", [

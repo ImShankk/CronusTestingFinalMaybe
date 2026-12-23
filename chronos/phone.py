@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import itertools
 import json
 import queue
 import secrets
@@ -34,6 +33,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from chronos import activity, history, webpush
+from chronos.bus import numbers
 from chronos.log import log
 from chronos.reminders import LockedJson
 
@@ -122,7 +122,7 @@ class Devices(LockedJson):
                 p["fails"] += 1
                 self._write(data)
                 left = PAIR_FAILS - p["fails"]
-                raise PairError("That code isn't right." + (f" {left} tries left." if left else
+                raise PairError("That code isn't right." + (f" {left} {'try' if left == 1 else 'tries'} left." if left else
                                                             " The code has stopped working; make a new one."))
             p["uses"] += 1
             token = secrets.token_urlsafe(32)
@@ -209,7 +209,7 @@ class PhoneVoice:
         self._idle = threading.Event()
         self._idle.set()
         self._q: queue.Queue = queue.Queue()
-        self._seq = itertools.count(1)
+        self._seq = numbers()
         self.clips: deque[dict] = deque(maxlen=40)
         self._stop = threading.Event()
         threading.Thread(target=self._loop, name="phone-voice", daemon=True).start()
@@ -555,5 +555,5 @@ class PhoneApi:
             "coming": s["reminders"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
             "clips": app.phone_voice.clips_after(clip_seq),
             "phone_turn": app.mouth.target == "phone",
-            "brain": app.brain_ok, "name": app.name,
+            "brain": app.brain_ok, "name": app.name, "pages": s["info"].get("pages", ""),
         }

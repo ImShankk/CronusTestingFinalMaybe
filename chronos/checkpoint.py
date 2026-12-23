@@ -26,6 +26,7 @@ STATE_FILE = STATE_DIR / "checkpoint.json"
 MIN_TURNS = 3                 # fewer than this waits for more...
 STALE_HOURS = 6               # ...unless they've been waiting this long
 MAX_CHARS = 14000             # transcript budget per checkpoint
+RANG = ("reminder", "follow-up")      # sources of history entries that are only a reminder going off
 TURN_CHARS = 900              # per side of one turn
 
 PROMPT = """[BACKGROUND MEMORY CHECKPOINT. Nobody is listening and nothing you write is spoken. \
@@ -77,6 +78,9 @@ def pending(since: float, directory: Path | None = None, limit: int = 200) -> li
 
 
 def due(turns: list[dict], now: float | None = None) -> bool:
+    """Reminders going off are there so that an answer to one makes sense;
+    they're nothing to write down by themselves."""
+    turns = [t for t in turns if t.get("source") not in RANG]
     if len(turns) >= MIN_TURNS:
         return True
     now = time.time() if now is None else now

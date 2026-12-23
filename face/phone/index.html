@@ -360,6 +360,8 @@ const $ = s => document.querySelector(s);
 const H = { "X-Chronos-Phone": "1", "Content-Type": "application/json" };
 const standalone = !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
 let me = null, pushKey = "", version = -1, lastClip = 0, firstState = true, histUpTo = 0, polling = null;
+let pages = "";                                    // which version of this page the PC had when it opened
+let missed = false, hiddenAt = 0;                  // out of touch long enough to have missed something
 let soundOn = localStorage.getItem("sound") !== "0";
 let busy = false, phoneTurn = false, userName = "";
 const seenCaps = new Map(), seenCards = new Set();
@@ -494,15 +496,20 @@ function dayLine(t) {
   if (label !== lastDay) { lastDay = label; const el = document.createElement("div"); el.className = "day"; el.textContent = label; $("#feed").appendChild(el); }
 }
 async function loadHistory() {
-  $("#feed").innerHTML = ""; lastDay = "";
+  let turns;
   try {
-    const r = await fetch("/phone/history?limit=40", { credentials: "same-origin" });
-    const turns = (await r.json()).turns || [];
+    const r = await fetch("/phone/history?limit=40", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) return false;
+    turns = (await r.json()).turns || [];
+  } catch (_) { return false; }
+  const stay = histUpTo && !atBottom() ? $("#feed").scrollTop : -1;      // reading back: leave you where you are
+  $("#feed").innerHTML = ""; lastDay = ""; seenCaps.clear(); seenCards.clear();
+  try {
     for (const t of turns) {
       dayLine(t.t);
-      const own = /^\((routine|task)\) (.*)$/s.exec(t.you || "");      // something Chronos brought to you
+      const own = /^\((routine|task|heads-up|reminder|follow-up)\) ?(.*)$/s.exec(t.you || "");      // something Chronos brought to you
       if (t.you && !own) bubble("you", t.you, t.source === "phone" ? "" : "on the PC", t.source === "phone" ? "" : "desk");
-      if (t.chronos) bubble("chronos", t.chronos, own ? own[2] : "", own ? (own[1] === "task" ? "list" : "sun") : "");
+      if (t.chronos) bubble("chronos", t.chronos, own ? own[2] : "", own ? ({ task: "list", "heads-up": "bell" }[own[1]] || "sun") : "");
       histUpTo = Math.max(histUpTo, t.t || 0);
     }
     if (!turns.length) {
@@ -513,10 +520,12 @@ async function loadHistory() {
       $("#feed").appendChild(e);
     }
   } catch (_) {}
+  if (stay >= 0) { $("#feed").scrollTop = stay; return true; }
   scrollDown(true);
   // the book face can arrive after the first layout and make it taller
   if (document.fonts) document.fonts.ready.then(() => scrollDown(true));
   setTimeout(() => scrollDown(true), 450);
+  return true;
 }
 function addCard(c) {
   if (seenCards.has(c.seq)) return; seenCards.add(c.seq);
@@ -632,6 +641,10 @@ async function poll() {
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
       $("#offline").classList.add("hidden");
+      if (missed && await loadHistory() !== false) missed = false;      // only the last few lines come with the state
+      if (s.pages && pages && s.pages !== pages && s.state === "idle" && !s.pending && !ta.value && !holding && !playing())
+        return location.reload();                    // Chronos was updated on the PC
+      pages = pages || s.pages || "";
       version = s.version;
       for (const c of s.clips || []) {
         if (c.seq <= lastClip) continue;
@@ -644,15 +657,17 @@ async function poll() {
       if (e.name === "AbortError") { version = -1; continue; }
       $("#offline").classList.remove("hidden");
       $("#status").textContent = "offline";
+      missed = true;
       await sleep(3000);
     }
   }
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    hiddenAt = Date.now();
     fetch("/phone/hidden", { method: "POST", headers: H, body: "{}", keepalive: true, credentials: "same-origin" }).catch(() => {});
     restartPoll();
-  } else { version = -1; restartPoll(); }
+  } else { if (Date.now() - hiddenAt > 60000) missed = true; version = -1; restartPoll(); }
 });
 
 // ---- typing --------------------------------------------------------------------------------

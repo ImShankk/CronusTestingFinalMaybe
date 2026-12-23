@@ -250,6 +250,7 @@ if (VIEW === "companion") {
 const S = { state: "idle", level: 0, bands: new Array(32).fill(0), voice: false, mic: 0, info: {}, captions: [],
             cards: [], pending: null, reminders: [], activity: "", tz: "", screen_at: 0, ts: 0 };
 const NB = 32, disp = new Float32Array(NB);       // what's drawn: eased toward S.bands every frame
+let pages = "";                                   // which version of this page Chronos had when it opened
 let env = 0, micEnv = 0, voiceGlow = 0, online = !LIVE ? false : true, lastOk = performance.now(), everOnline = false;
 
 async function poll() {
@@ -258,6 +259,9 @@ async function poll() {
     const r = await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } });
     const j = await r.json();
     if (j.locked) await askApp();
+    const now = (j.info || {}).pages;
+    if (now && pages && now !== pages && !$("ask").value) return location.reload();      // Chronos was updated
+    pages = pages || now || "";
     Object.assign(S, j);
     lastOk = performance.now();
     render();

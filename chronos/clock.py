@@ -53,6 +53,17 @@ def zone(name: str | None) -> tzinfo:
     return _ThisPC()
 
 
+def known(name: str) -> bool:
+    """Is this the name of a time zone? (Blank is: this PC's own.)"""
+    if not name or ZoneInfo is None:
+        return True
+    try:
+        ZoneInfo(name)
+        return True
+    except Exception:
+        return False
+
+
 def now(tz: tzinfo) -> datetime:
     return datetime.now(tz)
 

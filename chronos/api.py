@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (activity, approvals, calendars, clock, files, forget, health, history, memory, qr, review, routines,
+from chronos import (activity, approvals, calendars, clock, files, forget, health, history, keys, memory, qr, review, routines,
                      tailscale, tasks, update, watch)
 from chronos.config import STATE_DIR, save_key
 
@@ -131,6 +131,16 @@ def coerce(key: str, value):
         raise ApiError(400, f"one of {', '.join(opts)}")
     if key == "voice" and not valid_voice(v):
         raise ApiError(400, "a Kokoro voice like bm_george, or up to three of one accent joined by commas")
+    if key == "timezone" and not clock.known(v):
+        raise ApiError(400, "not a time zone I know; they look like Europe/London or America/New_York")
+    if key == "ptt_key":
+        try:
+            keys.resolve(v)
+        except ValueError:
+            raise ApiError(400, "not a key I know; try right_ctrl, right_alt, f9, home or scroll_lock")
+        except Exception:                    # the keyboard can't be reached just now: take their word for it
+            pass
+        return v or "right_ctrl"
     return v
 
 

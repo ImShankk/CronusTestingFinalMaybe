@@ -38,6 +38,7 @@ DNS-rebinding door.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -65,9 +66,22 @@ LESSER = ("/card", "/dismiss", "/show", "/quit")      # all the token in face.js
 REOPEN = ("Chronos needs reopening", "Quit Chronos from its icon by the clock, then open it again.")
 
 
+def pages() -> str:
+    """Changes when the pages do. One left open while Chronos was updated sees
+    that by it, and loads itself again."""
+    h = hashlib.sha256()
+    for f in (FACE_DIR / "app.html", FACE_DIR / "index.html", PHONE_DIR / "index.html"):
+        try:
+            h.update(f.read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
 class FaceServer:
     def __init__(self, bus, port: int, on_input=None, publish: bool = True):
         self.bus = bus
+        bus.set_info(pages=pages())
         self.port = port
         self.on_input = on_input or (lambda *a: None)
         # publish=False (the demo) keeps state/face.json pointing at the real face

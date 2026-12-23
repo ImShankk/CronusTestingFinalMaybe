@@ -515,11 +515,22 @@ function show(v) {
 document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b.dataset.v));
 
 /* ---------- live state (same feed as the face) ---------- */
+let pages = "";        // which version of this page Chronos had when it opened
+function updated() {   // Chronos was updated: load the new page, unless you're in the middle of something
+  const now = (S.info || {}).pages, el = document.activeElement;
+  if (!now || !pages || now === pages) { pages = pages || now || ""; return false; }
+  if ($("ask").value || /^(INPUT|TEXTAREA|SELECT)$/.test(el && el !== $("ask") ? el.tagName : "")
+      || (openNote && $("noteText").value !== openNote.text)) return false;
+  try { sessionStorage.setItem("view", view); } catch (e) { /* it opens on the conversation */ }
+  location.reload();
+  return true;
+}
 let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "";
 async function poll() {
   try {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
     if (S.locked) { const had = TOKEN; await askApp(); if (TOKEN !== had) show(view); }     // now load for real
+    if (updated()) return;
     renderLive();
   } catch (e) { $("live").textContent = "Chronos is restarting…"; }
   setTimeout(poll, 250);
@@ -594,7 +605,7 @@ async function loadHistory() {
       const d = day(t.t);
       if (d !== lastDay) { html += `<div class="day">${esc(d)}</div>`; lastDay = d; }
       const tools = (t.tools || []).map((x) => `<span class="tool">${esc(toolChip(x))}</span>`).join("");
-      const own = /^\((routine|task)\) (.*)$/s.exec(t.you || "");      // something Chronos brought to you
+      const own = /^\((routine|task|heads-up|reminder|follow-up)\) ?(.*)$/s.exec(t.you || "");      // something Chronos brought to you
       const asked = own ? `<div class="meta"><span class="chip" style="margin-left:0">${own[1]}</span><span>${esc(own[2])}</span></div>`
         : `<div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>`;
       html += `<div class="turn">${asked}
@@ -1276,7 +1287,9 @@ function tick() { $("clock").textContent = new Date().toLocaleString([], { weekd
 setInterval(tick, 10000); tick();
 setInterval(() => { if (view === "chat") loadHistory(); else if (view === "health") loadHealth(); }, 5000);
 setInterval(() => { if (view === "watch") loadWatch(false); }, 10000);
-unlock().then(() => { poll(); show("chat"); });
+let first = "chat";
+try { first = sessionStorage.getItem("view") || first; sessionStorage.removeItem("view"); } catch (e) { /* no storage */ }
+unlock().then(() => { poll(); show(TITLES[first] ? first : "chat"); });
 </script>
 </body>
 </html>

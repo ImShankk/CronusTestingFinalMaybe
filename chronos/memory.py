@@ -223,8 +223,8 @@ def conversation_chunks(path: Path) -> list[tuple[str, str]]:
         except ValueError:
             continue
         you, said = str(turn.get("you") or "").strip(), str(turn.get("chronos") or "").strip()
-        if not (you or said) or turn.get("source") == "checkpoint":
-            continue
+        if not (you or said) or turn.get("source") in ("checkpoint", "reminder", "follow-up"):
+            continue                         # the same reminder every day would crowd out what was said about it
         try:
             at = datetime.fromtimestamp(float(turn.get("t"))).strftime("%I:%M %p").lstrip("0")
         except (TypeError, ValueError, OSError):

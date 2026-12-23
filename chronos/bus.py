@@ -41,12 +41,19 @@ def spectrum(block: np.ndarray) -> np.ndarray:
     return np.clip((db + 62.0) / 44.0, 0.0, 1.0).astype(np.float32)
 
 
+def numbers():
+    """Numbers for messages, cards and sounds. They start from the clock, so
+    the next run never uses one again: a page left open while Chronos
+    restarts tells what's new by them."""
+    return itertools.count(int(time.time() * 1000))
+
+
 class Bus:
     def __init__(self, info: dict | None = None):
         self._lock = threading.Lock()
         self._changed = threading.Condition(self._lock)
-        self.version = 0              # bumped on every change a phone would show
-        self._seq = itertools.count(1)
+        self._seq = numbers()
+        self.version = next(self._seq)      # bumped on every change a phone would show
         self.state = "idle"
         self.activity = ""
         self.level = 0.0
@@ -142,13 +149,15 @@ class Bus:
             pass
 
     # ---- conversation --------------------------------------------------------
-    def caption(self, who: str, text: str, final: bool = True) -> int:
+    def caption(self, who: str, text: str, final: bool = True, ts: float | None = None) -> int:
+        """`ts`: when it belongs, if that isn't now. A phone leaves out what's
+        older than the history it has just loaded."""
         with self._lock:
             self._bump()
             self._busy_at = time.time()
             seq = next(self._seq)
             self.captions.append({"seq": seq, "who": who, "text": plain(text) if who == "chronos" else text,
-                                  "final": final, "ts": time.time()})
+                                  "final": final, "ts": ts or time.time()})
             return seq
 
     def update_caption(self, seq: int, text: str, final: bool = False) -> None:

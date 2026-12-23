@@ -74,6 +74,7 @@ class SpokenCaption:
 
     def __init__(self, bus):
         self.bus = bus
+        self.at = time.time()                 # it belongs to this turn, though it's only heard later
         self.seq = None
         self.parts: list[str] = []
         self._lock = threading.Lock()
@@ -82,9 +83,13 @@ class SpokenCaption:
         with self._lock:
             self.parts.append(text)
             if self.seq is None:
-                self.seq = self.bus.caption("chronos", text)
+                self.seq = self.bus.caption("chronos", text, ts=self.at)
             else:
                 self.bus.update_caption(self.seq, " ".join(self.parts), final=True)
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(("?", ".", "!")) else text + "."
 
 
 @dataclass
@@ -886,9 +891,11 @@ class Chronos:
     def _catch_up(self) -> None:
         """At launch: whatever was handed over just before Chronos restarted."""
         for t in reversed(history.recent(8)):
-            if t.get("source") not in ("routine", "task", "heads-up") or time.time() - float(t.get("t") or 0) > 12 * 3600:
+            src = t.get("source")
+            if src not in ("routine", "task", "heads-up", *checkpoint.RANG) or time.time() - float(t.get("t") or 0) > 12 * 3600:
                 break
-            self.told.insert(0, f"{t.get('you', '')}: {t.get('chronos', '')}"[:3000])
+            about = "" if src in checkpoint.RANG else f"{t.get('you', '')}: "
+            self.told.insert(0, f"{about}{t.get('chronos', '')}"[:3000])
 
     # ---- tasks: longer jobs beside the conversation (tasks.py) -----------------------------
     def _asked(self) -> tuple[str, dict]:
@@ -1613,7 +1620,7 @@ class Chronos:
                 self._remind(rem, due, now=now, to=to, where=where, notify=notify, phone_push=phone_push)
             except Exception as e:           # it's been taken off the list, so it has to be said somehow
                 log(f"[reminder] #{rem.id} couldn't go the usual way ({e!r}); saying it here")
-                self.speak(f"Reminder: {rem.text}.", to="pc")
+                self.speak(f"Reminder: {_sentence(rem.text)}", to="pc")
         try:
             self.bus.set_reminders(await asyncio.to_thread(self.upcoming, now))
         except Exception:
@@ -1634,11 +1641,10 @@ class Chronos:
     def _remind(self, rem, due, *, now, to: str, where: str, notify: bool, phone_push: bool) -> None:
         late = (now - due).total_seconds() > 600
         if rem.kind == FOLLOW_UP:
-            line = f"Following up: {rem.text}"
-            line += "" if line.endswith(("?", ".", "!")) else "."
+            line = f"Following up: {_sentence(rem.text)}"
         else:
-            line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {rem.text}."
-                    if late else f"Reminder: {rem.text}.")
+            line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {_sentence(rem.text)}"
+                    if late else f"Reminder: {_sentence(rem.text)}")
         self.bus.set_alert(rem.text)
         self.told.append(line)
         kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
@@ -1680,9 +1686,29 @@ class Chronos:
                 # the app's open, but it may have its sound off, or just have been put away
                 self.notify(kind, self.name, line, tag=f"reminder-{rem.id}", only=self._push_target(self.phone_device))
                 how = "phone + notified"
+        history.record(f"({kind})", line, [], source=kind)        # so it's in the conversation, on every screen
         log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
 
     # ---- listeners (threads) -----------------------------------------------------
+    def _start_talk_key(self) -> None:
+        from chronos.keys import TalkKey
+        want = str(self.cfg.get("ptt_key") or "right_ctrl")
+        try:
+            try:
+                self.key = TalkKey(want)
+            except ValueError as e:              # there's no such key: one that works beats none
+                log(f"[keys] {e}; using right ctrl")
+                self.key = TalkKey("right_ctrl")
+                self.cfg["ptt_key"] = "right_ctrl"
+                self.bus.set_info(ptt_key="right_ctrl")
+                self.bus.card("Talk key", f"There's no key called \u201c{want}\u201d, so hold the right Ctrl key to talk. "
+                                          f"The talk key can be changed in Settings.")
+            threading.Thread(target=self._key_thread, name="talk-key", daemon=True).start()
+        except Exception as e:
+            log(f"[keys] talk key unavailable: {e!r}")
+            self.bus.card("Talk key", "The talk key isn't working, so typing or hands-free is the way to talk to me for "
+                                      "now. Restarting Chronos usually brings it back.")
+
     def _key_thread(self) -> None:
         while not self.stopping.is_set():
             pressed = self.key.wait_press(timeout=0.5)
@@ -1905,12 +1931,7 @@ class Chronos:
                  asyncio.create_task(self.routine_loop()), asyncio.create_task(self.watch_loop()),
                  asyncio.create_task(self.memory_loop())]
         if self.ears is not None:
-            from chronos.keys import TalkKey
-            try:
-                self.key = TalkKey(self.cfg.get("ptt_key", "right_ctrl"))
-                threading.Thread(target=self._key_thread, name="talk-key", daemon=True).start()
-            except Exception as e:
-                log(f"[keys] talk key unavailable: {e!r}")
+            self._start_talk_key()
             if self.mic_mode in ("open", "wake"):
                 self.set_mic_mode(self.mic_mode)
         if sys.stdin and sys.stdin.isatty():

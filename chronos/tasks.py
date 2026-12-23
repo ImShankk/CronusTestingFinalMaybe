@@ -621,7 +621,7 @@ class Manager:
         left = [s["text"] for s in t.steps if s["status"] not in ("done", "skipped")]
         rows = [("Changed", t.did), ("Went wrong", run.failed), ("Not allowed", run.refused),
                 ("Steps not marked done", left)]
-        return "\n".join(f"- {name}: {_listed(items, 20)}" for name, items in rows if items)
+        return "\n".join(f"- {name}: {_listed(list(dict.fromkeys(items)), 20)}" for name, items in rows if items)
 
     async def _turn(self, run: Run, prompt: str) -> tuple[bool, str, str]:
         """One turn, picked up again if the connection drops."""

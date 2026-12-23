@@ -275,6 +275,8 @@ memory_search ─┬ words: SQLite full text, best match first ─────�
   given to routines at all: an email can't talk its way into deleting your notes.
   Claude can't read `state/forgotten`.
 - A new place that stores what was said needs a line in `forget.scrub`.
+- A new session is started with `Chronos._start_afresh`, never `brain.restart(fresh=True)` alone: a
+  reply still being said belongs to the old one, and cutting it off must not hand its words to the new one.
   `test_forgotten_words_are_in_no_file_at_all` searches every file for them.
 
 **Undoing a change.** Writing to memory never asks, so `earlier.py` keeps what a note said

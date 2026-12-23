@@ -4,6 +4,7 @@ from."""
 import asyncio
 import time
 
+import numpy as np
 import pytest
 
 from chronos import activity, approvals, brain, forget, gate, history, log, meaning, memory, review, risk, tasks, tools
@@ -71,7 +72,9 @@ def forgetful(app, about):
 
 # ---- by voice ---------------------------------------------------------------------------------
 
-def test_forgetting_by_voice_asks_shows_and_leaves_no_trace(world, tmp_path):
+@pytest.mark.parametrize("over", [False, True])
+def test_forgetting_by_voice_asks_shows_and_leaves_no_trace(world, tmp_path, over):
+    """`over`: you talk over "nothing about Zebedee is left". What you cut off isn't passed on either."""
     forgetful(world, "Zebedee")
     live = session(tmp_path, "live", "sdk-py", "forget everything about zebedee", time.time())
 
@@ -83,9 +86,17 @@ def test_forgetting_by_voice_asks_shows_and_leaves_no_trace(world, tmp_path):
         q = world.pending
         assert q["tier"] == "high" and "Zebedee climbs on Fridays" in q["detail"] and "what's up with Zebedee" in q["detail"]
         assert world.vault.joinpath("Friends.md").read_text().count("Zebedee") == 1       # nothing's gone yet
+        if over:
+            await until(lambda: not world.mouth.speaking)
+            world.mouth.engine.synth = lambda text: iter([np.full(24000 * 3, .05, np.float32)])
         world._from_thread("typed", "yes")
         await until(lambda: world.fresh and not world.forgot)                              # the conversation starts afresh
         await until(lambda: not live.exists())
+        if over:
+            await until(lambda: any("is left" in c for c in captions(world)))
+        else:
+            await until(lambda: not world.mouth.speaking)
+        assert world.mouth.speaking == over
         world._from_thread("typed", "hello again")
         await until(lambda: len(world.brain.asked) == 3 and world._quiet())
         assert "forgotten because they asked" in world.brain.asked[-1] and "Zebedee" not in world.brain.asked[-1]

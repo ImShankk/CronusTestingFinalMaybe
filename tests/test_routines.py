@@ -368,9 +368,13 @@ def _routine(a, **kw):
 
 
 def _run(a, coro):
+    from test_flow import until
+
     async def go():
         a.loop = asyncio.get_running_loop()
-        return await coro()
+        out = await coro()
+        await until(lambda: not a.mouth.speaking)       # a caption only shows once its sentence is heard
+        return out
     try:
         return asyncio.run(go())
     finally:

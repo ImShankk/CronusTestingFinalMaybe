@@ -131,7 +131,7 @@ def test_full_voice_line(chronos):
         await until(lambda: app.bus.snapshot()["pending"] is not None)
         pending = app.bus.snapshot()["pending"]
         assert pending["what"] == "create x.txt"
-        assert any("Quick check: I want to create x.txt" in t for t in captions(app))
+        await until(lambda: any("Quick check: I want to create x.txt" in t for t in captions(app)))
         app._from_thread("permit", pending["id"], True)
         await until(lambda: any(t.endswith("Done.") for t in captions(app)))
         assert app.brain.decisions[-1].behavior == "allow"

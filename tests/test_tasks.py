@@ -631,7 +631,7 @@ def test_its_question_waits_for_a_quiet_moment_and_takes_only_an_answer(app, mon
         assert app.pending is None and not any("About" in c for c in captions(app))     # it doesn't cut in
         app._from_thread("interrupt")
         await until(lambda: app.pending is not None)
-        assert any(c.startswith("About \u201cTidy up\u201d.") and "create plan.txt" in c for c in captions(app))
+        await until(lambda: any(c.startswith("About \u201cTidy up\u201d.") and "create plan.txt" in c for c in captions(app)))
         assert app.bus.snapshot()["pending"]["aloud"]
         app._from_thread("typed", "hello")                             # not an answer: it's for the conversation
         await until(lambda: app.brain.asked and app.brain.asked[-1].endswith("hello"))

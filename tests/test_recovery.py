@@ -234,7 +234,8 @@ def test_it_connects_when_asked_if_it_couldnt_at_the_start(chronos, monkeypatch)
     app.brain.restart = restart
 
     async def go():
-        assert not app.brain_ok and any("isn't signed in" in t for t in captions(app))
+        assert not app.brain_ok
+        await until(lambda: any("isn't signed in" in t for t in captions(app)))
         app._from_thread("typed", "hello?")
         await until(lambda: sum("claude auth login" in t for t in captions(app)) == 2)
         assert not app.brain.asked and not restarts
@@ -255,7 +256,8 @@ def test_it_tries_again_by_itself_too(chronos):  # noqa: F811
         assert not app.brain_ok                          # not yet
         app._brain_at = 0.0
         await app._brain_tick()
-        assert app.brain_ok and "I'm connected again." in captions(app)
+        assert app.brain_ok
+        await until(lambda: "I'm connected again." in captions(app))
     _line(app, go)
 
 

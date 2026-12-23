@@ -77,6 +77,7 @@ class SpokenCaption:
     def __init__(self, bus):
         self.bus = bus
         self.at = time.time()                 # it belongs to this turn, though it's only heard later
+        self.earlier = False                  # its session is gone: the one after it never said this
         self.seq = None
         self.parts: list[str] = []
         self._lock = threading.Lock()
@@ -670,7 +671,7 @@ class Chronos:
     # ---- turns -------------------------------------------------------------------
     async def cancel_turn(self) -> None:
         """Stop talking and drop what the conversation was doing. Tasks carry on."""
-        if self.answering and self.mouth.speaking and self.cap and self.cap.parts:
+        if self.answering and self.mouth.speaking and self.cap and self.cap.parts and not self.cap.earlier:
             self.cut = " ".join(self.cap.parts)[-300:], time.monotonic()
         self._set_aside()
         self._answer_pending("\x00interrupt")
@@ -811,6 +812,15 @@ class Chronos:
                 return
         await self.run_turn(text, source=source)
 
+    async def _start_afresh(self) -> None:
+        """A new session. What's still being said out loud isn't its reply, so
+        cutting that off is nothing to tell it: the words could be the very
+        ones you just had forgotten."""
+        await self.brain.restart(fresh=True)
+        self.cut = None
+        if self.cap:
+            self.cap.earlier = True
+
     # ---- after something's been forgotten (forget.py) --------------------------------------
     def on_forgot(self, done: forget.Done) -> None:
         """From any thread. In the conversation, the rest waits for its turn to end."""
@@ -834,7 +844,7 @@ class Chronos:
                     self.told = [x for x in self.told if not d.look.hits(x)]
                     self.told.append(f"{d.n} thing{'s' if d.n != 1 else ''} you remembered {'were' if d.n != 1 else 'was'} "
                                      f"forgotten because they asked. You don't know what, and needn't bring it up.")
-                    await self.brain.restart(fresh=True)
+                    await self._start_afresh()
                 n = await asyncio.to_thread(forget.remove_copies, d.look, d.id)
                 await asyncio.to_thread(forget.scrub, d.look)
                 log(f"[memory] cleared up after forgetting: {n} of Claude Code's copies went")
@@ -1593,7 +1603,7 @@ class Chronos:
             await self.cancel_turn()
             self.speak("Fresh session.")
             self.told.clear()
-            await self._rebuild(self.brain.restart(fresh=True))
+            await self._rebuild(self._start_afresh())
         elif verb == "compact":
             await self.cancel_turn()
             self.turn = asyncio.create_task(self._compact())

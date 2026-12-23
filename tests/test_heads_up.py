@@ -27,7 +27,8 @@ def world(app, monkeypatch):
     for k, v in dict(CHECK_S=.2, CONFIRM_S=.1, SPACING_S=0, SPACING_SOON_S=0).items():
         monkeypatch.setattr(watch, k, v)
     app.pages = {}
-    app.at = lambda days, h: app.now().replace(hour=h, minute=0, second=0, microsecond=0) + timedelta(days=days)
+    started = app.now()                              # once: midnight may pass while a test runs
+    app.at = lambda days, h: started.replace(hour=h, minute=0, second=0, microsecond=0) + timedelta(days=days)
     fetch = lambda url, timeout=0: app.pages[url]
     app.watcher._fetch = fetch
     monkeypatch.setattr(calendars, "fetch", fetch)

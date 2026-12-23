@@ -454,6 +454,7 @@ class Watcher:
         self._read_pc, self._drives = read_pc or health.read, drives or health.drives
         self._due: dict[int, float] = {}            # when each calendar is read next
         self._same: dict[int, tuple] = {}           # what each looked like when it was last gone through
+        self._read: dict[int, float] = {}           # ...and when it was last read
         self._pc = health.Watch()
         self._pc_at = 0.0
         self._drives_at: float | None = None
@@ -490,6 +491,7 @@ class Watcher:
         try:
             until = now + calendars.AHEAD
             text = self._fetch(f["url"])
+            self._read[f["id"]] = now.timestamp()
             same = calendars.fingerprint(text), now.date()          # once a day it's gone through anyway, as days come into view
             if self._same.get(f["id"]) == same:
                 self.heads.still_ok(f, now)
@@ -519,12 +521,12 @@ class Watcher:
         news is worked out by `check`."""
         d, out, notes = self.heads.data(), [], []
         for f in d["feeds"]:
-            events, age = [e for g, e in self.heads.events(self.tz, d) if g is f], now.timestamp() - (f.get("ok") or 0)
-            if age > 2 * CHECK_S:                    # it hasn't been watched lately: switched off, asleep or offline
+            events, ok = [e for g, e in self.heads.events(self.tz, d) if g is f], max(f.get("ok") or 0, self._read.get(f["id"], 0))
+            if now.timestamp() - ok > 2 * CHECK_S:                    # it hasn't been watched lately: switched off, asleep or offline
                 try:
                     events = calendars.read(self._fetch(f["url"]), self.tz, now - timedelta(days=1), now + calendars.AHEAD)[1]
                 except Exception as e:
-                    was = datetime.fromtimestamp(f.get("ok") or 0, now.tzinfo)
+                    was = datetime.fromtimestamp(ok, now.tzinfo)
                     notes.append(f"{f['name']} can't be read right now; this is how it was {clock.spoken_when(was, now)}."
                                  + (f" ({e})" if isinstance(e, CalendarError) else ""))
             out += [(f["name"], e) for e in events]

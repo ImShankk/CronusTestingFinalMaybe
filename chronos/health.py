@@ -49,7 +49,8 @@ def memory() -> dict:
 # what Windows calls programs, and what people call them
 _NAMES = {"msedge": "Edge", "chrome": "Chrome", "firefox": "Firefox", "code": "VS Code", "msedgewebview2": "app windows (WebView)",
           "memory compression": "", "vmmem": "a virtual machine", "vmmemwsl": "Linux (WSL)", "explorer": "File Explorer",
-          "python": "Python", "pythonw": "Python", "svchost": "Windows services", "system": "", "registry": "", "system idle process": ""}
+          "python": "Python", "pythonw": "Python",
+          "msmpeng": "Windows Defender", "searchhost": "Windows Search", "dwm": "the Windows desktop", "csrss": "", "svchost": "Windows services", "system": "", "registry": "", "system idle process": ""}
 
 
 def _program(name) -> str:

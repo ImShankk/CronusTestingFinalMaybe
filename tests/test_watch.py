@@ -455,6 +455,16 @@ def test_a_reset_address_is_said_sooner(world):
     assert "may have been reset" in world.go(at(0, 14)).said[0]
 
 
+def test_asking_whats_on_doesnt_fetch_what_was_just_read(world):
+    world.add(shift("1", 4))
+    world.go(at(0, 9, 55))
+    world.pages.clear()
+    events, notes = world.watcher.coming(world.now)
+    assert [e.title for _, e in events] == ["Dinner shift"] and not notes
+    world.go(at(0, 10, 40))
+    assert "can't be read right now; this is how it was today at 9:5" in world.watcher.coming(world.now)[1][0]
+
+
 def test_one_broken_calendar_doesnt_stop_the_others(world):
     world.add(shift("1", 4))
     world.add(shift("9", 5), url="https://example.com/b.ics", name="Other")

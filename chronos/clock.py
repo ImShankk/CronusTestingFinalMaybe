@@ -106,15 +106,20 @@ def parse_when(text: str, ref: datetime) -> datetime:
         raise ValueError("empty time")
     m = _REL.match(s)
     if m:
-        total = timedelta()
+        days = rest = timedelta()
         for amount, unit in _PART.findall(m.group(1)):
             a = float(amount)
             u = unit.lower()[0]
-            total += {"d": timedelta(days=a), "h": timedelta(hours=a),
-                      "m": timedelta(minutes=a), "s": timedelta(seconds=a)}[u]
-        if total <= timedelta():
+            if u == "d" and a == int(a):
+                days += timedelta(days=a)
+            else:
+                rest += {"d": timedelta(days=a), "h": timedelta(hours=a),
+                         "m": timedelta(minutes=a), "s": timedelta(seconds=a)}[u]
+        if days + rest <= timedelta():
             raise ValueError("relative time must be in the future")
-        return ref + total
+        # "in 2 days" is the same time by the clock; "in 5 hours" is five real
+        # hours, also on the night the clocks change
+        return ((ref + days).astimezone(timezone.utc) + rest).astimezone(ref.tzinfo)
     try:
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:

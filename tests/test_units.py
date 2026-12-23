@@ -1,6 +1,7 @@
 """Pure-logic tests: no audio, no network, no Claude."""
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -67,6 +68,47 @@ def test_normalize():
 
 
 # ---- mouth pacing -----------------------------------------------------------
+def _pieces(text, size=3):
+    st = SentenceStream()
+    out = [p for i in range(0, len(text), size) for p in st.feed(text[i:i + size])]
+    return [x for x in map(for_speech, [*out, st.flush()]) if x]
+
+
+def test_code_is_never_read_out():
+    """It was dropped only if it had no full stops followed by a space."""
+    assert _pieces("Run this:\n```python\nprint('hi there. ok')\nx = 1. \ny = 2\n```\nThat prints hi. Done.") == [
+        "Run this:", "That prints hi.", "Done."]
+
+
+def test_a_list_is_said_line_by_line():
+    assert _pieces("Here's your list:\n- Milk\n- Eggs, free range\n- Bread\n\nAnything else?") == [
+        "Here's your list:", "Milk", "Eggs, free range", "Bread", "Anything else?"]
+    assert _pieces("1. First thing\n2. Second thing. It matters.\n") == ["First thing", "Second thing.", "It matters."]
+    assert for_speech("# Today\nTwo things\n- Milk\n- Eggs") == "Today. Two things, Milk, Eggs"      # all at once
+
+
+def test_no_can_end_a_sentence():
+    assert _pieces("The answer is no. You should wait. No. 5 is next.") == [
+        "The answer is no.", "You should wait.", "No. 5 is next."]
+
+
+def test_words_on_a_screen_have_no_asterisks():
+    from chronos.bus import Bus
+    from chronos.speech import plain
+    assert plain("**Two** *big* things, `ok`:\n- one\n- 2*3*4") == "Two big things, ok:\n• one\n• 2*3*4"
+    assert plain("**Half of it.") == "Half of it."                      # its other half is in the next sentence
+    assert plain("[The site](https://x.org)") == "The site (https://x.org)"
+    assert plain("```py\ndef f(**kw): pass\n```") == "def f(**kw): pass"    # code stays code
+    assert plain("ls **/*.txt and __init__.py") == "ls **/*.txt and __init__.py"
+    bus = Bus()
+    seq = bus.caption("chronos", "**Done.**")
+    bus.caption("you", "what does ** do")
+    bus.card("List", "- **Milk**")
+    assert [c["text"] for c in bus.snapshot()["captions"]] == ["Done.", "what does ** do"]
+    bus.update_caption(seq, "**Done.** *Really.*")
+    assert bus.snapshot()["captions"][0]["text"] == "Done. Really." and bus.snapshot()["cards"][0]["text"] == "• Milk"
+
+
 def test_clauses_split_long_sentences_only():
     from chronos.mouth import clauses
     short = clauses("Doing well, thanks. What's next?")
@@ -269,6 +311,16 @@ def test_parse_when_relative_and_iso():
     assert (iso.hour, iso.day, iso.utcoffset()) == (9, 24, ref.utcoffset())
     with pytest.raises(ValueError):
         clock.parse_when("sometime soon", ref)
+
+
+def test_in_five_hours_is_five_hours_when_the_clocks_change():
+    denver = ZoneInfo("America/Denver")
+    night = datetime(2026, 10, 31, 23, 0, tzinfo=denver)             # they go back at 2 AM
+    later = clock.parse_when("in 5 hours", night)
+    assert (later.astimezone(timezone.utc) - night.astimezone(timezone.utc)) == timedelta(hours=5)
+    assert (later.day, later.hour) == (1, 3)
+    assert clock.parse_when("in 1 day", night).hour == 23             # the same time tomorrow
+    assert clock.parse_when("1 day and 2 hours", night).day == 2
 
 
 def test_spoken_when():

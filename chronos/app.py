@@ -46,7 +46,7 @@ from chronos.log import log, say
 from chronos.mouth import SYNTH_LOCK, Mouth
 from chronos.reminders import FOLLOW_UP, ReminderStore
 from chronos.server import FaceServer
-from chronos.speech import normalize
+from chronos.speech import normalize, plain
 
 PERMISSION_TIMEOUT_S = 90
 TASK_QUESTION_S = 30 * 60   # a background task waits this long for its answer
@@ -726,7 +726,7 @@ class Chronos:
                 history.record(*FORGOT, source=source)
                 self._from_thread("forgot")
             elif not self.joining:               # (if so, the whole sentence gets a turn of its own)
-                history.record(shown or text, " ".join(spoken), tools, interrupted=not finished, source=source)
+                history.record(shown or text, plain(" ".join(spoken)), tools, interrupted=not finished, source=source)
             self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
@@ -1065,6 +1065,7 @@ class Chronos:
             if missed:
                 missed()
             return
+        body = plain(body)
         body = body if len(body) <= 600 else body[:597].rstrip() + "..."
         msg = {"title": title, "body": body, "tag": tag or kind, "url": "/m/"}
 

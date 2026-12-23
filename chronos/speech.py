@@ -12,7 +12,7 @@ import re
 _ABBREV = {"mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "etc", "e.g",
            "i.e", "approx", "no", "fig", "inc", "ltd", "co", "mt", "a.m",
            "p.m", "u.s"}
-_END = re.compile(r"[.!?]+[\"')\]]*(?=\s)")
+_END = re.compile(r"[.!?…]+[\"'”’)\]*_]*(?=\s)|\n+(?=[ \t]*\S)")      # (a line break ends one too: lists have no full stops)
 _CLAUSE_END = re.compile(r"[,;:—–]+(?=\s)")
 
 
@@ -54,11 +54,18 @@ class SentenceStream:
         self.buf += delta
         out: list[str] = []
         start = 0
+        code = [(m.start(), m.end()) for m in _FENCE.finditer(self.buf)]
         for m in _END.finditer(self.buf):
             end = m.end()
+            if any(a < m.start() < b for a, b in code):       # code isn't read out: it goes in one piece, to be dropped
+                continue
             candidate = self.buf[start:end].strip()
             last_word = re.split(r"\s", candidate)[-1].rstrip(".!?\"')]").lower()
             if m.group(0).startswith(".") and last_word in _ABBREV:
+                after = self.buf[end:].lstrip()[:1]           # "No. 5", or "The answer is no. You..."
+                if last_word not in ("no", "co", "inc", "etc") or not (after.isalpha() and after.isupper()):
+                    continue
+            if re.fullmatch(r"(?:[-*+•#]+|\d+\.)", candidate):       # a list's own "1."
                 continue
             # "3.5" never matches (needs whitespace after), but "No. 5" might.
             if len(candidate) >= self.min_chars:
@@ -76,9 +83,10 @@ _FENCE = re.compile(r"```.*?(```|$)", re.S)
 _LINK = re.compile(r"\[([^\]]+)\]\((?:[^)]+)\)")
 _URL = re.compile(r"https?://\S+|www\.\S+")
 _TAG = re.compile(r"</?[a-zA-Z_][\w:-]*[^>]*>")
-_EMPHASIS = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1")
+# around words, not inside them: 2*3*4 and snake_case_names keep theirs
+_EMPHASIS = re.compile(r"(?<!\w)(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)|(?<=\w)(\*\*)(?=\S)(.+?)(?<=\S)\*\*")
 _BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+", re.M)
-_HEADING = re.compile(r"^\s*#{1,6}\s*", re.M)
+_HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.M)
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]")
 
 
@@ -88,7 +96,12 @@ def for_speech(text: str) -> str:
     t = _LINK.sub(r"\1", t)
     t = _URL.sub("the link", t)
     t = _TAG.sub(" ", t)
-    t = _EMPHASIS.sub(r"\2", t)
+    for _ in range(2):                       # (bold with italics in it)
+        t = _EMPHASIS.sub(lambda m: m.group(2) or m.group(4), t)
+    t = re.sub(r"\*\*|(?<!\w)__|__(?!\w)", "", t)          # half of a pair: the other's in the next sentence
+    # a list or a heading has no full stops, and would come out in one breath
+    t = re.sub(r"(?<=[^\s.,;:!?])[ \t]*\n(?=\s*(?:[-*+•]|\d+[.)])\s)", ",\n", t)
+    t = re.sub(r"(?<=[^\s.,;:!?])[ \t]*\n(?=\s*\S)", ".\n", t)
     t = _HEADING.sub("", t)
     t = _BULLET.sub("", t)
     t = _EMOJI.sub("", t)
@@ -96,6 +109,24 @@ def for_speech(text: str) -> str:
     t = re.sub(r"\s*—\s*", ", ", t)          # em dashes read as dead air
     t = re.sub(r"\s+", " ", t).strip()
     return t
+
+
+def plain(text: str) -> str:
+    """The same words to be read on a screen, without the asterisks. Lines and
+    code stay as they are."""
+    def tidy(t: str) -> str:
+        t = _LINK.sub(lambda m: m.group(1) if m.group(1) in m.group(0).split("](")[1] else
+                      f"{m.group(1)} ({m.group(0).split('](')[1][:-1]})", t)
+        t = re.sub(r"(\*\*|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", t)
+        t = re.sub(r"(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])", r"\1", t)
+        t = re.sub(r"(?<!\S)\*\*(?=\w)|(?<=[^\s*/])\*\*(?!\S)", "", t)          # half of a pair
+        t = _HEADING.sub("", t)
+        return re.sub(r"^([ \t]*)[-*+]\s+", r"\1• ", t, flags=re.M).replace("`", "")
+    out, at = [], 0
+    for m in _FENCE.finditer(text):
+        out += [tidy(text[at:m.start()]), re.sub(r"^```[^\n]*\n?|\n?```$", "", m.group(0))]
+        at = m.end()
+    return "".join([*out, tidy(text[at:])])
 
 
 def normalize(text: str) -> str:

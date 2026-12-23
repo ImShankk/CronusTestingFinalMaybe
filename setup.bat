@@ -31,7 +31,7 @@ if /i "%~1"=="cpu" set "GPU="
 if defined GPU (
   echo NVIDIA card found: installing the GPU build of PyTorch ^(about 2.5 GB^)...
   "%PY%" -c "import torch,sys; sys.exit(0 if torch.version.cuda else 1)" 2>nul || (
-    "%PY%" -m pip install --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu126 || goto :fail
+    "%PY%" -m pip install --force-reinstall --no-deps "torch<2.16" --index-url https://download.pytorch.org/whl/cu126 || goto :fail
   )
 )
 rem Your own files start from the public templates; existing ones are never touched.

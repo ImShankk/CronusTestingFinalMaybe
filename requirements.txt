@@ -4,6 +4,8 @@ claude-agent-sdk>=0.2.173
 faster-whisper>=1.2
 # Voice: local Kokoro text-to-speech (pulls in PyTorch)
 kokoro>=0.9.4
+# (its text reader can't work with 2.16, which dropped torch.jit.script)
+torch<2.16
 # Audio in and out, and the talk key
 sounddevice>=0.5
 soundfile>=0.12

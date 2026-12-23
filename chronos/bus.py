@@ -14,6 +14,8 @@ from collections import deque
 
 import numpy as np
 
+from chronos.speech import plain
+
 STATES = ("idle", "listening", "thinking", "speaking")
 _WAVE_STALE_S = 0.25
 _SPEAKING_HOLD_S = 3.0        # a "speaking" with no voice for this long is stale
@@ -145,7 +147,7 @@ class Bus:
             self._bump()
             self._busy_at = time.time()
             seq = next(self._seq)
-            self.captions.append({"seq": seq, "who": who, "text": text,
+            self.captions.append({"seq": seq, "who": who, "text": plain(text) if who == "chronos" else text,
                                   "final": final, "ts": time.time()})
             return seq
 
@@ -154,7 +156,7 @@ class Bus:
             self._bump()
             for c in self.captions:
                 if c["seq"] == seq:
-                    c["text"], c["final"] = text, final
+                    c["text"], c["final"] = plain(text) if c["who"] == "chronos" else text, final
                     return
 
     def card(self, title: str, text: str) -> int:
@@ -162,7 +164,7 @@ class Bus:
             self._bump()
             seq = next(self._seq)
             self.cards.append({"seq": seq, "title": title[:120],
-                               "text": text[:6000], "ts": time.time()})
+                               "text": plain(text)[:6000], "ts": time.time()})
             return seq
 
     def dismiss_card(self, seq: int) -> None:

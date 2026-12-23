@@ -31,7 +31,7 @@ jobs:
       - name: Install
         shell: bash
         run: |
-          grep -vi '^kokoro' requirements.txt > ci-requirements.txt
+          grep -viE '^(kokoro|torch)' requirements.txt > ci-requirements.txt
           python -m pip install -r ci-requirements.txt
       - name: Self-test
         run: python -m chronos selftest
@@ -55,7 +55,7 @@ jobs:
       - name: Install
         shell: bash
         run: |
-          grep -vi '^kokoro' requirements.txt > ci-requirements.txt
+          grep -viE '^(kokoro|torch)' requirements.txt > ci-requirements.txt
           python -m pip install -r ci-requirements.txt
       - name: Real windows, real search and speech models
         env:

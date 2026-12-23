@@ -37,7 +37,7 @@ from functools import partial
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, approvals, checkpoint, clock, console, files, forget, gate, history, meaning, memory, phone,
-                     presence, review, risk, routines, tasks, turns, watch, webpush, window)
+                     presence, review, risk, routines, sound, tasks, turns, watch, webpush, window)
 from chronos import tools as chronos_tools
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
@@ -1857,6 +1857,7 @@ class Chronos:
     async def run(self) -> int:
         self.loop = asyncio.get_running_loop()
         self.inbox = asyncio.Queue()
+        sound.keep_up()
         if self.cfg.get("face", True):
             if window.is_chronos(self.server.url):
                 # already running: just bring its face up

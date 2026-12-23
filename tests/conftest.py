@@ -1,4 +1,5 @@
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -80,4 +81,8 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(meaning.Meaning, "fetch", no_download)
     monkeypatch.setattr(meaning, "FOLDER", tmp_path / "models")
     yield
+    # an app that was made but never run leaves its voices waiting for work, 200 times a second each
+    for t in threading.enumerate():
+        if t.name in ("mouth-play", "phone-voice") and getattr(t, "_target", None):
+            t._target.__self__._stop.set()
     log._file.close()

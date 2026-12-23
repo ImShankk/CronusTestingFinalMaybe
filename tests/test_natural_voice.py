@@ -4,6 +4,7 @@ The sound is real speech (tests/voices) at a virtual desk (virtual_desk.py):
 speakers, a room and a microphone, with the timing of a Windows sound card.
 """
 import asyncio
+import threading
 import time
 import types
 from pathlib import Path
@@ -559,7 +560,20 @@ def desk(_chronos, monkeypatch, tmp_path):
     return desk, app
 
 
-def test_a_conversation_at_the_desk(desk):
+@pytest.fixture
+def busy():
+    """Something else in the engine that never lets go of Python by itself."""
+    done = threading.Event()
+
+    def work():
+        while not done.is_set():
+            sum(range(2000))
+    threading.Thread(target=work, daemon=True).start()
+    yield
+    done.set()
+
+
+def test_a_conversation_at_the_desk(desk, busy):
     desk, app = desk
 
     async def scenario():

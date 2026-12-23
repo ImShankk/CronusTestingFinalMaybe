@@ -2,10 +2,12 @@
 the real internet. Only looks; changes nothing."""
 import os
 import sys
+import threading
 import time
 
 import pytest
 
+from chronos import sound
 from chronos.calendars import CalendarError, fetch, read
 from chronos.health import Watch, biggest, busiest, drives, graphics, read as read_pc, report
 from chronos.presence import full_screen
@@ -23,6 +25,36 @@ def test_the_quick_readings_are_quick_and_make_sense():
     c = next(d for d in r["disks"] if d["name"] == "C")
     assert 0 < c["free"] < c["total"] and 0 < r["memory"]["percent"] < 100 and took < 1
     assert Watch().look(r, 0, "2026-W01")[0] == [], "one look is never a problem"
+
+
+def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
+    def kept_waiting() -> float:
+        """How much longer than asked a thread sleeps beside a busy one, in ms."""
+        done = threading.Event()
+
+        def work():
+            while not done.is_set():
+                sum(range(2000))
+        threading.Thread(target=work, daemon=True).start()
+        try:
+            took = []
+            for _ in range(200):
+                t = time.perf_counter()
+                time.sleep(.002)
+                took.append(time.perf_counter() - t - .002)
+            return sorted(took)[150] * 1000
+        finally:
+            done.set()
+    was = sys.getswitchinterval()
+    try:
+        sys.setswitchinterval(.005)
+        before = kept_waiting()
+        sound.keep_up()
+        after = kept_waiting()
+    finally:
+        sys.setswitchinterval(was)
+    print(f"kept waiting {before:.1f} ms before, {after:.1f} ms now")
+    assert after < 4
 
 
 def test_programs_and_drives():

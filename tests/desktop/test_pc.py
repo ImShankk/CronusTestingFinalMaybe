@@ -4,13 +4,16 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
-from chronos import sound
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from chronos import sound, turns
 from chronos.calendars import CalendarError, fetch, read
 from chronos.health import Watch, biggest, busiest, drives, graphics, read as read_pc, report
 from chronos.presence import full_screen
+from test_natural_voice import at_the_desk
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32" or not os.environ.get("CHRONOS_REAL_DESKTOP"),
                                 reason="needs a real Windows desktop (set CHRONOS_REAL_DESKTOP=1)")
@@ -28,33 +31,49 @@ def test_the_quick_readings_are_quick_and_make_sense():
 
 
 def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
-    def kept_waiting() -> float:
-        """How much longer than asked a thread sleeps beside a busy one, in ms."""
-        done = threading.Event()
+    voice, (mic, played) = turns.Voice(), at_the_desk({5.0: "stop"})
 
-        def work():
-            while not done.is_set():
-                sum(range(2000))
-        threading.Thread(target=work, daemon=True).start()
+    def work(done, n=0):
+        while not done.is_set():
+            sum(range(2000))
+            n += 1
+        work.did = n
+
+    def beside(turn: float, busy: bool = True) -> tuple[float, float, int]:
+        """How much longer than asked a thread sleeps, and how long 32 ms of listening takes, in ms;
+        and how much the busy thread got done meanwhile."""
+        sound.keep_up()
+        sys.setswitchinterval(turn)
+        done, took = threading.Event(), []
+        if busy:
+            t = threading.Thread(target=work, args=(done,), daemon=True)
+            t.start()
         try:
-            took = []
+            began = time.perf_counter()
             for _ in range(200):
-                t = time.perf_counter()
+                at = time.perf_counter()
                 time.sleep(.002)
-                took.append(time.perf_counter() - t - .002)
-            return sorted(took)[150] * 1000
+                took.append(time.perf_counter() - at - .002)
+            voice.reset()
+            listener, at = turns.Listener(voice), time.perf_counter()
+            for i in range(0, 200 * 512, 512):
+                listener.feed(mic[i:i + 512], played[i:i + 512])
+            listening = (time.perf_counter() - at) / 200
         finally:
             done.set()
+        if busy:
+            t.join()
+        return sorted(took)[150] * 1000, listening * 1000, busy and round(work.did / (time.perf_counter() - began))
     was = sys.getswitchinterval()
     try:
-        sys.setswitchinterval(.005)
-        before = kept_waiting()
-        sound.keep_up()
-        after = kept_waiting()
+        got = {"alone": beside(.005, busy=False)}
+        got |= {f"turns of {s * 1000:g} ms": beside(s) for s in (.005, .001, sound.TURN_S)}
     finally:
         sys.setswitchinterval(was)
-    print(f"kept waiting {before:.1f} ms before, {after:.1f} ms now")
-    assert after < 4
+    for how, (late, listening, did) in got.items():
+        print(f"{how}: kept waiting {late:.1f} ms, 32 ms of listening takes {listening:.1f} ms, the other did {did} a second")
+    late, listening, _ = got[f"turns of {sound.TURN_S * 1000:g} ms"]
+    assert late < 4 and listening < 16
 
 
 def test_programs_and_drives():

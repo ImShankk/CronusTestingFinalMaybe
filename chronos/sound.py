@@ -17,7 +17,7 @@ from contextlib import contextmanager
 
 from chronos.log import log
 
-TURN_S = .001            # how long a busy thread may keep the others waiting (Windows counts in whole milliseconds)
+TURN_S = .0002           # how long a busy thread may keep the others waiting
 FRESH_S = 3.0            # looked this lately: no need to look again
 WATCH_S = 2.0            # how often Windows is asked what its defaults are
 
@@ -28,7 +28,10 @@ def keep_up() -> None:
     times for every few hundredths of a second of it, and Python lets a busy
     thread (one that's reading notes, say) keep each of them waiting for 5 ms
     every time; on Windows, for up to 16, the length of its tick. That's enough
-    to fall behind, and then Chronos can't tell its own voice from yours."""
+    to fall behind, and then Chronos can't tell its own voice from yours.
+
+    Windows can only wait whole milliseconds. Less than one is none: the thread
+    asks for its turn at once, which is what's wanted here."""
     sys.setswitchinterval(TURN_S)
     if sys.platform == "win32":
         try:

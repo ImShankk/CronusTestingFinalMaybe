@@ -91,9 +91,13 @@ with it.
 - `sound.py` is the only place that knows about audio devices changing. PortAudio keeps the
   list it saw first, so to see a new one, everything has to let go of it at once:
   `mouth` and `ears` ask `let_go()` and open again. It watches Windows' default devices.
-- `sound.keep_up()` makes Python's threads take turns every millisecond. By default a busy
+- `sound.keep_up()` makes Python's threads take turns every 0.2 ms. By default a busy
   thread can hold the listening one up long enough that it falls behind and can't tell
-  Chronos's voice from yours. The desk test runs beside a busy thread for that reason.
+  Chronos's voice from yours. The desk test runs beside a busy thread for that reason, and
+  `tests/desktop/test_pc.py` measures it on a real Windows.
+- Chronos's voice stops for you for a second at a time, renewed while you talk
+  (`mouth.hold`), so nothing can leave it silent. Time in which the whole PC stood still
+  doesn't count.
 - Hearing and the voice fall back from the graphics card to the processor when it's full,
   for the rest of that run.
 - `config.save_key` writes one setting at a time, whole, and waits out a file that Windows

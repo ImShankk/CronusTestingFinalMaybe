@@ -446,7 +446,7 @@ class HandsFree:
                 L.drop(s)
                 self._not_for_me(s, why)
         if s is not None and not s.dropped and L.i - s.start < _windows(15) and self._may_hold(s):
-            self.mouth.hold(.5)
+            self.mouth.hold(1)
         if self.ears.bus is not None and not L.playing:
             self.ears.bus.feed_mic(mic)
         self._tell(L)

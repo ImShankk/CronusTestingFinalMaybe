@@ -194,10 +194,11 @@ def _indexed(query: str, timeout: float = INDEX_S) -> list[str] | None:
     return [x for x in r.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
 
 
-def _may_show(path: Path) -> bool:
-    """One that the index found: held to the same rules as the ones found by looking."""
-    parts = [p.casefold() for p in path.parts]
-    return not (risk._private(path) or risk.inside(path, config.ROOT / "state") or any(p in _SKIP or p.startswith(".") for p in parts[1:]))
+def _may_show(path: Path, roots: list[Path]) -> bool:
+    """One that the index found: held to the same rules as the ones found by looking, from the same places."""
+    start = max((len(r.parts) for r in roots if risk.inside(path, r)), default=1)
+    parts = [p.casefold() for p in path.parts[start:]]
+    return not (risk._private(path) or risk.inside(path, config.ROOT / "state") or any(p in _SKIP or p.startswith(".") for p in parts))
 
 
 def _row(path: str, size: int, changed: float, is_dir: bool = False) -> str:
@@ -219,9 +220,9 @@ def find(words: str = "", kind: str = "", changed_after: str = "", changed_befor
     if contents and tokens and not folders_only and not (here and "'" in str(here)):
         asker = threading.Thread(target=lambda: inside.__setitem__(0, _indexed(_query(tokens, endings, since, until, here))), daemon=True)
         asker.start()
-    began, whole = time.monotonic(), True
+    began, whole, roots = time.monotonic(), True, [here] if here else places()
     full, near, private = [], [], []
-    for x in _walk([here] if here else places(), began + LONGEST_S, private):
+    for x in _walk(roots, began + LONGEST_S, private):
         if x is None:
             whole = False
             break
@@ -250,7 +251,7 @@ def find(words: str = "", kind: str = "", changed_after: str = "", changed_befor
         have, held = {os.path.normcase(r[3]) for r in full}, []
         for p in inside[0] or []:
             try:
-                if os.path.normcase(p) not in have and _may_show(Path(p)) and (st := os.stat(p)) and not os.path.isdir(p):
+                if os.path.normcase(p) not in have and _may_show(Path(p), roots) and (st := os.stat(p)) and not os.path.isdir(p):
                     held.append(_row(p, st.st_size, _changed(st)))
             except OSError:
                 continue

@@ -16,7 +16,7 @@ DAY = 86400
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    home = tmp_path / "home"
+    home = tmp_path / "AppData" / "home"            # (as where Windows keeps a test's files; only what's below counts)
     monkeypatch.setattr(risk, "_home", lambda: home)
     monkeypatch.setattr(find, "_known", lambda guid: None)
     monkeypatch.setattr(find, "_indexed", lambda *a: None)
@@ -120,7 +120,7 @@ def test_the_tool_and_its_risk(home):
     assert asyncio.run(tools.find_files.handler({})).get("is_error")
     r = risk.classify("mcp__chronos__find_files", {"words": "acme"}, vault_dir="")
     assert r.tier == risk.LOW and risk.outside("mcp__chronos__find_files", {}, "")
-    assert not find._may_show(config.ROOT / "state" / "face.json")
+    assert not find._may_show(config.ROOT / "state" / "face.json", [config.ROOT])
 
 
 def test_quick_enough(home):

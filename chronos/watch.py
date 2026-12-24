@@ -169,7 +169,7 @@ class Heads(LockedJson):
     def page(self, p: dict, found: dict, now: float) -> dict | None:
         """Something about a web page you asked about. It was asked for, so it doesn't wait for a day with room."""
         return self._change(lambda d: self._note(d, now, f"page:{p['id']}:{int(now)}", "pages", found["text"], found["line"], urgent=True,
-                                                 expires=now + 7 * 86400, ask="Want me to open it?", url=p["url"], about=p["name"]))
+                                                 expires=now + 7 * 86400, ask="The link's on screen.", url=p["url"], about=p["name"]))
 
     # ---- calendars -----------------------------------------------------------------------------
     def feeds(self) -> list[dict]:
@@ -430,7 +430,7 @@ def compose(batch: list[dict], now: datetime) -> tuple[str, dict | None]:
         groups.setdefault((n["topic"], n.get("feed")) if n["topic"] in CALENDAR else (n["id"],), []).append(n)
     for (topic, *_), g in groups.items():
         worded = [_again(n, now) for n in g]
-        lines += [w[1] for w in worded]
+        lines += [w[1] + (f" {n['url']}" if n.get("url") else "") for w, n in zip(worded, g)]
         if len(g) <= SAY_EACH:
             said += [w[0] for w in worded]
         elif topic == "clashes":
@@ -446,7 +446,9 @@ def compose(batch: list[dict], now: datetime) -> tuple[str, dict | None]:
                         + f" First up, {first.removeprefix(f'New in {where}: ')}")
     text = "Heads up. " + " ".join(said)
     if len(batch) == 1:
-        return text + (f" {batch[0]['ask']}" if batch[0].get("ask") else ""), None
+        n = batch[0]
+        card = {"title": n["about"][:1].upper() + n["about"][1:], "text": f"{n['line']}\n\n{n['url']}"} if n.get("url") else None
+        return text + (f" {n['ask']}" if n.get("ask") else ""), card
     if any(len(g) > SAY_EACH for g in groups.values()):
         text += " The full list is on screen."
     return text, {"title": "Heads-ups", "text": "\n".join(f"- {x}" for x in lines)}

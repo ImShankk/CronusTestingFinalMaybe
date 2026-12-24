@@ -336,6 +336,11 @@ def beside(page: Page, near: str) -> str | None:
     return (rest or next(iter(page.lines[at[0] + 1:]), ""))[:160]
 
 
+def _plain(s: str) -> str:
+    """A page's own words for the card: words only, no links or layout of its own making."""
+    return re.sub(r"[\[\]*_`~<>|#\\]", "", s).replace("://", ": ")
+
+
 def _marks(page: Page) -> list[list[str]]:
     """Each line's fingerprint, and that of the same line whatever its numbers."""
     h = lambda s: hashlib.sha256(s.encode()).hexdigest()[:10]        # noqa: E731
@@ -506,7 +511,7 @@ class Pages(LockedJson):
                     q.update(was=beside(page, q["near"]), told=t)
                 else:
                     d["items"].remove(q)                  # that's what you were waiting for
-                return {"text": so, "line": so + (f" ({shows[:200]})" if shows else "")}, SURE_S
+                return {"text": so, "line": so + (f" ({_plain(shows)[:200]})" if shows else "")}, SURE_S
             if t - q["made"] > GIVE_UP_S:
                 return self._enough(q, d), EVERY_S
             return None, EVERY_S

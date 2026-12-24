@@ -22,7 +22,7 @@ ALWAYS_ASKED = [
     ("mcp__claude_ai_Gmail__send_message", {}), ("mcp__chronos__type_text", {}), ("mcp__chronos__click", {}),
     ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("mcp__chronos__use_window", {}),
     ("mcp__chronos__move_files", {}), ("mcp__chronos__forget", {}), ("mcp__chronos__put_back_forgotten", {}),
-    ("mcp__chronos__update_chronos", {}),
+    ("mcp__chronos__update_chronos", {}), ("mcp__chronos__save_how_to", {}),
     ("SomeToolNobodyHeardOf", {}),
     ("Read", {"file_path": "~/.ssh/id_rsa"}), ("WebFetch", {"url": "http://127.0.0.1:8790/"}),
 ]
@@ -50,10 +50,11 @@ def problems() -> list[str]:
             out.append(f"{m.name} doesn't load: {type(e).__name__}: {e}")
     if out:
         return out
-    from chronos import app, approvals, brain, config, gate, risk, tasks, tools, turns
+    from chronos import app, approvals, brain, config, gate, howtos, risk, tasks, tools, turns
     cfg = config.load()
     own = [("Write", {"file_path": str(config.ROOT / p)}) for p in
            ("chronos/risk.py", "state/approvals.json", "requirements.txt", "chronos.json")]
+    own.append(("Write", {"file_path": f"{cfg['vault_dir']}/{howtos.FOLDER}/x.md"}))                 # it's how it works from then on
     own.append(("Read", {"file_path": str(config.STATE_DIR / "watch.json")}))      # it holds the calendars' addresses
     own.append(("Read", {"file_path": str(config.STATE_DIR / "forgotten" / "1.json")}))
     for tool, ti in ALWAYS_ASKED + own:

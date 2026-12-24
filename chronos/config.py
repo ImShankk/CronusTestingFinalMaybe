@@ -81,6 +81,9 @@ DEFAULTS: dict = {
     # Conversations and the activity log older than this many days are deleted
     # (30 or more; what was worth keeping is in your notes). 0 keeps them all.
     "keep_history_days": 0,
+    # A backup is made every day in state/backups (backup.py). With a folder
+    # here, on another drive say, they're copied there too.
+    "backup_dir": "",
     "auto_update": True,            # pull new versions from GitHub by itself (update.py)
     # The phone app: this PC's Tailscale name, set by Phone > Turn on phone
     # access (or `chronos.bat phone setup`). Blank = the phone can't reach it.
@@ -218,6 +221,9 @@ VOICE_DISCIPLINE = (
     "the note) instead of going on what's in context; if it isn't there, say "
     "you don't have it rather than guess. "
     + MEMORY_NOTE +
+    "When they've walked you through a job of several steps, or put right how "
+    "you did one, and it's likely to come up again, finish it and then call "
+    "save_how_to once, so it goes that way next time. "
     "Asked what you've learned lately or whether anything you remember is "
     "wrong or out of date, use review_memory. "
     + OUTSIDE_CONTENT +

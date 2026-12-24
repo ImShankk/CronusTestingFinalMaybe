@@ -27,12 +27,12 @@ from chronos.config import DEFAULTS, ROOT, STATE_DIR, load
 LINES = 500
 # Lines about the machinery. Everything else in the log is counted, not shown: [you], [chronos] and what's
 # asked for hold words; [routine], [reminder] and [task] their names.
-_SHOWN = {"ears", "mouth", "desktop", "brain", "cli", "update", "face", "page", "store", "sound", "keys", "controls", "computer",
+_SHOWN = {"backup", "ears", "mouth", "desktop", "brain", "cli", "update", "face", "page", "store", "sound", "keys", "controls", "computer",
           "pointing", "shown", "turn", "approvals", "auth", "activity", "phone", "memory", "about", "watch", "report"}
 _ENGINE = re.compile(r"\[chronos\] (?:connected to Claude again|couldn't connect to Claude|brain (?:ready|failed)|warm-up failed|"
                      r"all systems up|closing quietly|FATAL|\w+ went wrong)")
 _TROUBLE = re.compile(r"error|exception|traceback|failed|couldn't|can't|wouldn't|broke|\w+ went wrong", re.I)
-_PRIVATE = {"user_name", "name", "vault_dir", "extra_dirs", "words", "phone_host", "timezone", "mic_device"}
+_PRIVATE = {"user_name", "name", "vault_dir", "backup_dir", "extra_dirs", "words", "phone_host", "timezone", "mic_device"}
 _PARTS = ("claude-agent-sdk", "faster-whisper", "ctranslate2", "kokoro", "torch", "numpy", "sounddevice", "onnxruntime", "pywebview",
           "pystray", "pillow", "comtypes", "pynput")
 

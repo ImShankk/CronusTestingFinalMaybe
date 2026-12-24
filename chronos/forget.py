@@ -503,6 +503,12 @@ def _forget(index, f: Find, chosen: list[Thing], tasks, by: str) -> Done:
         earlier.drop({n["path"] for n in kept["notes"]} | set(notes), look.hits)
     except OSError as e:
         trouble.append(f"an earlier copy of a note ({type(e).__name__})")
+    try:
+        from chronos import backup
+        backup.clean(look, index.vault)
+    except Exception as e:                               # (a damaged one, or a full disk)
+        log(f"[backup] couldn't clean a backup after forgetting: {type(e).__name__}")
+        trouble.append(f"a backup ({type(e).__name__})")
     scrub(look)
     try:
         index.scrub()

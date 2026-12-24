@@ -31,7 +31,7 @@ try:
 except ImportError:
     pass
 
-from chronos import activity, gate, loops, plan, review, risk, tools
+from chronos import activity, gate, howtos, loops, plan, review, risk, tools
 from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
@@ -85,7 +85,7 @@ class Brain:
         side = self.side or {}
         accounts = side.get("accounts", True)
         chrome = bool(self.cfg.get("chrome_browser")) and accounts
-        prompt = side.get("note", VOICE_DISCIPLINE) + (BROWSER_NOTE if chrome else "")
+        prompt = side.get("note", VOICE_DISCIPLINE) + howtos.index(self.cfg["vault_dir"]) + (BROWSER_NOTE if chrome else "")
         return ClaudeAgentOptions(
             cwd=str(ROOT),
             model=self.model,

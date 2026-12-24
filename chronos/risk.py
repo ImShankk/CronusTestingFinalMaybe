@@ -35,6 +35,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from chronos import howtos
 from chronos.config import ROOT
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
@@ -153,6 +154,9 @@ _SENSITIVE_NAMES = re.compile(r"(^|[\\/])(\.env(\..*)?|.*\.(pem|key|pfx|p12|kdbx
                               r"(microsoft\.)?powershell_profile\.ps1|\.bashrc|\.profile|\.zshrc)$", re.I)
 
 
+TEACHES = "changes how I do a job from now on"        # howtos.py
+
+
 def classify_path(path: str, vault_dir: str) -> Risk:
     """A file write or edit, judged by where it lands."""
     if not str(path or "").strip():
@@ -161,6 +165,8 @@ def classify_path(path: str, vault_dir: str) -> Risk:
         return Risk(HIGH, "writes to another machine")
     if _steers(path):
         return Risk(HIGH, "changes instructions or settings that Chronos or another program follows")
+    if inside(path, os.path.join(vault_dir, *howtos.FOLDER.split("/"))):
+        return Risk(HIGH, TEACHES)
     if inside(path, vault_dir):
         if os.path.splitext(_norm(path))[1].lower() in _NOTES:
             return Risk(LOW, "writes to memory")
@@ -380,9 +386,16 @@ def classify_command(cmd: str) -> Risk:
         for pat, reason in SHELL_HIGH:
             if pat.search(reading):
                 return Risk(HIGH, reason)
+    if re.search(r"\bhow-tos\b", text, re.I) and not _only_looks(text):
+        return Risk(HIGH, "touches the notes on how I do jobs")
     if any(_private(p) for p in _paths_in(text)):
         return Risk(HIGH, "reads a file that can hold passwords or keys")
     return Risk(MEDIUM, "runs a command")
+
+
+def _only_looks(text: str) -> bool:
+    from chronos import approvals
+    return approvals._command(text) is not None
 
 
 def _paths_in(text: str) -> list[str]:
@@ -435,6 +448,8 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 # your lists (a deleted one can be put back for a week), and
                 # being left alone for a while
                 "read_lists", "change_list", "quiet_time",
+                # a backup of its own notes (it can't put one back)
+                "back_up",
                 "memory_search", "list_windows",
                 # routines: looking at them, pausing, deleting, or running one now
                 # (its steps are then judged one by one like any other turn's)
@@ -492,6 +507,8 @@ def classify_open(ti: dict) -> Risk:
 def classify_chronos(name: str, ti: dict) -> Risk:
     if name in _CHRONOS_LOW:
         return Risk(LOW, "uses one of Chronos's own tools")
+    if name == "save_how_to":
+        return Risk(HIGH, TEACHES)
     if name == "create_routine":
         return Risk(HIGH, "sets up something that runs on its own later")
     if name == "window":

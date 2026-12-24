@@ -40,6 +40,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 9: shows you** (below) |
 | Dec 2026 | **Phase 10: sturdier hands** (below) |
 | Dec 2026 | **Phase 11: your day** (below) |
+| Dec 2026 | **Phase 12: kept safe, and done your way** (below) |
 
 ### Phase 1: safety and updates
 
@@ -286,15 +287,24 @@ Tested in a browser on the window, the companion, the face and an emulated iPhon
 real Claude program. Still to confirm on the real PC and iPhone: how the bell sounds, and the
 lists button in the home-screen app.
 
+### Phase 12: kept safe, and done your way
+
+| Problem | Now |
+|---|---|
+| A dead drive or a mistake in the vault folder took everything with it | A backup every day, a second folder if you choose one, and a page that shows what's missing before putting it back |
+| Backups would bring back what you'd had forgotten | Forgetting clears them too, also copies on a drive that's plugged in later |
+| Every job explained again each time | How-tos: the steps are shown, you say yes once, and every later session follows them |
+| An email could teach it something | Teaching is asked every time, with all the steps, and refused in background work |
+
+Tested by damaging and deleting notes in a browser rehearsal and putting them back, and with the
+real Claude program: taught a job, changed a step, and followed it in a fresh conversation. Still
+to confirm on the real PC: a second folder on a USB or network drive.
+
 ## Next
 
-Phases 10 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
+Phases 10 to 12 took ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
 (based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai). Its code is under the
 AGPL, so none of it is copied here: what's built is Chronos's own.
-
-| Phase | What it brings | Size, risk to what works |
-|---|---|---|
-| **12: backup and how-tos** | A copy of memory and settings that can be put back; ways of doing things it learns from you | medium, low |
 
 The camera ("what am I holding?") is left out for now, by choice.
 Football was dropped as a phase: asking Chronos a football question already works, since it
@@ -315,7 +325,9 @@ can search the web, so a part of its own would add upkeep and nothing else.
   came from and can't approve anything, but it could mislead until you review it.
 - What was learned before phase 5, or edited since, has no source on record.
 - Forgetting can't reach copies other programs made: Obsidian's file recovery,
-  OneDrive, backups. Nor what Anthropic keeps under the account's terms.
+  OneDrive, other programs' backups. Nor what Anthropic keeps under the account's terms.
+- Backups aren't encrypted. Anyone who can open the file can read the notes in it, the same
+  as the vault folder itself.
 - Search by meaning works best in English and sometimes offers something unrelated
   when there's no answer.
 - A name it has been told to expect can win over a common one that sounds close ("Eva"

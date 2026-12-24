@@ -24,7 +24,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from chronos import earlier, history, memory, risk
+from chronos import earlier, history, howtos, memory, risk
 from chronos.config import STATE_DIR
 from chronos.log import log
 from chronos.reminders import _replace, _write_through
@@ -51,6 +51,8 @@ def _prints(path: Path) -> set[str]:
 
 def target(tool: str, ti: dict | None, vault: str | Path) -> Path | None:
     """The note this call is about to write, if it is one."""
+    if tool == "mcp__chronos__save_how_to":
+        return howtos.path_for(vault, (ti or {}).get("name")) if howtos.title((ti or {}).get("name")) else None
     raw = str((ti or {}).get("file_path") or "")
     if tool not in _WRITERS or not raw.lower().endswith(".md"):
         return None

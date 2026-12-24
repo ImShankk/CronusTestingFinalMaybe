@@ -178,7 +178,7 @@ Open the note on the Memory page and pick from **Earlier versions**: what it sai
 
 It deletes exactly what was on the list it showed you. Something that only means the same, without the words, is listed as a "maybe" and stays unless you tick it, so look again on the **Forget** tab with another word. A reminder or a routine that mentions it stays until you cancel it. If it still seems to know, ask where from: the answer may be in your email, your calendar or a file, which forgetting doesn't touch.
 
-To get it back, say "put back what you just forgot", or use **Put back** on the **Forget** tab within seven days. A note that changed in the meantime keeps its changes. A copy of a note may also be in Obsidian (Settings › File recovery), OneDrive or a backup; clear it there too if it must be gone.
+To get it back, say "put back what you just forgot", or use **Put back** on the **Forget** tab within seven days. A note that changed in the meantime keeps its changes. A copy of a note may also be in Obsidian (Settings › File recovery), OneDrive or another program's backup (Chronos clears its own); clear it there too if it must be gone.
 
 ## Something it remembers is marked out of date, and it isn't
 

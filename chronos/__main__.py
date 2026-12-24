@@ -9,6 +9,8 @@
   memory search …   search the memory index (also: stats, reindex, dupes)
   doctor            check that every part works
   report            save a problem report in Downloads, to read and send to whoever can help
+  backup            back up memory, reminders, lists, conversations and settings now
+  restore           put something back from a backup
   selftest          check that this version loads and its safety rules hold
 """
 from __future__ import annotations
@@ -149,6 +151,73 @@ def cmd_memory(args) -> int:
     s = index.stats()
     print(f"index: {s['notes']} notes, {s['conversation_days']} conversation days, "
           f"{s['sections']} sections, {s['size_kb']} KB")
+    return 0
+
+
+def _backups():
+    from chronos import backup, clock, config, lists, reminders, routines
+    cfg = config.load()
+    tz = clock.zone(cfg.get("timezone") or "")
+    d = config.STATE_DIR
+    return backup, cfg, clock.now(tz), (reminders.ReminderStore(d / "reminders.json"), routines.RoutineStore(d / "routines.json"),
+                                        lists.Lists(d / "lists.json"))
+
+
+def cmd_backup(args) -> int:
+    backup, cfg, now, _ = _backups()
+    try:
+        print(backup.now_please(cfg["vault_dir"], cfg.get("backup_dir") or "", now))
+    except backup.BackupError as e:
+        print(e)
+        return 1
+    print(f"They're in {backup.FOLDER}")
+    return 0
+
+
+def cmd_restore(args) -> int:
+    """For when the app itself won't start. The same as Health, Backup."""
+    from chronos import api, config, words
+    backup, cfg, now, stores = _backups()
+    folder = cfg.get("backup_dir") or ""
+    have = [b for b, _ in backup.every(folder)]
+    if not have:
+        print(f"No backups found. They'd be in {backup.FOLDER}" + (f" or {folder}" if folder else "")
+              + ".\nTo use one from another PC, put the file in there first.")
+        return 1
+
+    def pick(what: str, n: int) -> int:
+        """1 to n, or 0 for anything else."""
+        try:
+            said = input(what).strip()
+        except EOFError:
+            return 0
+        return int(said) if said.isdigit() and int(said) <= n else 0
+    for i, b in enumerate(have, 1):
+        c = b.counts
+        print(f"{i:>3}  {b.made.astimezone(now.tzinfo):%a %d %b %Y, %H:%M}   {c['memory']} notes, {c['talk']} days of conversation")
+    n = pick("Which one? A number, or Enter to stop: ", len(have))
+    if not n:
+        return 0
+    try:
+        b = have[n - 1]
+        p = backup.compare(b, cfg["vault_dir"], stores, now, cfg)
+        amounts = {"memory": p.notes, "day": p.things, "talk": p.days, "settings": [*p.settings, *p.who]}
+        parts = [k for k in backup.PARTS if amounts[k]]
+        if not parts:
+            print("Everything is as it was then. There's nothing to put back.")
+            return 0
+        for i, k in enumerate(parts, 1):
+            print(f"{i:>3}  {backup.PARTS[k]}: {len(amounts[k])} missing or different")
+        n = pick(f"Put back which? 1 to {len(parts)}, {len(parts) + 1} for all, or Enter to stop: ", len(parts) + 1)
+        if not n:
+            return 0
+        out = backup.put_back(b, parts if n > len(parts) else [parts[n - 1]], vault=cfg["vault_dir"], stores=stores, now=now, cfg=cfg, by="you")
+        for k, v in out["settings"].items():
+            words.keep(v) if k == "words" and k in api.SETTINGS else config.save_key(k, v)
+    except backup.BackupError as e:
+        print(e)
+        return 1
+    print(out["said"] + "\nIf Chronos is running, choose Restart engine in the tray menu.")
     return 0
 
 
@@ -359,6 +428,8 @@ def main() -> int:
     ph.add_argument("action", nargs="?", default="status", choices=["status", "setup", "pair"])
     sub.add_parser("selftest", help="does this version load, and do its safety rules hold?")
     sub.add_parser("report", help="save a problem report in Downloads")
+    sub.add_parser("backup", help="back up memory, reminders, lists, conversations and settings now")
+    sub.add_parser("restore", help="put something back from a backup")
     d = sub.add_parser("doctor")
     d.add_argument("--offline", action="store_true", help="skip the live Claude check")
     args = p.parse_args()
@@ -396,7 +467,7 @@ def main() -> int:
         from chronos import selftest
         return selftest.main()
     return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices, "memory": cmd_memory,
-            "report": cmd_report, "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
+            "report": cmd_report, "backup": cmd_backup, "restore": cmd_restore, "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
 
 
 if __name__ == "__main__":

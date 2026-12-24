@@ -4,6 +4,12 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Kept safe, and done your way
+- I back up my memory every day: notes, reminders, routines, lists, conversations and settings. "Back up now" and "when did you last back up?" work too.
+- Health › Backup puts things back. It shows what's missing or different first, you tick what you want, and nothing you've made since is lost.
+- Settings has a folder for a second copy, on another drive for example.
+- Teach me a job once: "remember to do it like that from now on". I show you the steps, and the next time it comes up I follow them. If you put me right on how to do something, I ask once whether to remember it.
+
 ## 24 December 2026: Your day
 - Timers: "ten minutes for the pasta", "how long is left?", "five more minutes". They ring on the PC and your phone, and work without the internet.
 - Lists: "put milk and eggs on the shopping list". Tick things off by voice, on the new Lists page, or on your phone with the list button at the top.

@@ -7,6 +7,8 @@ rem   chronos.bat chat       a typed Claude Code session as Chronos
 rem   chronos.bat text       the face and spoken replies, typing instead of the mic
 rem   chronos.bat doctor     check every part (doctor --offline skips the live Claude check)
 rem   chronos.bat report     save a problem report in Downloads, to read and send to whoever can help
+rem   chronos.bat backup     back up memory, reminders, lists, conversations and settings now
+rem   chronos.bat restore    put something back from a backup
 rem   chronos.bat voices     audition voices
 rem   chronos.bat face       the face alone, in demo mode
 rem   chronos.bat bench      measure the voice pipeline
@@ -34,6 +36,8 @@ if /i "%~1"=="console" ( "%PY%" -m chronos talk --app & goto :done )
 if /i "%~1"=="text"    ( "%PY%" -m chronos talk --text & goto :done )
 if /i "%~1"=="doctor"  ( "%PY%" -m chronos doctor %2 & goto :done )
 if /i "%~1"=="report"  ( "%PY%" -m chronos report & goto :done )
+if /i "%~1"=="backup"  ( "%PY%" -m chronos backup & goto :done )
+if /i "%~1"=="restore" ( "%PY%" -m chronos restore & goto :done )
 if /i "%~1"=="voices"  ( "%PY%" -m chronos voices %2 %3 %4 %5 & goto :done )
 if /i "%~1"=="face"    ( "%PY%" -m chronos face --demo & goto :done )
 if /i "%~1"=="bench"   ( "%PY%" scripts\bench_voice.py %2 %3 & goto :done )

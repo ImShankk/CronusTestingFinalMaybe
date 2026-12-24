@@ -405,6 +405,28 @@ then fetch the lists themselves: what's on them never travels with the ordinary 
 `today.compose` writes the start of the day by rule, without Claude. `today.json` holds the
 date it was last said, written before it's said, so it can be missed but never said twice.
 
+## Backups, and how-tos
+
+`backup.py` makes one zip a day in the housekeeping of `_memory_tick`, with a manifest
+(`backup.json`) of checksums. It copies through each store's own lock, so nothing is half
+written. What goes in is a list of names in the module, never "everything in `state/`": a new
+file is left out until it's added there, on purpose, since some of them let you in.
+
+- `compare` works out what's missing or different against the running stores, and `put_back`
+  applies only that. It adds and never deletes, and makes a `before` backup first.
+- A path from a zip is only used after `_allowed` and `_part` agree it stays in the vault or
+  is one of the known files.
+- The app applies settings through `DesktopApi._change`, so they take effect like a change on
+  the Settings page. `permission_mode` and the like are never put back.
+- `forget.scrub` calls `backup.clean`, which rewrites every backup that holds what's going.
+  `backups.json` remembers the copies made in `backup_dir`; only those are ever tidied or
+  cleaned, and one that can't be reached is marked and done later.
+
+`howtos.py` writes a note per job. `index` is added to the system prompt of every session, side
+sessions too, so the names must stay one line and short (`SHOWN`, `SHOWN_CHARS`). The folder is
+high risk in `risk.classify_path` and `classify_command`, so no other tool is a way round the
+question.
+
 ## Files in `state/`
 
 | File | Written by | If it's damaged |
@@ -419,6 +441,8 @@ date it was last said, written before it's said, so it can be missed but never s
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
 | `learned.jsonl` | `review.py`: how each remembered line was learned (fingerprints, not words) | the bad line is skipped |
 | `earlier/` | `earlier.py`: what notes said before they were changed, for a month | that copy is skipped |
+| `backups/` | `backup.py`: a zip a day | that one is skipped, and can't be put back |
+| `backups.json` | `backup.py`: the copies made in your second folder | treated as none; they stay there |
 | `forgotten/` | `forget.py`: one file per time, for seven days | it can't be put back |
 | `memory.db` | `memory.py` | deleted and rebuilt from the vault |
 

@@ -517,6 +517,13 @@
 
   <section class="view" id="v-health">
     <div class="grid" id="healthGrid"></div>
+    <div class="panel" id="backBox" hidden style="margin-top:16px">
+      <h3>Put something back</h3>
+      <p class="muted" style="margin:0 0 12px">Notes go back to how they were, and what's missing comes back. What you've made since then stays, and how it all is now is backed up first. To use a backup from another PC, put its file in the backups folder.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="bkWhich" aria-label="Which backup" style="max-width:100%"></select>
+        <button class="btn" id="bkOpen">Open the folder</button><button class="btn" id="bkClose">Close</button></div>
+      <div id="bkParts" style="margin-top:14px"></div>
+    </div>
   </section>
 </main>
 <div class="toast" id="toast"></div>
@@ -1376,6 +1383,8 @@ function describeEvent(e) {
   if (e.kind === "update")
     return [`<span class="tier low">update</span>`, { installed: `Version ${e.version}`, undone: `Went back to version ${e.back_to}`, "asked for": "Look for the newest version" }[e.event] || e.event,
       e.why || (e.kept ? `your own changes were kept on the branch ${e.kept}` : ""), `<span class="${e.event === "undone" ? "no" : "ok"}">${esc({ installed: "put in", undone: `${e.version} didn't work`, "asked for": "you asked" }[e.event] || "")}</span>`, e.event === "undone"];
+  if (e.kind === "backup")
+    return [`<span class="tier low">backup</span>`, e.event === "made" ? "Made a backup" : `Put back ${e.what || "nothing"}`, e.made ? `from the backup of ${day(Date.parse(e.made) / 1000)}` : "", `<span class="ok">you asked</span>`];
   if (e.kind === "heads_up") {
     const via = { pc: "out loud", phone: "on the phone", notify: "as a notification", silent: "on screen, quietly" }[e.via];
     return [`<span class="tier low">heads-up</span>`, e.event === "told" ? e.what : `Heads-ups: ${e.event}`, e.event === "told" ? e.about : e.what,
@@ -1488,6 +1497,11 @@ async function loadHealth() {
     if (plan.length) panels.push(["Claude plan", plan.map(([name, p]) => `<div class="meter"><i style="width:${Math.min(100, 100 * p.used).toFixed(0)}%"></i></div>` +
       kv({ [`used ${name}`]: `${(100 * p.used).toFixed(0)}%`, "starts again": new Date(p.resets * 1000).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) })).join("")]);
     panels.push(["Reminders and routines", kv({ reminders: h.reminders, routines: h.routines })]);
+    const bk = h.backup || {}, nb = bk.newest;
+    panels.push(["Backup", `<span class="dot ${nb && !bk.trouble ? "ok" : "warn"}"></span>${esc(nb ? `the newest is from ${nb.when}` : "the first one is made at the next quiet moment")}` +
+      (bk.trouble ? `<p style="margin:8px 0">${esc(bk.trouble)}</p>` : "") +
+      kv({ ...(nb ? { holds: `${nb.counts.memory} notes, ${nb.counts.talk} days of conversation`, size: nb.size } : {}), kept: bk.kept, "copied to": bk.folder || "nowhere else (Settings can add a folder)" }) +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="bkMake">Back up now</button>${nb ? `<button class="btn" id="bkBack">Put something back…</button>` : ""}</div>`]);
     if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
       : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
     panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
@@ -1501,8 +1515,63 @@ async function loadHealth() {
       try { toast(`Saved in Downloads: ${(await api("/api/report", {})).name}`); } catch (x) { toast(x.message); } finally { b.disabled = false; }
     };
     if ($("updateNow")) $("updateNow").onclick = (e) => updateNow(e.target, held);
+    $("bkMake").onclick = async (e) => {
+      const b = e.target; b.disabled = true; b.textContent = "Backing up…";
+      try { toast((await api("/api/backups/make", {})).said); } catch (x) { toast(x.message); }
+      lastHealth = ""; loadHealth(); if (!$("backBox").hidden) openBackups();
+    };
+    if ($("bkBack")) $("bkBack").onclick = async () => { await openBackups(); $("backBox").scrollIntoView({ behavior: "smooth", block: "start" }); };
   } catch (e) { toast(e.message); }
 }
+/* ---------- putting something back from a backup ---------- */
+async function openBackups() {
+  try {
+    const d = await api("/api/backups"), was = $("bkWhich").value;
+    const why = { asked: ", you asked for it", before: ", from just before something was put back" };
+    $("bkWhich").innerHTML = d.backups.map((b) => `<option value="${esc(b.name)}">${esc(b.when)}: ${b.counts.memory} notes${why[b.why] || ""}${b.where === "there" ? ", in your folder" : ""}</option>`).join("");
+    if (d.backups.some((b) => b.name === was)) $("bkWhich").value = was;
+    $("backBox").hidden = false;
+    if (d.backups.length) await lookInBackup(); else $("bkParts").innerHTML = "";
+  } catch (e) { toast(e.message); }
+}
+async function lookInBackup() {
+  const name = $("bkWhich").value, box = $("bkParts");
+  box.innerHTML = `<p class="muted">Comparing…</p>`;
+  let d;
+  try { d = await api("/api/backups/look?name=" + encodeURIComponent(name)); } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (name !== $("bkWhich").value) return;                       // another one was chosen meanwhile
+  const parts = d.parts.filter((p) => p.items.length);
+  if (!parts.length) { box.innerHTML = `<p class="muted">Everything is as it was then. There's nothing to put back.</p>`; return; }
+  const pick = (attrs, text) => `<label style="display:flex;gap:9px;align-items:baseline;padding:3px 0;overflow-wrap:anywhere"><input type="checkbox" ${attrs}><span>${text}</span></label>`;
+  box.innerHTML = parts.map((p) => {
+    const lost = p.items.filter((i) => i.how === "missing").length, changed = p.items.length - lost;
+    const n = p.key === "memory" ? [lost ? `${lost} missing` : "", changed ? `${changed} different` : ""].filter(Boolean).join(", ") : p.items.length;
+    return `<div style="border-top:1px solid var(--line);padding:9px 0">${pick(`data-part="${p.key}"`, `<b>${esc(p.label)}</b> <span class="faint">${n}</span>`)}
+      <details class="bk"><summary class="faint">which ones</summary><div style="max-height:260px;overflow:auto;padding:6px 0 0 24px">${p.items.map((i) =>
+        p.key === "memory" ? pick(`data-note="${esc(i.id)}" checked`, `${esc(i.text)} <span class="faint">${i.how === "missing" ? "missing now" : "different now"}</span>`)
+          : `<div style="padding:3px 0;overflow-wrap:anywhere">${esc(i.text)}</div>`).join("")}</div></details></div>`; }).join("") +
+    `<button class="btn primary" id="bkGo" disabled style="margin-top:10px">Put back what's ticked</button>`;
+  const ticked = () => [...box.querySelectorAll("[data-part]:checked")].map((x) => x.dataset.part);
+  const notes = () => [...box.querySelectorAll("[data-note]:checked")].map((x) => x.dataset.note), all = () => !box.querySelector("[data-note]:not(:checked)");
+  box.onchange = (e) => {
+    const part = box.querySelector("[data-part=memory]");
+    if (e.target.dataset.note) part.checked = notes().length > 0;
+    if (e.target === part && part.checked && !notes().length) box.querySelectorAll("[data-note]").forEach((x) => x.checked = true);
+    $("bkGo").disabled = !ticked().length;
+  };
+  $("bkGo").onclick = async () => {
+    $("bkGo").disabled = true; $("bkGo").textContent = "Putting back…";
+    try {
+      const r = await api("/api/backups/put_back", { name, parts: ticked(), only: all() ? undefined : notes() });
+      box.innerHTML = `<p style="margin:0 0 10px">${esc(r.said)}</p>` + (r.restart ? `<p class="muted" style="margin:0 0 10px">Some settings only work after a restart.</p>${desk() ? `<button class="btn" id="bkRestart">Restart the engine</button>` : ""}` : "");
+      if ($("bkRestart")) $("bkRestart").onclick = () => $("sRestart").click();
+      lastHealth = ""; loadHealth();
+    } catch (e) { toast(e.message); $("bkGo").disabled = false; $("bkGo").textContent = "Put back what's ticked"; }
+  };
+}
+$("bkWhich").onchange = lookInBackup;
+$("bkClose").onclick = () => { $("backBox").hidden = true; };
+$("bkOpen").onclick = async () => { try { await api("/api/backups/open", {}); } catch (e) { toast(e.message); } };
 
 /* ---------- desktop app glue ---------- */
 function deskReady() {

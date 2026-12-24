@@ -36,7 +36,7 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
+from chronos import (activity, approvals, backup, checkpoint, clock, console, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
                      pointing, presence, quick, review, risk, routines, shown, sound, tasks, today, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
@@ -123,6 +123,7 @@ TOOL_LABELS = {
     "mcp__chronos__change_reminder": "changing a reminder",
     "mcp__chronos__cancel_reminder": "cancelling a reminder",
     "mcp__chronos__quiet_time": "setting quiet time",
+    "mcp__chronos__back_up": "looking after the backups",
     "mcp__chronos__read_lists": "looking at your lists",
     "mcp__chronos__change_list": "updating a list",
     "mcp__chronos__show_on_screen": "putting it on screen",
@@ -149,6 +150,7 @@ TOOL_LABELS = {
     "mcp__chronos__press_keys": "pressing keys",
     "mcp__chronos__click": "clicking",
     "mcp__chronos__create_routine": "setting up a routine",
+    "mcp__chronos__save_how_to": "remembering how you like it done",
     "mcp__chronos__list_routines": "checking routines",
     "mcp__chronos__pause_routine": "pausing a routine",
     "mcp__chronos__cancel_routine": "cancelling a routine",
@@ -942,6 +944,10 @@ class Chronos:
             forget.tidy(max(forget.LEAST_DAYS, int(keep)) if keep > 0 else 0)
             review.LOG.tidy()
             earlier.tidy()
+        try:
+            backup.tick(self.cfg.get("vault_dir") or "vault", str(self.cfg.get("backup_dir") or ""), self.now())
+        except Exception as e:                   # never in the way of the rest
+            log(f"[backup] tick failed: {type(e).__name__}")
         if not self.cfg.get("search_by_meaning", True):
             return
         engine = meaning.ENGINE
@@ -1372,8 +1378,10 @@ class Chronos:
             try:
                 await asyncio.to_thread(self.watcher.tick, self.now(), time.monotonic())
                 held = await asyncio.to_thread(update.waiting, time.time())
+                late = await asyncio.to_thread(backup.waiting, time.time())
                 self.bus.set_info(update=bool(update.record().get("held")))
-                await asyncio.to_thread(self.heads.pc, plan.nearly_out(self.now()) + held, set() if held else {"update:"}, time.time())
+                fine = {f for f, still in (("update:", held), ("backup:", late)) if not still}
+                await asyncio.to_thread(self.heads.pc, plan.nearly_out(self.now()) + held + late, fine, time.time())
             except Exception as e:
                 log(f"[watch] tick failed: {e!r}")
 
@@ -1786,6 +1794,14 @@ class Chronos:
         out = self.lists.asked(data, self.now(), by)
         self.bus.set_lists(out["stamp"])
         return out
+
+    def on_put_back(self, out: dict) -> None:
+        """Something came back from a backup. Called from any thread."""
+        memory.index_for(self.cfg.get("vault_dir") or "vault")._fresh_at = 0.0
+        self.bus.set_lists(self.lists.stamp())
+        if out["did"]:
+            self.told.append("They put things back from a backup of you just now, on the Health page. " + out["said"]
+                             + " So what you've read of your notes, reminders or lists in this conversation may be out of date.")
 
     def _look_ahead(self) -> None:
         """How long quiet time lasts, and when to look next: timers go off to the second."""

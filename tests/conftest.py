@@ -44,7 +44,7 @@ def your_files_are_never_touched():
 def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
-    from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
+    from chronos import (activity, backup, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
                          lists, log, meaning, memory, plan, review, today, tools, watch, words)
     monkeypatch.setattr(plan, "USED", {})
     # settings come from (and are saved to) a temp file, never your chronos.json
@@ -73,6 +73,9 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "LISTS", lists.Lists(tmp_path / "private" / "lists.json"))
     # what's on today is only said in the tests about it, whatever time it is when these are run
     monkeypatch.setattr(today, "FILE", tmp_path / "private" / "today.json")
+    for name, at in (("STATE_DIR", ""), ("FOLDER", "backups"), ("RECORD", "backups.json"), ("LEARNED", "learned.jsonl")):
+        monkeypatch.setattr(backup, name, tmp_path / "private" / at)
+    monkeypatch.setattr(backup, "WHO", [tmp_path / "private" / "CLAUDE.md"])
     monkeypatch.setattr(today, "FROM", 24)
 
     def no_claude(*a, **k):

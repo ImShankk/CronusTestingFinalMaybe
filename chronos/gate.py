@@ -151,7 +151,7 @@ def refusal(tool: str, tool_input: dict) -> str:
     that's gone). "" if it can."""
     if not tool.startswith("mcp__chronos__"):
         return ""
-    from chronos import controls, files, forget, tools
+    from chronos import controls, files, forget, howtos, tools
     name, ti = tool.split("__")[-1], tool_input or {}
     schema = next((t.input_schema for t in tools.ALL_TOOLS if t.name == name), None)
     if isinstance(schema, dict) and schema.get("type") == "object":
@@ -163,6 +163,7 @@ def refusal(tool: str, tool_input: dict) -> str:
                     f"right and call it again.")
     checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check,
               "forget": forget.check, "put_back_forgotten": forget.back_check,
+              "save_how_to": howtos.check,
               "read_calendar": lambda ti: "" if tools.HEADS.feeds() else tools.NO_CALENDARS}
     return checks[name](ti) if name in checks else ""
 
@@ -300,7 +301,7 @@ def _routine_phrase(ti: dict) -> tuple[str, str]:
 def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
     """Tools whose question comes from what was read or planned, not from the
     model's own words for it."""
-    from chronos import controls, files, forget
+    from chronos import controls, files, forget, howtos, tools
     if name == "forget":
         return forget.phrase(ti, after)
     if name == "put_back_forgotten":
@@ -334,6 +335,10 @@ def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
         return f"look at {_short(ti.get('list'), 40) + ' in ' if ti.get('list') else ''}your lists", str(ti.get("list") or "")
     if name == "quiet_time":
         return ("end quiet time" if ti.get("on") is False else "keep quiet until it's over"), repr(ti)[:300]
+    if name == "save_how_to":
+        return howtos.phrase(ti, tools.CFG.get("vault_dir") or "vault", after)
+    if name == "back_up":
+        return ("back up my memory" if ti.get("make") else "see how recent my backups are"), ""
     if name in ("list_folder", "plan_files"):
         return f"look through {_name(ti.get('folder') or '')}", str(ti.get("folder") or "")
     return None

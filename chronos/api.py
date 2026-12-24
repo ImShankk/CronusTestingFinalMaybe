@@ -36,10 +36,11 @@ from __future__ import annotations
 import json
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (about, activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
+from chronos import (about, activity, approvals, backup, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
                      tailscale, tasks, update, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -70,6 +71,7 @@ SETTINGS = {
     "checkpoint_idle_minutes": ("number", [0, 240], "Memory checkpoint after this many quiet minutes (0 = off)", "live"),
     "search_by_meaning": ("bool", None, "Search memory by meaning too, with a small model on this PC (80 MB, fetched once)", "live"),
     "keep_history_days": ("number", [0, 3650], "Delete conversations and the activity log after this many days (0 = keep them; otherwise 30 or more)", "live"),
+    "backup_dir": ("text", None, "Copy the daily backup to this folder too, on another drive for example (blank = only on this one)", "live"),
     "computer_control": ("bool", None, "Let Chronos work windows, apps, the keyboard and mouse", "live"),
     "screen_access": ("bool", None, "Let Chronos look at the screen when asked", "live"),
     "chrome_browser": ("bool", None, "Let Chronos use your Chrome (Claude in Chrome extension)", "restart"),
@@ -144,6 +146,11 @@ def coerce(key: str, value):
         raise ApiError(400, "a Kokoro voice like bm_george, or up to three of one accent joined by commas")
     if key == "timezone" and not clock.known(v):
         raise ApiError(400, "not a time zone I know; they look like Europe/London or America/New_York")
+    if key == "backup_dir":
+        try:
+            return backup.check_folder(v)
+        except ValueError as e:
+            raise ApiError(400, str(e))
     if key == "ptt_key":
         try:
             keys.resolve(v)
@@ -239,6 +246,10 @@ class DesktopApi:
                                for i, c in enumerate(f.things, 1)]}
         if path == "/api/memory/forgotten":
             return {"forgotten": forget.recent()}
+        if path == "/api/backups":
+            return backup.page(str(self.app.cfg.get("backup_dir") or ""), self.app.now())
+        if path == "/api/backups/look":
+            return self._backup_look(str(q.get("name", "")))
         if path == "/api/approvals":
             return {"approvals": [{"key": k, "what": approvals.describe(k), "since": v.get("since")}
                                   for k, v in self.app.approvals.all().items() if isinstance(v, dict)]}
@@ -279,6 +290,8 @@ class DesktopApi:
         if path == "/api/news/seen":
             about.seen()
             return {}
+        if path.startswith("/api/backups/"):
+            return self._backups_post(path, data)
         if path == "/api/report":
             from chronos import report
             return {"name": report.save(self._health()).name}
@@ -394,13 +407,7 @@ class DesktopApi:
         if path == "/api/settings":
             key = str(data.get("key", ""))
             value = coerce(key, data.get("value"))
-            if key == "words":
-                words.keep(value)
-                return {"key": key, "value": value, "applied": "live"}
-            save_key(key, value)
-            app.cfg[key] = value
-            live = self._apply(key, value)
-            return {"key": key, "value": value, "applied": "live" if live else "restart"}
+            return {"key": key, "value": value, "applied": "live" if self._change(key, value) else "restart"}
         if path == "/api/voice/words":           # hear how the ones you've taught it sound
             taught = [w for w, said in map(words.split, words.lines()) if said][:12]
             if not taught:
@@ -415,6 +422,59 @@ class DesktopApi:
             app.mouth.stop()
             app.mouth.say(TRY_LINE)
             return {"trying": voice}
+        raise ApiError(404, "not found")
+
+    # ---- backups (backup.py) --------------------------------------------------------------
+    def _change(self, key: str, value) -> bool:
+        """Keep a setting (already checked). Whether it works from now on, or after a restart."""
+        if key == "words":
+            words.keep(value)
+            return True
+        save_key(key, value)
+        self.app.cfg[key] = value
+        return self._apply(key, value)
+
+    def _stores(self) -> tuple:
+        return self.app.store, self.app.routines, self.app.lists
+
+    def _backup_look(self, name: str) -> dict:
+        app, now = self.app, self.app.now()
+        try:
+            b = backup.find(name, str(app.cfg.get("backup_dir") or ""))
+            p = backup.compare(b, self.vault, self._stores(), now, app.cfg)
+        except backup.BackupError as e:
+            raise ApiError(404, str(e))
+        days = [f"{datetime.fromisoformat(d):%d %B %Y}".lstrip("0") for d, _ in p.days]
+        return {**backup.shown(b, "", now), "parts": [
+            {"key": "memory", "label": backup.PARTS["memory"], "items": [{"id": n, "text": n.removesuffix(".md"), "how": h} for n, h in p.notes]},
+            {"key": "day", "label": backup.PARTS["day"], "items": [{"text": said} for _, _, said in p.things]},
+            {"key": "talk", "label": backup.PARTS["talk"], "items": [{"text": d} for d in days]},
+            {"key": "settings", "label": backup.PARTS["settings"],
+             "items": [{"text": SETTINGS[k][2] if k in SETTINGS else k} for k in p.settings] + [{"text": n} for n in p.who]}]}
+
+    def _backups_post(self, path: str, data: dict) -> dict:
+        app, folder = self.app, str(self.app.cfg.get("backup_dir") or "")
+        try:
+            if path == "/api/backups/make":
+                said = backup.now_please(self.vault, folder, app.now())
+                activity.record("backup", event="made", by="app")
+                return {"said": said}
+            if path == "/api/backups/open":
+                backup.FOLDER.mkdir(parents=True, exist_ok=True)
+                os.startfile(str(backup.FOLDER))                # noqa: S606 (our own folder)
+                return {}
+            if path == "/api/backups/put_back":
+                only = data.get("only")
+                out = backup.put_back(backup.find(str(data.get("name", "")), folder), data.get("parts") or [], vault=self.vault,
+                                      stores=self._stores(), now=app.now(), cfg=app.cfg,
+                                      only=[str(x) for x in only] if isinstance(only, list) else None)
+                later = [k for k, v in out["settings"].items() if not self._change(k, v)] if out["settings"] else []
+                app.on_put_back(out)
+                return {"said": out["said"], "restart": bool(later) or out["who"]}
+        except backup.BackupError as e:
+            raise ApiError(409, str(e))
+        except AttributeError:
+            raise ApiError(409, f"the folder is {backup.FOLDER}")          # not Windows
         raise ApiError(404, "not found")
 
     # ---- forgetting (forget.py) ---------------------------------------------------------
@@ -556,7 +616,7 @@ class DesktopApi:
             app._tidied = 0.0            # at the next quiet moment, not half a day from now
             return True
         if key in ("talk_over", "search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
-                   "computer_control", "screen_access", "heads_ups", "draw_to_ask", "tap_to_type"):
+                   "computer_control", "screen_access", "heads_ups", "day_start", "backup_dir", "draw_to_ask", "tap_to_type"):
             return True                  # read fresh from cfg each time
         return False
 
@@ -646,6 +706,11 @@ class DesktopApi:
                        "held": rec.get("held"), "way": update.in_the_way(rec), "kept": "" if rec.get("settled") else rec.get("kept") or "",
                        "together": bool(rec.get("together")),
                        "reopen": rec.get("status") == "trying" and bool(rec.get("shell")) and str(rec.get("to"))[:7] == self._version()}
+        try:
+            b = backup.page(str(app.cfg.get("backup_dir") or ""), app.now())
+            h["backup"] = {**{k: b[k] for k in ("folder", "trouble")}, "kept": len(b["backups"]), "newest": (b["backups"] or [None])[0]}
+        except Exception as e:
+            h["backup"] = {"trouble": type(e).__name__, "kept": 0, "newest": None, "folder": ""}
         try:
             h["memory"] = self.index.stats()
         except Exception as e:

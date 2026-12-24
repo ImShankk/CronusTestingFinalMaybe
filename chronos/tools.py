@@ -27,7 +27,7 @@ from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock, lists, quick, routines, watch, words
+from chronos import clock, howtos, lists, quick, routines, watch, words
 from chronos.config import STATE_DIR, load
 from chronos.reminders import FOCUS, FOLLOW_UP, TIMER, RecurrenceError, ReminderStore, describe_repeat
 
@@ -1159,6 +1159,44 @@ async def update_chronos(args):
                  "speaking, and a notification says how it went. Say so in one short sentence.")
 
 
+@tool("save_how_to",
+      "Remember how the person likes a job done, so it goes that way next time: when they say 'remember how to do this' or "
+      "'do it like that from now on', and once by yourself, right after a job of several steps they walked you through or "
+      "put right, if it's likely to come up again. They're asked, with the steps on screen, so don't ask in words first; "
+      "after a no, leave it. The steps are what worked in the end, in order, each one something to do, with the names, "
+      "places and choices that matter to them; not how you found out, and never a password. For a change, give the same "
+      "name and all the steps. A single fact or preference is an ordinary note, not a how-to, and anything on a schedule "
+      "is a routine.",
+      _schema({"name": {"type": "string", "description": "What they'd call the job: Monthly invoices"},
+               "when": {"type": "string", "description": "When it applies, in one short sentence: they ask for the invoices, "
+                                                         "or it's the last day of the month"},
+               "steps": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": howtos.MOST_STEPS}},
+              ["name", "when", "steps"]))
+async def save_how_to(args):
+    try:
+        note, new = await asyncio.to_thread(howtos.save, CFG["vault_dir"], args.get("name"), args.get("when"), args.get("steps") or [])
+    except (ValueError, OSError) as e:
+        return _text(f"Couldn't keep that: {e}", error=True)
+    return _text(f"{'Kept' if new else 'Changed'}: \u201c{note.stem}\u201d. It's a note under How-tos on the Memory page, and you'll "
+                 "be told about it in every conversation. Say so in a few words.")
+
+
+@tool("back_up",
+      "Backups of Chronos's own memory: notes, reminders, routines, lists, conversations and settings. One is made every "
+      "day by itself. With make=true, one is made now; otherwise it says how recent they are. It can't put anything back: "
+      "the person does that on the Health page. It isn't for their own files.",
+      _schema({"make": {"type": "boolean", "description": "true to make one now, when they ask for it"}}, []))
+async def back_up(args):
+    from chronos import backup
+    folder = str(CFG.get("backup_dir") or "")
+    try:
+        if args.get("make") is True:
+            return _text(await asyncio.to_thread(backup.now_please, CFG.get("vault_dir") or "vault", folder, clock.now(TZ)))
+        return _text(await asyncio.to_thread(backup.in_words, folder, clock.now(TZ)))
+    except (backup.BackupError, OSError) as e:
+        return _text(str(e) if isinstance(e, backup.BackupError) else f"Couldn't: {type(e).__name__}.", error=True)
+
+
 ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
              quiet_time, read_lists, change_list,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
@@ -1166,7 +1204,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
              read_window, use_window, point_at, list_folder, plan_files, move_files, undo_files,
              read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten,
-             learn_word, about_chronos, update_chronos]
+             learn_word, about_chronos, update_chronos, back_up, save_how_to]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
@@ -1174,7 +1212,7 @@ SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cance
               quiet_time, read_lists, change_list,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
               list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
-              about_chronos]
+              about_chronos, back_up]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
@@ -1184,7 +1222,7 @@ ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 # asks for exactly that, and nobody would notice.
 _YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
           cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word,
-          update_chronos, point_at, quiet_time)
+          update_chronos, point_at, quiet_time, back_up, save_how_to)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing

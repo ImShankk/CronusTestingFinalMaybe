@@ -185,9 +185,10 @@ def test_notepad_reads_fills_and_types(tmp_path):
 
 
 def test_a_box_in_front_comes_first(form):
-    said = controls.read(TITLE)
+    said, t = controls.read(TITLE), time.monotonic()
     out = controls.act(TITLE, [step(said, "Rename...")])
-    print(out)
+    print(f"{time.monotonic() - t:.1f} s:", out)
+    assert time.monotonic() - t < 4                      # it doesn't wait for the box to be answered
     assert "a box opened in front of the rest: \u201cRename it\u201d" in out
     said = controls.read(TITLE)
     print(said)
@@ -199,6 +200,26 @@ def test_a_box_in_front_comes_first(form):
     out = controls.act(TITLE, [step(said, "New name", "fill", text="Ada"), step(said, "Save")])
     print(out)
     assert wait(lambda: "renamed to Ada" in form(), 5) and "Saved" not in form() and "box \u201cRename it\u201d closed" in out
+
+
+def test_a_box_that_doesnt_describe_itself_is_read_off_its_picture(form, monkeypatch):
+    out = controls.act(TITLE, [step(controls.read(TITLE), "Rename...")])
+    assert "a box opened in front" in out
+    real = controls._tree
+    for how in ("the box", "everything"):
+        def tree(hwnd):
+            if how == "everything" or computer._text(hwnd) == "Rename it":
+                raise computer.ComputerError("Windows couldn't describe that app just now (0x8001010d).")
+            return real(hwnd)
+        monkeypatch.setattr(controls, "_tree", tree)
+        said = controls.read(TITLE)
+        print(how, said)
+        assert "A box is open in front, \u201cRename it\u201d" in said and "words \u201cSave\u201d" in said
+        assert "behind it" in said if how == "the box" else "Delete everything" not in said
+    out = controls.act(TITLE, [{"item": int(next(x for x in said.splitlines() if "words \u201cSave\u201d" in x)[1:].split("]")[0]),
+                                "name": "Save", "do": "press"}])
+    print(out)
+    assert wait(lambda: "renamed to" in form(), 5) and "Saved" not in form()
 
 
 def test_a_box_on_a_web_page_comes_first(tmp_path):

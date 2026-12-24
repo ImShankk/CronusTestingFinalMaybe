@@ -230,7 +230,7 @@ def items_front_first(root: Element) -> tuple[list[Item], Element | None]:
     counts, not the Save of the window behind it."""
     box = _box_in(root)
     got = items_of(box) if box is not None else []
-    if not got:
+    if not got and (box is None or box.box != "only"):
         return items_of(root), None
     own = {id(e) for e in _every(box)}
     rest = [i for i in items_of(root) if id(i.el) not in own][:max(20, MAX_ITEMS - len(got))]
@@ -287,20 +287,26 @@ def read(window: str | None = None, find: str = "", from_picture: bool = False) 
 
 def _read(w: computer.Win, from_picture: bool = False) -> Reading:
     items, front, how, trouble = [], None, "controls", ""
+    box, blind = computer.box_win(w), False         # a box in a window of its own, that this one waits for
     try:
         root = _tree(w.hwnd)
-        over = computer.box_over(w.hwnd)            # a box in a window of its own, that this one waits for
-        if over and not any(e.box == "only" for k in root.kids for e in _every(k)):
-            inner = _tree(over)
+        if box and not any(e.box == "only" for k in root.kids for e in _every(k)):
+            try:
+                inner = _tree(box.hwnd)
+            except ComputerError as e:
+                trouble, inner = str(e), Element(type="Window", name=box.title)
             inner.box = "only"
             root.kids.append(inner)
         items, front = items_front_first(root)
+        blind = front is not None and not any(i.n and not i.behind for i in items)      # a box, and nothing known of what's in it
     except ComputerError as e:
-        trouble = str(e)
+        trouble, blind = str(e), box is not None
+    if trouble:
+        log(f"[controls] {w.app} didn't describe itself{' (a box is open in it)' if box else ''}: {trouble}")
     useful = [i for i in items if i.n and (i.name or i.value)]
-    if from_picture or len(useful) < 4:
+    if from_picture or blind or len(useful) < 4:
         try:
-            words = _picture_words(w)
+            words = _picture_words(box or w)        # behind a box there's nothing to use
         except ComputerError as e:
             if not useful:
                 raise ComputerError(f"{trouble} {e}".strip())
@@ -311,12 +317,11 @@ def _read(w: computer.Win, from_picture: bool = False) -> Reading:
         if known:                                   # the title bar, and its x
             new = [(t, box) for t, box in new if not _same(t, w.title) and len(re.sub(r"\W", "", t)) > 1]
         n = max((i.n for i in items), default=0)
-        for t, box in new[:MAX_ITEMS]:
-            n += 1
-            items.append(Item(n, "words", _clean(t), None, rect=box))
+        read = [Item(n + k, "words", _clean(t), None, rect=at) for k, (t, at) in enumerate(new[:MAX_ITEMS], 1)]
+        items = read + items if blind else items + read
         how = "both" if useful else "picture"
-    r = Reading(w, items, time.monotonic(), how, box=(_clean(front.name) or "a box with no name") if front is not None else "",
-                first=front is not None and front.box == "only")
+    name = _clean(front.name) or "a box with no name" if front is not None else _clean(box.title) if box else ""
+    r = Reading(w, items, time.monotonic(), how, box=name, first=box is not None or front is not None and front.box == "only")
     _readings.pop(w.hwnd, None)
     _readings[w.hwnd] = r
     while len(_readings) > 8:
@@ -762,6 +767,7 @@ def _click_at(w: computer.Win, rect: tuple) -> None:
 def _click_words(w: computer.Win, i: Item) -> None:
     """Words that came from a picture: look again first, so a click never
     lands on what used to be there."""
+    w = computer.box_win(w) or w
     if not computer.focus(w.hwnd):
         raise ComputerError(f"Windows wouldn't bring {w.app} to the front")
     time.sleep(0.15)
@@ -904,6 +910,7 @@ def _props(U) -> list[tuple[str, int]]:
     return [(n, getattr(U, f"UIA_{n}PropertyId")) for n in _PROPS + _NEWER if n in _PROPS or hasattr(U, f"UIA_{n}PropertyId")]
 
 
+_POSTED = re.compile(r"WindowsForms\w*\.BUTTON\.", re.I)          # buttons of older-style .NET apps
 _GONE = {0x80040201, 0x80010108, 0x800706BA, 0x80010012}      # not there, disconnected, its program has gone
 _SLOW = {0x80131505, 0x80010002, 0x8001010A}                  # no answer in time
 
@@ -972,6 +979,12 @@ class _Real(Element):
             return got.QueryInterface(getattr(U, f"IUIAutomation{n}Pattern"))
         if what == "Focus":
             return _com(self.raw.SetFocus)
+        if what in ("Invoke", "Default") and _POSTED.match(self.cls) and self.raw.CurrentNativeWindowHandle:
+            # pressed through Windows' accessibility, these stay "inside" the press for as long as a box it opens is
+            # open, and can't be read or answer until then. A click put in their queue is the same press without that.
+            if not computer.user32.PostMessageW(self.raw.CurrentNativeWindowHandle, 0x00F5, 0, 0):         # BM_CLICK
+                raise ComputerError(f"Windows wouldn't let me press \u201c{self.name}\u201d; it may be running as administrator")
+            return
         from comtypes import COMError
         try:
             {"Invoke": lambda: pattern("Invoke").Invoke(), "Toggle": lambda: pattern("Toggle").Toggle(),

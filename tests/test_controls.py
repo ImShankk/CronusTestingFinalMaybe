@@ -468,10 +468,35 @@ def test_the_box_in_a_box_and_a_box_in_a_window_of_its_own(pc, monkeypatch):
     assert "in front, \u201cReplace it?\u201d" in controls.read("Form")
     pc.root.kids.remove(box)
     own = Part("Window", "Print", Part("Button", "Print", log=pc.log), Part("Button", "Cancel"))
-    monkeypatch.setattr(computer, "box_over", lambda h: 77 if h == 7 else 0)
+    front = lambda w: computer.Win(77, "Print", w.app, w.pid) if w.hwnd == 7 else None
+    monkeypatch.setattr(computer, "box_win", front)
     monkeypatch.setattr(controls, "_tree", lambda h: own if h == 77 else pc.root)
     said = controls.read("Form")
     assert "\u201cPrint\u201d: it's listed first, and it has to be dealt with" in said and said.count("behind it") == 1
+
+
+@pytest.mark.parametrize("all_of_it", [False, True])
+def test_a_box_that_cant_describe_itself_is_read_off_its_own_picture(pc, monkeypatch, all_of_it):
+    monkeypatch.setattr(computer, "box_win", lambda w: computer.Win(77, "Print", w.app, w.pid) if w.hwnd == 7 else None)
+
+    def tree(h):
+        if h == 77 or all_of_it:
+            raise computer.ComputerError("Windows couldn't describe that app just now.")
+        return pc.root
+    monkeypatch.setattr(controls, "_tree", tree)
+    looked = []
+    monkeypatch.setattr(controls, "_picture_words", lambda w: looked.append(w.hwnd) or [("Copies", (10, 10, 60, 20)), ("Print", (10, 40, 60, 60))])
+    said = controls.read("Form")
+    lines = said.splitlines()
+    assert looked == [77] and "A box is open in front, \u201cPrint\u201d" in lines[0] and "has to be dealt with" in lines[0]
+    assert "words \u201cCopies\u201d" in lines[1] and "words \u201cPrint\u201d" in lines[2]      # what can be used comes first
+    assert ("behind it" in lines[3]) if not all_of_it else len(lines) == 3
+
+
+def test_which_buttons_get_a_click_in_their_queue():
+    posted = lambda cls: bool(controls._POSTED.match(cls))
+    assert posted("WindowsForms10.BUTTON.app.0.141b42a_r6_ad1") and posted("WindowsForms10.Button.app.0.2bf8098_r7_ad1")
+    assert not posted("Button") and not posted("WindowsForms10.EDIT.app.0.141b42a_r6_ad1") and not posted("Chrome_WidgetWin_1")
 
 
 def test_a_box_that_opens_is_said_and_sent_isnt_assumed(pc):

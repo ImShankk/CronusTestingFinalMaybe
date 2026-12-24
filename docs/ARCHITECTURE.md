@@ -347,7 +347,9 @@ anything: a folder it made, if it's empty again.
 A box in front of its window (Windows says so for real dialogs, `role=dialog` does on web pages) is
 listed first, and the parts behind it are marked out of reach and refused. After a step the reading is
 compared with the one before, and the answer says what changed, that a box opened or closed, or that
-nothing did. For a button that sends, it says plainly when it can't tell whether it went.
+nothing did. Buttons of older-style .NET apps get a click put in their queue: pressed through
+accessibility they stay inside the press while the box they opened is up, and the whole app can't be read
+until it's closed. A box that can't describe itself is read off its own picture. For a button that sends, it says plainly when it can't tell whether it went.
 
 ### Pointing, and being shown
 

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -349,6 +349,12 @@ def box_over(hwnd) -> int:
         return 0
     over = user32.GetWindow(hwnd, 6)                # GW_ENABLEDPOPUP
     return int(over or 0) if over and over != hwnd and user32.IsWindowVisible(over) else 0
+
+
+def box_win(w: Win) -> Win | None:
+    """That box, as a window to look at and click in."""
+    over = box_over(w.hwnd)
+    return replace(w, hwnd=over, title=_text(over).strip() or "a box with no name") if over else None
 
 
 def _alive(w: Win) -> None:

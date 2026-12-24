@@ -172,7 +172,7 @@ def _snapshot(root: Path, also: list[str] = ()) -> str | None:
     index = folder / "chronos-index"
     env = {"GIT_INDEX_FILE": str(index)}
     try:
-        shutil.copyfile(folder / "index", index)
+        shutil.copy2(folder / "index", index)             # its time too: git looks closer at files as new as its index
         when = _git("log", "-1", "--format=%cI", root=root)[1]                       # (the same folder gives the same commit)
         for args in (["add", "-u"], *([["add", "-f", "--", *also]] if also else [])):
             code, out = _git(*args, root=root, env=env)
@@ -230,6 +230,11 @@ def _put(root: Path, now: str, head: str, tree: str) -> bool:
     code, out = _git("read-tree", now, root=root)
     if code == 0:
         _git("update-index", "-q", "--refresh", root=root)
+        if _git("diff-files", "--quiet", root=root)[0] != 0:         # not what was kept any more: write nothing over it
+            _git("read-tree", was, root=root)
+            _git("update-index", "-q", "--refresh", root=root)
+            log("[update] a file was changed while I was at it, so I left everything as it is")
+            return False
         code, out = _git("read-tree", "-m", "-u", now, tree, root=root)
         if code == 0:
             code, out = _git("reset", "--soft", "--quiet", head, root=root)
@@ -339,6 +344,11 @@ def _check_and_pull(root: Path, now: float, anyway: bool) -> dict:
         return {**done, "kept": kept, "together": both is not None, "settled": settled}
     _note(root, **{**trying, "from": rec["from"] if unproven else head})
     code, out = _git("merge", "--ff-only", "--quiet", up, root=root)       # (git leaves alone what you changed elsewhere)
+    if code != 0:
+        # A file saved with other line endings and the same words is no change
+        # to `git diff`, but it is to `git merge`: put the files in place here.
+        tree = _together(root, up, mine) if mine else up
+        code = 0 if tree and _put(root, mine or head, new, tree) else code
     if code != 0:
         _note(root, **before)
         return no(f"couldn't update: {out[:200]}")

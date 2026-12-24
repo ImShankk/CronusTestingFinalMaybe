@@ -1,4 +1,5 @@
 """The self-updater, against real throwaway git repositories."""
+import os
 import subprocess
 import time
 
@@ -169,6 +170,63 @@ def test_what_you_sent_in_yourself_isnt_in_the_way(repos):
     r = update.check_and_pull(pc, now=later())
     assert r["updated"] and not update.your_changes(r)
     assert files(pc) == {"a.txt": "two\n"} and not out(pc, "status", "--porcelain", "--untracked-files=no")
+
+
+def the_same_moment(pc, text):
+    """a.txt changed in the very second git last wrote it, to something just as long."""
+    git(pc, "config", "core.trustctime", "false")
+    a, index = pc / "a.txt", pc / ".git" / "index"
+    git(pc, "update-index", "--refresh")
+    was = a.stat().st_mtime_ns
+    a.write_text(text)
+    os.utime(a, ns=(was, was)), os.utime(index, ns=(was, was))
+
+
+@pytest.mark.parametrize("mine", ["two\n", "ten\n"])
+def test_an_edit_in_the_same_second_is_seen(repos, mine):
+    """Git tells by the index file's own time that it has to look closer, so
+    the copy the snapshot is made with needs that time too."""
+    dev, pc = repos
+    push_change(dev, "a.txt", "two\n")
+    the_same_moment(pc, mine)
+    r = update.take(pc)
+    assert r["updated"] and files(pc) == {"a.txt": "two\n"} and out(pc, "show", r["kept"] + ":a.txt") == mine.strip()
+
+
+def test_what_you_save_while_its_updating_is_safe(repos, monkeypatch):
+    dev, pc = repos
+    push_change(dev, "a.txt", "two\n")
+    (pc / "a.txt").write_text("mine\n")
+    keep = update._keep_branch
+
+    def and_you_save(*a):
+        (pc / "a.txt").write_text("mine, but better\n")
+        return keep(*a)
+    monkeypatch.setattr(update, "_keep_branch", and_you_save)
+    r = update.take(pc)
+    assert not r["updated"] and files(pc) == {"a.txt": "mine, but better\n"}
+    monkeypatch.undo()
+    r = update.take(pc)                                                      # the next time it all goes along
+    assert r["updated"] and out(pc, "show", r["kept"] + ":a.txt") == "mine, but better"
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_other_line_endings_arent_in_the_way(repos, edited):
+    """The same words, saved the way another editor ends its lines."""
+    dev, pc = repos
+    push_change(dev, "b.txt", "".join(f"{n}\n" for n in range(9)))
+    git(pc, "config", "core.autocrlf", "true")
+    assert update.check_and_pull(pc)["updated"] and update.keep(root=pc)
+    git(pc, "rm", "-q", "--cached", "a.txt"), (pc / "a.txt").unlink(), git(pc, "reset", "-q", "--hard")
+    assert (pc / "a.txt").read_bytes() == b"one\r\n"
+    (pc / "a.txt").write_bytes(b"one\n")
+    if edited:                                                      # and an edit of yours somewhere else
+        (pc / "b.txt").write_bytes((pc / "b.txt").read_bytes() + b"mine\r\n")
+    push_change(dev, "a.txt", "two\n")
+    r = update.check_and_pull(pc, now=later())
+    assert r["updated"] and (pc / "a.txt").read_bytes() == b"two\r\n"
+    assert out(pc, "diff", "--name-only") == ("b.txt" if edited else "")
+    assert ((pc / "b.txt").read_bytes().endswith(b"8\r\nmine\r\n")) is edited
 
 
 def test_a_file_git_doesnt_know_where_a_new_one_goes(repos):

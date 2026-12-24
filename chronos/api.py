@@ -41,7 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (about, activity, approvals, backup, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
+from chronos import (about, activity, approvals, backup, calendars, clock, earlier, files, forget, health, history, keys, memory, pages, plan, qr, review, routines,
                      tailscale, tasks, update, waiting, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -245,7 +245,7 @@ class DesktopApi:
         if path == "/api/memory/find":
             try:
                 f = forget.find(self.index, str(q.get("about", "")), tasks=self.app.tasks.store,
-                                others=forget.mentions(self.app.store.all(), self.app.routines.all(), self.app.lists.all()))
+                                others=forget.mentions(self.app.store.all(), self.app.routines.all(), self.app.lists.all(), self.app.web.all()))
             except forget.ForgetError as e:
                 raise ApiError(400, str(e))
             return {"find": f.id, "also": f.also, "more": f.more, "about": f.about,
@@ -518,6 +518,9 @@ class DesktopApi:
                           "next": f"{ahead[0].title}, {clock.spoken_when(ahead[0].start, now)}" if ahead else ""})
         return {"on": on, "prefs": p, "topics": [{"key": k, "label": v, "on": k not in p["muted"],
                                                   "pc": k in watch.PC} for k, v in watch.TOPICS.items()],
+                "pages": [{"id": x["id"], "name": x["name"], "url": x["url"], "site": urlsplit(x["url"]).hostname.removeprefix("www."),
+                           "until": pages.waits_for(x), "ok": app.watcher.page_read.get(x["id"]) or x.get("ok"), "error": x.get("error") or ""}
+                          for x in app.web.all()],
                 "feeds": feeds, "notices": app.heads.listed(now, on),
                 "quiet_until": clock.spoken_when(until, now) if until else ""}
 
@@ -535,6 +538,12 @@ class DesktopApi:
                     raise ApiError(404, "no such calendar")
                 activity.record("heads_up", event="calendar removed", what=f["name"], by="app")
                 return {"removed": f["id"]}
+            if path == "/api/watch/page/remove":
+                p = app.web.remove(int(data.get("id", 0)))
+                if p is None:
+                    raise ApiError(404, "that page isn't being watched")
+                activity.record("heads_up", event="page removed", what=p["name"], by="app")
+                return {"removed": p["id"]}
             if path == "/api/watch/check":
                 app.watcher.soon()
                 return {"checking": True}

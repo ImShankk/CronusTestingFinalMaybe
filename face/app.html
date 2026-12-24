@@ -405,7 +405,7 @@
 
   <section class="view" id="v-watch">
     <div style="display:flex;gap:18px;align-items:flex-start;margin-bottom:16px">
-      <p class="muted" style="margin:0;flex:1">Chronos keeps an eye on your calendars and this PC, and tells you when something changes, overlaps or needs looking at. It does the watching itself, on this PC, without using your Claude plan. It can suggest things; it never does them unless you say yes.</p>
+      <p class="muted" style="margin:0;flex:1">Chronos keeps an eye on your calendars, this PC and web pages you ask about, and tells you when something changes, overlaps or needs looking at. It does the watching itself, on this PC, without using your Claude plan. It can suggest things; it never does them unless you say yes.</p>
       <label class="switch" title="Heads-ups on or off"><input type="checkbox" id="waOn" aria-label="Heads-ups on or off"><span></span></label></div>
     <div class="panel" id="waOff" style="display:none;margin-bottom:14px">Heads-ups are switched off, so nothing is being watched.</div>
     <div class="panel" style="margin-bottom:14px"><h3>Calendars</h3>
@@ -423,10 +423,11 @@
         <p style="margin:0 0 12px"><b>Google Calendar</b>: on a computer, open calendar.google.com, then the cog, then Settings. On the left, under “Settings for my calendars”, pick the calendar, then “Integrate calendar”, and copy “Secret address in iCal format”. If your work or school has switched that off, it won’t be there.</p>
         <p style="margin:0">Anyone with the address can read that calendar, so it’s kept on this PC with Chronos’s other keys. It isn’t shown again, and Claude never sees it.</p></div></details>
     </div>
+    <div class="panel" style="margin-bottom:14px"><h3>Web pages</h3><div id="waPages"></div></div>
     <div class="panel" style="margin-bottom:14px"><h3>When it speaks up</h3>
       <div class="field"><label for="waFrom">Quiet hours</label><div style="display:flex;gap:10px;align-items:center"><input type="time" id="waFrom" aria-label="Quiet from"> to <input type="time" id="waTo" aria-label="Quiet until"></div><span class="note" id="waQuiet"></span></div>
       <div class="field"><label for="waLimit">At most, in a day</label><div><input type="number" id="waLimit" min="0" max="20" style="width:80px"></div><span class="note"></span></div>
-      <p class="faint" style="font-size:12.5px;margin:10px 0 14px;max-width:80ch">Whatever is waiting is said in one go. In quiet hours nothing is said out loud; only a change to something that starts before they’re over is sent to your phone. A change to something today or tomorrow gets through the daily limit, and so does a drive that’s failing or all but full. Reminders and routines keep their own times.</p>
+      <p class="faint" style="font-size:12.5px;margin:10px 0 14px;max-width:80ch">Whatever is waiting is said in one go. In quiet hours nothing is said out loud; only a change to something that starts before they’re over is sent to your phone. A change to something today or tomorrow gets through the daily limit, and so do a drive that’s failing or all but full and a web page you asked about. Reminders and routines keep their own times.</p>
       <div id="waTopics"></div></div>
     <div class="panel" style="margin-bottom:14px"><h3>This PC now</h3><div id="waPc" class="muted">Looking…</div></div>
     <h3 style="font-size:13px;color:var(--muted);font-weight:500;margin:18px 0 8px">Noticed lately</h3>
@@ -918,6 +919,16 @@ async function loadWatch(all = true) {
     $("waFeeds").querySelectorAll("[data-gone]").forEach((b) => b.onclick = async () => {
       if (!armed(b, "Click again to stop")) return;
       try { await api("/api/watch/calendar/remove", { id: +b.dataset.gone }); } catch (e) { toast(e.message); }
+      loadWatch(false);
+    });
+    $("waPages").innerHTML = w.pages.map((p) => `<div class="held" style="display:flex;gap:14px;align-items:baseline">
+      <div style="flex:1;min-width:0"><span class="dot ${p.error ? "warn" : "ok"}"></span><b>${esc(p.name[0].toUpperCase() + p.name.slice(1))}</b> <a class="faint" style="font-size:12px" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.site)}</a>
+        <div class="muted" style="font-size:12.5px;margin-top:2px">${p.error ? esc(p.error) : `Tells you when ${esc(p.until)}. Last read ${esc(stamp(p.ok))}.`}</div></div>
+      <button class="btn danger" data-page="${p.id}">Stop watching</button></div>`).join("")
+      || `<p class="muted" style="margin:0">None. Ask for one: “tell me when it’s back in stock”, “when the price drops below 300”, “when that page changes”. It’s read every half hour, the way anybody would see it.</p>`;
+    $("waPages").querySelectorAll("[data-page]").forEach((b) => b.onclick = async () => {
+      if (!armed(b, "Click again to stop")) return;
+      try { await api("/api/watch/page/remove", { id: +b.dataset.page }); } catch (e) { toast(e.message); }
       loadWatch(false);
     });
     if (waFirst) { waFirst = false; $("waHow").open = !w.feeds.length; }

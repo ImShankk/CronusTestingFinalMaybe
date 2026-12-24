@@ -460,6 +460,8 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 # files: seeing what's in a folder, and working out a plan that
                 # moves nothing (move_files is the one that's asked)
                 "list_folder", "plan_files", "find_files",
+                # which pages it watches, and stopping one (with an address it's judged like any page: classify)
+                "watch_page",
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
                 "computer_health", "heads_ups",
@@ -615,6 +617,13 @@ def classify(tool: str, tool_input: dict | None, *, vault_dir: str, trail=None) 
     if tool == "WebFetch":
         from chronos.trail import Trail
         return (trail or Trail()).judge(str(ti.get("url") or ""))
+    if tool == "mcp__chronos__watch_page" and ti.get("url"):       # reads it, now and every half hour
+        from chronos.pages import PageError, address
+        from chronos.trail import Trail
+        try:
+            return (trail or Trail()).judge(address(str(ti["url"])))
+        except PageError:
+            return Risk(HIGH, "opens a web address I can't make sense of")
     if tool in READ_ONLY:
         return classify_look(tool, ti)
     if tool in _WRITE_TOOLS:
@@ -650,7 +659,7 @@ def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
     if tool.startswith("mcp__chronos__"):
         return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window", "point_at",
                                         "list_folder", "plan_files", "find_files",       # a downloaded file's name is anyone's words
-                                        "read_calendar", "computer_health")
+                                        "read_calendar", "computer_health", "watch_page")
     return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (
         "WebSearch", "WebFetch", "ReadMcpResourceTool", "Task", "Agent", "BashOutput", "TaskOutput")
 

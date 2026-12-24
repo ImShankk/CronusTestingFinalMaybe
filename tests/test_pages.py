@@ -1,156 +1,294 @@
-"""What the open pages depend on: numbers that are never used again, a
-reminder in the conversation, and noticing that Chronos was updated."""
+"""Watching web pages: what's read off them, what counts, and that it says so once."""
 import asyncio
-import sys
 import time
-import types
-from datetime import timedelta
+import urllib.error
+from datetime import datetime, timedelta, timezone
 
 import pytest
-from test_flow import captions, chronos, until  # noqa: F401 (chronos is a fixture)
-from test_phone import _req, served  # noqa: F401 (served is a fixture)
 
-from chronos import app as app_mod
-from chronos import checkpoint, clock, config, history, memory, server
-from chronos.api import ApiError, coerce
-from chronos.bus import Bus
+from chronos import approvals, pages, risk, tools, trail, watch
+from chronos.pages import Page, PageError, address, amount, number, read
 
-
-def test_a_restart_never_uses_a_number_again():
-    """A phone left open shows a message by its number: used again, the new
-    message would be written over an old one."""
-    old = Bus()
-    last = max(old.caption("you", "hello"), old.card("a", "b"), old.version)
-    time.sleep(0.02)
-    new = Bus()
-    assert new.version > last and new.caption("you", "hello") > last
+FETCH = pages.fetch              # (conftest takes it away: tests don't fetch anything)
+T0 = datetime(2026, 3, 20, 12, tzinfo=timezone.utc)
+SHOP = """<!doctype html><html><head><title>Console | A Shop</title><style>.x{}</style><script>var price = "£1";</script></head><body>
+<nav><a href=/>Home</a> <a href=/deals>Deals</a></nav><p hidden>In stock</p><div style="display: none">In stock too</div>
+<h1>The Console</h1><div class=p>Was <s>£449.99</s></div><div>Now <b>£%s</b></div><p>%s</p><button>%s</button>
+<ul><li>Two controllers</li><li>One terabyte</li><li>Free delivery over £25</li></ul><footer>&copy; A Shop 2026, all rights &amp; wrongs reserved</footer></body></html>"""
 
 
-def test_a_reply_belongs_to_its_turn_however_late_its_heard():
-    """The phone leaves out what's older than the history it just loaded. A
-    short reply is in the history before its first word is heard."""
-    bus = Bus()
-    cap = app_mod.SpokenCaption(bus)
-    recorded = time.time() + 0.001
-    time.sleep(0.02)
-    cap.heard("Done.")
-    assert bus.snapshot()["captions"][-1]["ts"] < recorded
+def shop(price="399.99", stock="Sold out", button="Email me"):
+    return SHOP % (price, stock, button)
 
 
-def test_a_reminder_going_off_is_in_the_conversation(chronos):  # noqa: F811
-    app = chronos
-
-    async def scenario():
-        runner = asyncio.create_task(app.run())
-        await until(lambda: any("online" in t for t in captions(app)))
-        now = app.now()
-        app.store.add("Did you call the bank?", now + timedelta(seconds=1), now=now)
-        await until(lambda: any("bank" in t for t in captions(app)))
-        await until(lambda: any(t["source"] == "reminder" for t in history.recent()))
-        app._from_thread("quit", True)
-        await runner
-    asyncio.run(asyncio.wait_for(scenario(), 30))
-    turn = next(t for t in history.recent() if t["source"] == "reminder")
-    assert (turn["you"], turn["chronos"]) == ("(reminder)", "Reminder: Did you call the bank?")     # and no "?."
+# ---- reading a page -----------------------------------------------------------------------
+def test_the_words_somebody_would_see():
+    p = read(shop())
+    assert p.title == "Console | A Shop" and "Sold out" in p.lines and "Now £399.99" in p.lines and read("<p>" + "x " * 50 + "<a>One</a><a>Two</a>, <b>bo</b>ld").lines[0].endswith("x One Two, bold") and "Email me" in p.lines
+    assert not any("In stock" in x or "var price" in x for x in p.lines) and p.lines[-1].startswith("© A Shop 2026, all rights & wrongs")
 
 
-def test_what_reminders_leave_in_the_conversation(tmp_path):
-    for i in range(5):
-        history.record("(reminder)", f"Reminder: water the plants {i}.", source="reminder")
-    turns = checkpoint.pending(0)
-    assert len(turns) == 5 and not checkpoint.due(turns)                # nothing in them to write down...
-    assert not checkpoint.due(turns, now=time.time() + 9 * 3600)
-    history.record("done that", "Nice.")
-    assert checkpoint.due(checkpoint.pending(0), now=time.time() + 9 * 3600)
-    day = next(history.HIST_DIR.glob("*.jsonl"))
-    assert [t for _, t in memory.conversation_chunks(day)] == ["You: done that\nChronos: Nice."]     # ...or to find
+def test_a_shop_that_only_tells_search_engines():
+    p = read("""<html><body><div id=root></div><script type="application/ld+json">{"@type":"Product","name":"The Console","offers":
+      {"@type":"Offer","price":"399.99","priceCurrency":"GBP","availability":"https://schema.org/OutOfStock"}}</script>
+      <p>A shop with a page that is mostly put together by its own scripts, once it has arrived.</p></body></html>""")
+    assert "The Console: price 399.99 GBP, out of stock" in p.lines and amount(p, "") == (399.99, "399.99 GBP")
 
 
-def test_a_restart_remembers_the_reminder_that_just_went_off(chronos):  # noqa: F811
-    """So "remind me again in ten minutes" makes sense right after an update."""
-    history.record("(reminder)", "Reminder: take the bins out.", source="reminder")
-    chronos._catch_up()
-    assert chronos.told == ["Reminder: take the bins out."]
-    chronos.mouth.shutdown()
+@pytest.mark.parametrize("html, why", [("<html><head><title>Just a moment...</title></head><body><p>Checking your browser before you go on to the shop, please hold on a second or so.</p></body></html>", "a person is looking"),
+                                       ("<html><head><title>Client Challenge</title></head><body><p>A required part of this site couldn’t load. Please check your connection, disable any ad blockers, or try a different browser.</p></body></html>", "a person is looking"),
+                                       ("<html><body><div id=app></div><script src=x.js></script></body></html>", "scripts have run")])
+def test_what_isnt_really_the_page(html, why):
+    with pytest.raises(PageError, match=why):
+        read(html)
 
 
-def test_an_open_page_can_tell_that_it_was_updated(tmp_path, monkeypatch):
-    for f in ("app.html", "index.html", "phone/index.html"):
-        (tmp_path / f).parent.mkdir(exist_ok=True)
-        (tmp_path / f).write_text("one", encoding="utf-8")
-    monkeypatch.setattr(server, "FACE_DIR", tmp_path)
-    monkeypatch.setattr(server, "PHONE_DIR", tmp_path / "phone")
-    bus = Bus()
-    server.FaceServer(bus, 1, publish=False)
-    was = bus.snapshot()["info"]["pages"]
-    assert was == server.pages()
-    (tmp_path / "phone/index.html").write_text("two", encoding="utf-8")
-    assert server.pages() != was
-    (tmp_path / "app.html").unlink()                                     # never a reason not to start
-    assert server.pages()
+def test_broken_pages_dont_break_it():
+    for t in ("", "<", "<html><p", "<p>" * 3000, "<![CDATA[x", "<!DOCTYPE", "\x00" * 50, "<html><script>never closed", "<div hidden>" * 500, "&#xffffffff;" * 9):
+        try:
+            read(t + " words" * 40)
+        except PageError:
+            pass
 
 
-def test_the_pages_share_how_cards_are_drawn(served):      # noqa: F811
-    """One file draws them in the window, the face and the phone, and it's
-    there without a connection too."""
-    st, body, r = _req(served[0], "GET", "/m/cards.js")
-    assert st == 200 and "javascript" in r.getheader("Content-Type") and b"window.Cards" in body
-    face = config.ROOT / "face"
-    for page, src in (("app.html", "/m/cards.js"), ("index.html", "/m/cards.js"), ("phone/index.html", "cards.js")):
-        assert f'<script src="{src}"></script>' in (face / page).read_text(encoding="utf-8"), page
-    assert '"/m/cards.js"' in (face / "phone/sw.js").read_text(encoding="utf-8")
-    code = (face / "phone/cards.js").read_text(encoding="utf-8")
-    assert "innerHTML" not in code and "insertAdjacentHTML" not in code and "(?<" not in code   # no old iPhone reads that last one
+@pytest.mark.parametrize("said, value", [("1,299.00", 1299), ("1.299,00", 1299), ("1 299", 1299), ("299", 299), ("0,99", .99), ("12.5", 12.5), ("1'299.95", 1299.95)])
+def test_numbers(said, value):
+    assert number(said) == value
 
 
-def test_a_mistake_in_a_page_reaches_the_log(served, monkeypatch):       # noqa: F811
+def test_a_data_feed_is_read_field_by_field():
+    p = read('{"crate":{"name":"thing","downloads":123,"max_version":"1.0.230"},"versions":[{"num":"1.0.230"},{"num":"1.0.229","note":null}]}')
+    assert p.lines == ["crate.name: thing", "crate.downloads: 123", "crate.max_version: 1.0.230", "versions.1.num: 1.0.230", "versions.2.num: 1.0.229"]
+    assert pages.beside(p, "max_version") == "1.0.230" and amount(p, "downloads") == (123, "123")
+
+
+def test_the_right_price():
+    p = read(shop())
+    assert amount(p, "") == (449.99, "£449.99") and amount(p, "now") == (399.99, "£399.99")
+    assert amount(p, "delivery over")[0] == 25 and amount(p, "nowhere") is None
+    assert amount(Page("", ["Players online", "1 204"]), "players online") == (1204, "1 204") and amount(Page("", ["2 for 3"]), "") is None
+
+
+@pytest.mark.parametrize("url, good", [("example.com/x", "https://example.com/x"), ("http://example.com", "https://example.com/"), ("https://a.example.com/p?id=1#top", "https://a.example.com/p?id=1"),
+                                       ("ftp://example.com", ""), ("localhost", ""), ("https://user:pw@example.com", ""), ("https://example.com:8443/", ""), ("javascript:alert(1)", ""), ("", "")])
+def test_addresses(url, good):
+    if good:
+        assert address(url) == good
+    else:
+        with pytest.raises(PageError):
+            address(url)
+
+
+def test_never_your_own_network(monkeypatch):
+    monkeypatch.setattr(pages, "fetch", FETCH)
+    there = {"router.example.com": "192.168.1.1", "me.example.com": "127.0.0.1", "tail.example.com": "100.100.1.1", "meta.example.com": "169.254.169.254", "six.example.com": "fd00::1"}
+    monkeypatch.setattr(pages.socket, "getaddrinfo", lambda h, *a, **k: [(0, 0, 0, "", (there.get(h, "93.184.216.34"), 443))])
+    monkeypatch.setattr(pages.urllib.request.OpenerDirector, "open", lambda *a, **k: pytest.fail("it was asked for"))
+    for h in there:
+        with pytest.raises(PageError, match="your own network"):
+            pages.fetch(f"https://{h}/")
+    with pytest.raises(PageError, match="your own network"):    # nor by being sent on to it
+        pages._Redirects().redirect_request(None, None, 302, "", {}, "http://router.example.com/admin")
+
+
+def test_what_websites_answer(monkeypatch):
+    monkeypatch.setattr(pages, "fetch", FETCH)
+    monkeypatch.setattr(pages, "_public", lambda h: None)
+    for code, why, lasting in ((404, "isn't there", True), (403, "doesn't let programs", True), (429, "doesn't let programs", False), (500, "isn't working", False)):
+        def no(*a, code=code, **k):
+            raise urllib.error.HTTPError("u", code, "", {}, None)
+        monkeypatch.setattr(pages.urllib.request.OpenerDirector, "open", no)
+        with pytest.raises(PageError, match=why) as e:
+            pages.fetch("example.com")
+        assert e.value.lasting is lasting
+
+
+def test_a_website_that_takes_all_day():
+    class Slow:
+        n = 0
+
+        def read1(self, size):
+            self.n += 1
+            return b"x" * 10
+    s = Slow()
+    with pytest.raises(PageError, match="too slow"):
+        pages._all_of(s, time.monotonic() + .05)
+    s.read1 = lambda size: b"x" * size
+    assert pages.MAX_BYTES < len(pages._all_of(s, time.monotonic() + 30)) < pages.MAX_BYTES + 70_000
+
+
+# ---- waiting for something -------------------------------------------------------------------
+@pytest.fixture
+def web(tmp_path, monkeypatch):
+    class Web:
+        """A pretend web page, half an hour at a time."""
+        store, heads = pages.Pages(tmp_path / "pages.json"), watch.Heads(tmp_path / "watch.json")
+        now, mono, html, read = T0, 1000.0, shop(), 0
+
+        def add(self, **kw):
+            p = self.store.add("https://shop.example.com/console", "the console page", read(self.html), self.now, **kw)
+            self.w.added(p, self.mono)
+            return p
+
+        def go(self, minutes, html=None):
+            """What was noticed meanwhile."""
+            self.html, out = html or self.html, []
+            for _ in range(int(minutes * 2)):
+                self.now, self.mono = self.now + timedelta(seconds=30), self.mono + 30
+                out += self.w.tick(self.now, self.mono)
+            return [n["text"] for n in out]
+    web = Web()
+    web.w = watch.Watcher(web.heads, timezone.utc, read_pc=lambda: {"disks": [], "memory": {}, "graphics": None}, drives=lambda: None, web=web.store)
+
+    def fetch(url, timeout=0):
+        web.read += 1
+        if isinstance(web.html, Exception):
+            raise web.html
+        return web.html
+    monkeypatch.setattr(pages, "fetch", fetch)
+    return web
+
+
+def test_back_in_stock_is_told_once_and_then_its_done(web):
+    web.add(says="in stock")
+    assert web.go(120) == [] and web.read <= 6                            # every half hour, not more
+    assert web.go(32, shop(stock="In stock now!", button="Buy")) == ["The console page now says “in stock”."]
+    assert web.store.all() == [] and web.go(120) == []
+    n = web.heads.data()["items"][0]
+    assert n["topic"] == "pages" and n["url"] == "https://shop.example.com/console" and "In stock now!" in n["line"]
+
+
+def test_something_seen_only_once_doesnt_count(web):
+    web.add(gone="sold out")
+    web.html = shop(stock="Oops")
+    while not web.store.all()[0]["new"] == {}:                            # seen once...
+        assert web.go(.5) == []
+    web.html = shop()
+    assert web.go(60) == [] and web.store.all()                           # ...and it's back
+    assert web.go(35, shop(stock="Buy it")) == ["The console page no longer says “sold out”."]
+
+
+def test_a_website_having_a_bad_moment_isnt_an_answer(web):
+    web.add(gone="sold out")
+    web.go(5)
+    sorry = "<html><body><h1>We'll be back soon</h1><p>Our shop is having a rest. Do try again in a little while, and thank you for waiting.</p></body></html>"
+    assert web.go(12 * 60, sorry) == [] and "quite different" in web.store.all()[0]["error"]
+    assert web.go(3 * 60 + 5, shop()) == [] and "error" not in web.store.all()[0]
+
+
+def test_a_price_that_drops(web):
+    web.add(near="now", below=350)
+    assert web.go(60, shop("379.00")) == []
+    assert web.go(35, shop("349.00")) == ["The console page is down to £349.00."]
+
+
+def test_the_part_beside_some_words(web):
+    page = lambda v, ago="3 days": shop().replace("<h1>", f"<dl><dt>Latest version<dd>{v}</dl><p>Released {ago} ago</p><p>8.4k likes, 160 points</p><p>3.14.0 is older</p><h1>")   # noqa: E731
+    web.html = page("3.14.0")
+    p = read(web.html)
+    assert pages.beside(p, "latest version") == "3.14.0" and pages.beside(p, "Released") == "3 days ago" and pages.beside(p, "nowhere") is None
+    assert amount(p, "likes") == (160, "160") and amount(Page("", ["8.4k likes"]), "likes") == (8400, "8.4k") and amount(Page("", ["Sold: 1.2 million"]), "sold") == (1.2e6, "1.2 million")
+    row = Page("", ["Scores", "8.48k", "likes", "160 / 160", "pub points", "19.1M", "downloads"])
+    assert amount(row, "likes") == (160, "160") and amount(row, "likes", before=True) == (8480, "8.48k") and amount(row, "downloads", before=True) == (19.1e6, "19.1M")
+    web.add(near="Latest version")
+    assert web.go(90) == []
+    assert web.go(35, page("3.15.0")) == ["The console page has changed: it was “3.14.0”, and now it's “3.15.0”."]
+    assert web.go(120) == [] and web.go(120, page("3.16.0")) == []              # not again already...
+    assert web.go(180) == ["The console page has changed: it was “3.15.0”, and now it's “3.16.0”."]      # ...but not forgotten
+    web.add(near="Released")
+    assert web.go(5, page("3.16.0", "4 days")) == ["What comes after “Released” on the console page changes all by itself, so I've stopped watching it."]
+
+
+def test_any_change_but_not_what_changes_by_itself(web):
+    n = [0]
+
+    def moving(news="Nothing new this week"):
+        n[0] += 1
+        return shop().replace("<h1>", f"<p>{news}</p><p>Updated {n[0]} minutes ago</p><p>Advert: {['shoes', 'socks', 'hats', 'cake', 'boats'][n[0] % 5]} for you</p><h1>")
+    web.html = moving()
+    web.add()
     said = []
-    monkeypatch.setattr(server, "log", said.append)
-    a, _ = served
-    here = f"127.0.0.1:{a.server.port}"
-    st, *_ = _req(a, "POST", "/oops", {"page": "window" * 9, "text": "x is not defined\n" + "y" * 5000}, host=here,
-                  headers={"X-Chronos-Token": a.server.token, "Content-Type": "application/json"})
-    assert st == 200 and len(said) == 1 and said[0].startswith("[page] windowwindow") and "\n" not in said[0] and len(said[0]) < 700
-    assert _req(a, "POST", "/oops", {"text": "hi"}, host=here)[0] == 403 and _req(a, "POST", "/oops", {"text": "hi"})[0] == 403
+    for i in range(100):                                                    # a page that's never twice the same
+        said += web.go(2, moving())
+    assert said == []
+    for i in range(40):
+        said += web.go(2, moving("Tickets go on sale on Friday"))
+    assert said == ["The console page has changed."] and web.store.all()        # it keeps watching
+    assert "Tickets go on sale on Friday" in web.heads.data()["items"][-1]["line"]
+    for i in range(60):
+        said += web.go(2, moving("Tickets go on sale on Friday"))
+    assert len(said) == 1
 
 
-def test_a_mistyped_time_zone_or_talk_key_isnt_saved(monkeypatch):
-    assert coerce("timezone", " Europe/London ") == "Europe/London" and coerce("timezone", "") == ""
-    for bad in ("London", "Mars/Olympus", "../etc/passwd", "America"):
-        assert not clock.known(bad), bad
-        with pytest.raises(ApiError, match="time zone"):
-            coerce("timezone", bad)
-
-    def resolve(name):
-        if name == "no keyboard":
-            raise ImportError("no display")
-        if name not in ("", "f9"):
-            raise ValueError(name)
-    monkeypatch.setitem(sys.modules, "chronos.keys", types.SimpleNamespace(resolve=resolve))
-    monkeypatch.setattr("chronos.api.keys", types.SimpleNamespace(resolve=resolve))
-    assert coerce("ptt_key", "f9") == "f9" and coerce("ptt_key", "") == "right_ctrl"
-    assert coerce("ptt_key", "no keyboard") == "no keyboard"             # can't tell just now: don't refuse it
-    with pytest.raises(ApiError, match="not a key"):
-        coerce("ptt_key", "righ ctrl")
+def test_a_page_that_cant_be_read_is_mentioned_once_after_a_day(web):
+    web.add(says="in stock")
+    web.go(5)
+    assert web.go(20 * 60, PageError("That website isn't working right now (it answered 500).")) == [] and web.read < 20
+    said = web.go(30 * 60)
+    assert len(said) == 1 and "haven't been able to read the console page for a day" in said[0]
 
 
-def test_a_talk_key_that_isnt_one_falls_back_and_says_so(chronos, monkeypatch):  # noqa: F811
-    class Key:
-        def __init__(self, name):
-            if name != "right_ctrl":
-                raise ValueError(f"unknown talk key {name!r}")
+def test_what_cant_be_waited_for(web):
+    for kw, why in ((dict(gone="in stock"), "doesn't say"), (dict(says="sold out"), "so already"), (dict(near="nowhere", below=5), "can't see"), (dict(near="home", before=True, below=5), "can't see a price"),
+                    (dict(near="now", below=500), "so already"), (dict(near="nowhere"), "can't see"), (dict(says="a", gone="b"), "One thing"), (dict(below=1, above=2), "One thing")):
+        with pytest.raises(PageError, match=why):
+            web.add(**kw)
+    assert web.store.all() == []
+    a, b = web.add(says="in stock"), web.add(says="in stock")
+    assert [p["id"] for p in web.store.all()] == [b["id"]] != [a["id"]]             # asked twice: watched once
+    for i in range(pages.MAX_PAGES - 1):
+        web.add(says=f"word {i}")
+    with pytest.raises(PageError, match="already"):
+        web.add(says="one more")
 
-        def wait_press(self, timeout):
-            chronos.stopping.set()
-    monkeypatch.setitem(sys.modules, "chronos.keys", types.SimpleNamespace(TalkKey=Key))
-    chronos.cfg["ptt_key"] = "righ ctrl"
-    chronos._start_talk_key()
-    snap = chronos.bus.snapshot()
-    assert snap["info"]["ptt_key"] == "right_ctrl" and "righ ctrl" in snap["cards"][-1]["text"]
 
-    def broken(name):
-        raise OSError("no hook")
-    monkeypatch.setitem(sys.modules, "chronos.keys", types.SimpleNamespace(TalkKey=broken))
-    chronos._start_talk_key()
-    assert "isn't working" in chronos.bus.snapshot()["cards"][-1]["text"]
-    chronos.mouth.shutdown()
+def test_three_months_is_long_enough(web):
+    web.add(says="in stock")
+    web.go(5)
+    web.now += timedelta(days=91)
+    assert "I've stopped now" in web.go(31)[0] and web.store.all() == []
+
+
+def test_when_youre_out_it_goes_to_your_phone_and_in_the_night_it_waits(web):
+    web.add(says="in stock")
+    web.go(35, shop(stock="In stock"))
+    ready = lambda now, where: web.heads.ready(now, where=where, can_notify=True)          # noqa: E731
+    batch, via = ready(web.now, "away")
+    assert via == "notify" and watch.compose(batch, web.now)[0] == "Heads up. The console page now says “in stock”. Want me to open it?"
+    night = web.now.replace(hour=23)
+    assert ready(night, "pc") == ([], "silent") or ready(night, "pc")[0] == []
+    assert ready(night + timedelta(hours=10), "pc")[1] == "pc"
+
+
+# ---- asking for it ------------------------------------------------------------------------------
+def _ask(**kw):
+    out = asyncio.run(tools.watch_page.handler(kw))
+    return out["content"][0]["text"], bool(out.get("is_error"))
+
+
+def test_the_tool(monkeypatch):
+    monkeypatch.setattr(pages, "fetch", lambda url, timeout=0: shop())
+    said, wrong = _ask(url="shop.example.com/console", name="the console page", near="Now", below=350)
+    assert not wrong and "until the number after “Now” drops below 350. It's £399.99 now." in said and "£399.99 now" in said and "Two controllers" in said
+    said, wrong = _ask(url="shop.example.com/console", stops_saying="out of stock")
+    assert wrong and "Not watching it" in said and "Sold out" in said                     # with its words, to pick better ones
+    monkeypatch.setattr(pages, "fetch", lambda url, timeout=0: shop().replace("Two controllers", "Sold out in Leeds"))
+    assert "It's there in 2 places" in _ask(url="shop.example.com/other", name="the other one", stops_saying="sold out")[0]
+    assert _ask(stop="the other one")[0].startswith("Stopped")
+    assert "#1 the console page (https://shop.example.com/console)" in _ask()[0]
+    assert _ask(stop="console") == ("Stopped watching the console page.", False) and _ask()[0] == "No pages are being watched."
+    assert _ask(stop="console")[1]
+
+
+def test_its_asked_for_like_any_new_page():
+    t = trail.Trail()
+    judge = lambda url: risk.classify("mcp__chronos__watch_page", {"url": url}, vault_dir="", trail=t)      # noqa: E731
+    r = judge("shop.example.com/console")
+    assert r.tier == risk.MEDIUM and approvals.kind("mcp__chronos__watch_page", {"url": "shop.example.com/console"}, r) == "web:shop.example.com"
+    t.heard("watch shop.example.com for me")
+    assert judge("shop.example.com/console").tier == risk.LOW
+    assert judge("http://192.168.1.1/").tier == risk.HIGH and judge("https://x.example.org/?d=" + "a" * 60).tier == risk.HIGH and judge("nonsense").tier == risk.HIGH
+    assert risk.classify("mcp__chronos__watch_page", {"stop": "1"}, vault_dir="").tier == risk.LOW
+    assert risk.outside("mcp__chronos__watch_page", {}, "")
+    names = lambda ts: {x.name for x in ts}                                              # noqa: E731
+    assert "watch_page" not in names(tools.TASK_TOOLS) | names(tools.ROUTINE_TOOLS) | names(tools.SAFE_TOOLS)

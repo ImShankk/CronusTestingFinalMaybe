@@ -165,6 +165,7 @@ TOOL_LABELS = {
     "mcp__chronos__cancel_task": "stopping a task",
     "mcp__chronos__read_calendar": "checking your calendar",
     "mcp__chronos__computer_health": "checking your PC",
+    "mcp__chronos__watch_page": "looking at that page",
     "mcp__chronos__heads_ups": "changing what I bring up",
     "mcp__chronos__learn_word": "learning a word",
     "mcp__chronos__about_chronos": "looking at its own guide",
@@ -258,7 +259,8 @@ class Chronos:
         chronos_tools.MANAGER = self.tasks
         # what Chronos brings up by itself (watch.py)
         self.heads = watch.Heads(STATE_DIR / "watch.json")
-        self.watcher = watch.Watcher(self.heads, self.tz, changed_by_you=self._calendar_changed_here)
+        self.web = chronos_tools.PAGES
+        self.watcher = watch.Watcher(self.heads, self.tz, changed_by_you=self._calendar_changed_here, web=self.web)
         chronos_tools.WATCHER = self.watcher
         self.up_since = time.monotonic()
         self._heads_at = 0.0             # when it last looked for something to bring up
@@ -1461,6 +1463,9 @@ class Chronos:
         else:                                    # not out loud: a notification, and on screen
             self._tell("heads-up", kinds, text, cards, "away", tag="heads-up", title=self.name,
                        missed=(lambda: self.heads.missed(ids)) if notify else None)
+        for n in batch:
+            if n.get("url"):
+                self.told.append(f"(The page there is {n['url']}. If they want it opened, use open.)")
         activity.record("heads_up", event="told", what=text[:400], about=kinds, via=via, n=len(batch))
         log(f"[watch] brought up {', '.join(f'#{i}' for i in ids)} ({via})")
 

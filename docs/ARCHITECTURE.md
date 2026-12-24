@@ -478,6 +478,7 @@ question.
 | `lists.json` (lists, and deleted ones for a week) | `LockedJson` | the same |
 | `today.json` | `today.py`: the day the start of the day was last said | it's said again |
 | `shared.json` (where the files are that your phone may fetch, for a week) | `LockedJson` | the same |
+| `pages.json` (the web pages being watched, and fingerprints of their lines) | `LockedJson` | the same |
 | `news.json` | `about.py`: the newest entry of `docs/WHATS_NEW.md` you've seen | the last three are shown again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |

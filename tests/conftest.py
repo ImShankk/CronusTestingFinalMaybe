@@ -45,7 +45,7 @@ def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
     from chronos import (activity, backup, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
-                         lists, log, meaning, memory, plan, review, today, tools, watch, words)
+                         lists, log, meaning, memory, pages, plan, review, today, tools, watch, words)
     monkeypatch.setattr(plan, "USED", {})
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
@@ -70,6 +70,11 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "drives", lambda: None)
     monkeypatch.setattr(tools, "HEADS", watch.Heads(tmp_path / "private" / "watch.json"))
     monkeypatch.setattr(tools, "WATCHER", None)
+    monkeypatch.setattr(tools, "PAGES", pages.Pages(tmp_path / "private" / "pages.json"))
+
+    def no_page(url, timeout=0):
+        raise pages.PageError("tests don't fetch anything")
+    monkeypatch.setattr(pages, "fetch", no_page)
     monkeypatch.setattr(tools, "LISTS", lists.Lists(tmp_path / "private" / "lists.json"))
     # what's on today is only said in the tests about it, whatever time it is when these are run
     monkeypatch.setattr(today, "FILE", tmp_path / "private" / "today.json")

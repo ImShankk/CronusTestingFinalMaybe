@@ -4,6 +4,11 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Tell me when that page changes
+- "Tell me when it's back in stock", "when the price drops below 300", "when tickets go on sale", "when that page changes": I look at the page every half hour, on this PC, without using your Claude plan, and tell you once.
+- If you're out, it goes to your phone. In quiet hours it waits until the morning.
+- Some websites don't let programs read them, and I can't see pages you have to sign in to. I say so straight away. What's being watched is on the Heads-ups page.
+
 ## 24 December 2026: Your files, here and on your phone
 - "Where's that invoice from ACME?", "the PDF I downloaded on Tuesday", "the document that mentions the boiler": I find files on this PC by name, kind and date, and by what's in them where Windows keeps a search index.
 - "Send that to my phone": it shows up in the Chronos app there, with a button to save or open it. It stays between your PC and your phone.

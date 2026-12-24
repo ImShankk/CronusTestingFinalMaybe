@@ -92,6 +92,8 @@ def events(app, r, tmp_path):
         lambda: _routine(app, name=f"Routine {time.monotonic()}", when=app.now() + timedelta(seconds=1)) if len(app.routines.all()) < 4 else None,
         lambda: app.on_forgot(forget.Done("x", 1, "the letter", look=forget.Look(terms=["letter"]), here=r.random() < .3)),
         lambda: put_off(app, r),
+        lambda: app.heads.page({"id": r.randrange(9), "url": "https://shop.example.com/", "name": "the page"},
+                               {"text": "The page now says \u201cin stock\u201d.", "line": "The page: in stock"}, time.time()),
         lambda: api.get("/api/history", {}), lambda: api.get("/api/tasks", {}), lambda: api.get("/api/reminders", {}),
         lambda: setattr(app, "_idle_for_test", r.choice([0, 1, 200, 4000])),
     ])

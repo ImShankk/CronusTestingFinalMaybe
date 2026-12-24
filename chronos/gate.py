@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from chronos import risk as risk_mod
 from chronos.speech import normalize
@@ -182,6 +182,9 @@ def describe(tool: str, tool_input: dict, after: bool = False) -> tuple[str, str
     if tool in ("Edit", "MultiEdit", "NotebookEdit"):
         p = ti.get("file_path") or ti.get("notebook_path") or ""
         return f"edit {_name(p)}", str(p)
+    if tool == "mcp__chronos__watch_page" and ti.get("url"):
+        host = urlsplit(str(ti["url"]) if "://" in str(ti["url"]) else "https://" + str(ti["url"])).hostname or "a page"
+        return f"keep an eye on a page on {host.removeprefix('www.')}", str(ti["url"])
     if tool == "WebFetch":
         host = urlparse(str(ti.get("url", ""))).hostname or "a website"
         return f"open a page on {host}", str(ti.get("url", ""))

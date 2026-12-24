@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
-from chronos import calendars, clock, health
+from chronos import calendars, clock, health, pages
 from chronos.calendars import CalendarError, Change, Event
 from chronos.log import log
 from chronos.reminders import LockedJson
@@ -43,10 +43,11 @@ FORGET_S = 90 * 86400           # how long "already brought up" is remembered
 MAX_FEEDS = 6
 SAY_EACH = 2                    # more of a kind than this are summed up out loud, and listed on screen
 
-TOPICS = {"changes": "changes in your calendars", "clashes": "things that overlap", "space": "disk space",
+TOPICS = {"changes": "changes in your calendars", "clashes": "things that overlap", "pages": "web pages you asked it to watch", "space": "disk space",
           "drives": "failing drives", "memory": "running out of memory", "heat": "an overheating graphics card",
           "plan": "your Claude plan running out", "updates": "an update of Chronos that's waiting for you"}
 CALENDAR = ("changes", "clashes")
+OUT = (*CALENDAR, "pages")      # worth reaching you for when you're not at the PC
 PC = {"space", "drives", "memory", "heat"}
 PREFS = {"quiet_from": "22:00", "quiet_to": "08:00", "limit": 5, "muted": [], "snooze": 0.0}
 
@@ -164,6 +165,11 @@ class Heads(LockedJson):
                               expires=t.until or now + (30 if t.topic in ("space", "drives") else 1) * 86400) for t in bad]
             return [n for n in new if n]
         return self._change(change)
+
+    def page(self, p: dict, found: dict, now: float) -> dict | None:
+        """Something about a web page you asked about. It was asked for, so it doesn't wait for a day with room."""
+        return self._change(lambda d: self._note(d, now, f"page:{p['id']}:{int(now)}", "pages", found["text"], found["line"], urgent=True,
+                                                 expires=now + 7 * 86400, ask="Want me to open it?", url=p["url"], about=p["name"]))
 
     # ---- calendars -----------------------------------------------------------------------------
     def feeds(self) -> list[dict]:
@@ -341,9 +347,9 @@ class Heads(LockedJson):
         elif where == "pc" and not busy:
             batch, via = waiting, "pc"
         elif where == "phone":
-            batch, via = [n for n in waiting if n["topic"] in CALENDAR], "phone"
+            batch, via = [n for n in waiting if n["topic"] in OUT], "phone"
         elif can_notify:                         # you're out, or in the middle of a game: only what matters there
-            batch = [n for n in waiting if n["topic"] in CALENDAR and (where == "away" or soon(n))]
+            batch = [n for n in waiting if n["topic"] in OUT and (where == "away" or soon(n))]
             via = "notify"
         else:
             return [], ""
@@ -395,7 +401,7 @@ class Heads(LockedJson):
                  "line": x["line"], "became": became(x)} for x in reversed(d["items"][-n:])]
 
 
-TOPIC_ORDER = {t: i for i, t in enumerate(("changes", "clashes", "drives", "space", "memory", "heat", "plan", "updates"))}
+TOPIC_ORDER = {t: i for i, t in enumerate(("pages", "changes", "clashes", "drives", "space", "memory", "heat", "plan", "updates"))}
 
 
 # ---- in words ----------------------------------------------------------------------------------------------
@@ -451,7 +457,11 @@ def compose(batch: list[dict], now: datetime) -> tuple[str, dict | None]:
 class Watcher:
     """Does the looking, from a thread. `tick` is called every half minute or so."""
 
-    def __init__(self, heads: Heads, tz, *, fetch=None, read_pc=None, drives=None, changed_by_you=lambda: False):
+    def __init__(self, heads: Heads, tz, *, fetch=None, read_pc=None, drives=None, changed_by_you=lambda: False,
+                 web: pages.Pages | None = None):
+        self.web = web
+        self._page_due: dict[int, float] = {}       # when each web page is read next
+        self.page_read: dict[int, float] = {}       # ...and when it was last read
         self.heads, self.tz, self._yours = heads, tz, changed_by_you
         self._fetch = fetch or calendars.fetch
         self._read_pc, self._drives = read_pc or health.read, drives or health.drives
@@ -467,11 +477,15 @@ class Watcher:
     def tick(self, now: datetime, mono: float) -> list[dict]:
         if self._last and mono - self._last > 150:           # the PC was asleep: give the network a moment
             self._due = {k: max(v, mono + 30) for k, v in self._due.items()}
+            self._page_due = {k: max(v, mono + 30) for k, v in self._page_due.items()}
         self._last = mono
         new = []
         for f in self.heads.feeds():
             if mono >= self._due.get(f["id"], 0):
                 new += self.check(f, now, mono)
+        if self.web is not None:                     # two at a time: a slow website doesn't hold the rest up for long
+            for p in [p for p in self.web.all() if mono >= self._page_due.get(p["id"], 0)][:2]:
+                new += self.look_at(p, now, mono)
         if mono >= self._pc_at and not PC <= set(self.heads.prefs()["muted"]):
             self._pc_at = mono + PC_S
             try:
@@ -514,9 +528,29 @@ class Watcher:
         self._due[f["id"]] = mono + (CONFIRM_S if still_open == "soon" else CHECK_S)
         return new
 
+    def look_at(self, p: dict, now: datetime, mono: float) -> list[dict]:
+        try:
+            page = pages.read(pages.fetch(p["url"]))
+        except Exception as e:                       # whatever it is, the others still get looked at
+            if not isinstance(e, pages.PageError):
+                e = pages.PageError(f"something went wrong reading it ({type(e).__name__})")
+            found, wait = self.web.failed(p, e, now)
+            log(f"[watch] page #{p['id']} can't be read ({e}); trying again in {wait / 60:.0f} min")
+        else:
+            self.page_read[p["id"]] = now.timestamp()
+            found, wait = self.web.looked(p, page, now)
+        self._page_due[p["id"]] = mono + wait
+        n = found and self.heads.page(p, found, now.timestamp())
+        return [n] if n else []
+
+    def added(self, p: dict, mono: float) -> None:
+        """A page has just been read, to start watching it: look again soon, to learn what on it changes by itself."""
+        self._page_due[p["id"]] = mono + pages.SURE_S
+
     def soon(self) -> None:
-        """Look at every calendar again at the next tick."""
+        """Look at every calendar and page again at the next tick."""
         self._due.clear()
+        self._page_due.clear()
 
     def coming(self, now: datetime) -> tuple[list[tuple[str, Event]], list[str]]:
         """What's in the calendars, as fresh as it can be, and anything to

@@ -68,6 +68,15 @@ def test_finding_a_file_by_name_and_by_whats_in_it():
         f.unlink()
 
 
+def test_a_real_web_page_is_read():
+    from chronos import pages
+    page = pages.read(pages.fetch("example.com"))
+    print(page)
+    assert page.title == "Example Domain" and any("domain" in x for x in page.lines)
+    with pytest.raises(pages.PageError):
+        pages.fetch("https://localhost/")
+
+
 def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
     voice, (mic, played) = turns.Voice(), at_the_desk({5.0: "stop"})
 

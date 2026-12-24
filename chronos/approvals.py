@@ -156,6 +156,9 @@ def kind(tool: str, tool_input: dict | None, r: risk.Risk) -> str | None:
         if server == "chronos" and name == "window":
             window = " ".join(str(ti.get("window") or "").lower().split())
             return f"close:{window}" if window else None
+        if server == "chronos" and name == "watch_page":
+            host = urlsplit(str(ti.get("url") or "") if "://" in str(ti.get("url") or "") else "https://" + str(ti.get("url") or "")).hostname
+            return f"web:{host}" if host else None       # like reading a page of that site
         if server == "chronos" and name == "point_at":
             return "tool:mcp__chronos__read_window"  # that's what it asks for: to read what a click brings up
         if server == "chronos" and name in ("move_files", "undo_files"):

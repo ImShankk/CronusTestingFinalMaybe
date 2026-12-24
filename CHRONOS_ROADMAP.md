@@ -46,6 +46,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 15: just answer, and "when I'm back"** (below) |
 | Dec 2026 | **Phase 16: your files, here and on your phone** (below) |
 | Dec 2026 | **Phase 17: everything at once** (below) |
+| Dec 2026 | **Phase 18: tell me when that page changes** (below) |
 
 ### Phase 1: safety and updates
 
@@ -359,6 +360,15 @@ lost or crashed. `test_nonsense.py` sends every request of the pages and the pho
 |---|---|
 | Compacting that failed only said "the details are in my log" | It gives the reason: the plan's limit, no internet, signed out |
 | An infinite number, or something that wasn't an object, gave an internal error | A polite no |
+
+### Phase 18: tell me when that page changes
+
+| Problem | Now |
+|---|---|
+| "Tell me when it's back in stock" needed a routine that used your Claude plan every hour | Plain rules on the PC, every half hour, through the heads-ups: told once, on the phone if you're out |
+
+What it can't do: pages you sign in to, pages that are empty until their scripts have run, and shops that turn
+programs away. It says so when you ask, not three days later.
 
 ## Next
 

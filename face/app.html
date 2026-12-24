@@ -1255,7 +1255,7 @@ function describeEvent(e) {
   // [tier html, main text, detail, outcome html, problem?]
   if (e.kind === "permission") {
     const cls = { approved: "ok", allowed: "ok", denied: "no", refused: "no", "timed out": "no", interrupted: "no" }[e.decision] || "";
-    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", task: "not something this task may do", check: "it couldn't have worked", "this task": "you said yes in this task", remembered: "you said yes before", you: "" }[e.by] || e.by || "";
+    const by = { rule: "by rule", mode: "you said stop asking", voice: "by voice", click: "by click", background: "background work", nobody: "no answer", settings: "switched off in Settings", routine: "you allowed it for this routine", task: "not something this task may do", check: "it couldn't have worked", loop: "it was going round in circles", "this task": "you said yes in this task", remembered: "you said yes before", you: "" }[e.by] || e.by || "";
     const outcome = `<span class="${cls}">${esc(e.decision)}</span>${by ? ` <span class="faint">· ${esc(by)}</span>` : ""}`;
     return [`<span class="tier ${esc(e.tier)}">${esc(e.tier)}</span>`, `${e.what}${e.tier === "high" ? ` (${e.reason})` : ""}`, [e.task, e.detail].filter(Boolean).join(" · "), outcome, cls === "no"];
   }
@@ -1414,10 +1414,15 @@ async function loadHealth() {
     if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
       : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
     panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
+    panels.push(["Something wrong?", `<p style="margin:0 0 12px">Make a report about it: how Chronos is doing, its settings and its log, without what you've said, your notes, names or addresses. It's saved in Downloads and opened, so you can read it before you send it to anyone.</p><button class="btn" id="mkReport">Make a report</button>`]);
     if (news.all.length) panels.push(["What's new", `<div class="news">${newsHtml(news.all.slice(0, 4))}</div>`]);
     const html = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
     if (html === lastHealth || $("healthGrid").querySelector("details[open]")) return;     // (it's looked at every 5 seconds)
     lastHealth = html; $("healthGrid").innerHTML = html;
+    $("mkReport").onclick = async (e) => {
+      const b = e.target; b.disabled = true;
+      try { toast(`Saved in Downloads: ${(await api("/api/report", {})).name}`); } catch (x) { toast(x.message); } finally { b.disabled = false; }
+    };
     if ($("updateNow")) $("updateNow").onclick = (e) => updateNow(e.target, held);
   } catch (e) { toast(e.message); }
 }

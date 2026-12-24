@@ -184,6 +184,41 @@ def test_notepad_reads_fills_and_types(tmp_path):
         p.kill()
 
 
+def test_a_box_in_front_comes_first(form):
+    said = controls.read(TITLE)
+    out = controls.act(TITLE, [step(said, "Rename...")])
+    print(out)
+    assert "a box opened in front of the rest: \u201cRename it\u201d" in out
+    said = controls.read(TITLE)
+    print(said)
+    assert "A box is open in front, \u201cRename it\u201d" in said and "has to be dealt with" in said
+    lines = [x for x in said.splitlines() if "button \u201cSave\u201d" in x]
+    assert len(lines) == 2 and said.index(lines[0]) < said.index("behind it") < said.index(lines[1])
+    with pytest.raises(computer.ComputerError, match="behind the box"):
+        controls.act(TITLE, [{"item": int(lines[1][1:].split("]")[0]), "name": "Save", "do": "press"}])
+    out = controls.act(TITLE, [step(said, "New name", "fill", text="Ada"), step(said, "Save")])
+    print(out)
+    assert wait(lambda: "renamed to Ada" in form(), 5) and "Saved" not in form() and "box \u201cRename it\u201d closed" in out
+
+
+def test_a_box_on_a_web_page_comes_first(tmp_path):
+    page = tmp_path / "box.html"
+    page.write_text("<title>Box page</title><button onclick=\"document.title='Wrong one'\">Save</button><p>Under it.</p>"
+                    "<div role=dialog aria-modal=true aria-label='Leave without saving?' style='position:fixed;top:120px;left:80px;"
+                    "width:300px;height:160px;background:#eee'><button onclick=\"document.title='Right one'\">Save</button></div>",
+                    encoding="utf-8")
+    p = edge(page, tmp_path)
+    try:
+        wait(lambda: titled("Box page"), 60)
+        said = wait(lambda: (s := controls.read("Box page")) and "Under it." in s and s, 20)
+        print(said)
+        assert "A box is open in front, \u201cLeave without saving?\u201d" in said
+        controls.act("Box page", [step(said, "Save")])
+        assert wait(lambda: titled("Right one"), 10)
+    finally:
+        shut(p)
+
+
 def edge(page, tmp_path):
     exe = next(Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")
                if (Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe").exists())

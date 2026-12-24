@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 t = Path(sys.argv[1])
 
 from chronos import about, activity, app as A, checkpoint, config, earlier, files, forget, history, log, memory, presence, review  # noqa: E402
-from chronos import server, shown, tools, update  # noqa: E402
+from chronos import report, server, shown, tools, update  # noqa: E402
 
 config.CONFIG_PATH = t / "chronos.json"
 A.STATE_DIR = server.STATE_DIR = tools.STATE_DIR = update.STATE_DIR = log.STATE_DIR = t
@@ -24,6 +24,8 @@ history.HIST_DIR, activity.ACT_DIR, checkpoint.STATE_FILE, memory.DB_PATH = t / 
 files.LOG, earlier.FOLDER, forget.FOLDER = files.MoveLog(t / "moves.json"), t / "earlier", t / "forgotten"
 review.LOG, forget._claude_home, about.SEEN = review.Learned(t / "learned.jsonl"), lambda: t / "claude", t / "news.json"
 A.claude_logged_in, presence.idle_seconds = (lambda: True), (lambda: 1.0)
+report.folder, _save = (lambda: t), report.save
+report.save = lambda health=None: _save(health, show=False)          # not into Downloads, and not opened
 from test_flow import FakeBrain, FakeEngine, free_port  # noqa: E402
 
 CARD = """# Plan
@@ -125,6 +127,12 @@ def go():
             main.evaluate_js(f"show({json.dumps(v)})")
             time.sleep(.7)
         out["views"] = views
+        main.evaluate_js("show('health')")
+        until(lambda: main.evaluate_js("!!document.querySelector('#mkReport')"))
+        main.evaluate_js("document.querySelector('#mkReport').click()")
+        until(lambda: main.evaluate_js("document.body.innerText.includes('Saved in Downloads: Chronos report')"))
+        made = [p.read_text(encoding="utf-8") for p in t.glob("Chronos report *.txt")]
+        out["report"] = [len(made) == 1, "permissions: ask" in made[0], "call the bank" in made[0], "Sam" in made[0]] if made else []
         time.sleep(1)
         out["mistakes"] = {n: json.loads(w.evaluate_js("JSON.stringify(window.mistakes || [])")) for n, w in wins.items()}
         out["log"] = [line for line in (t / "chronos.log").read_text(encoding="utf-8").splitlines()

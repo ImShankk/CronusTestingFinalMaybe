@@ -200,9 +200,59 @@ def _sub_figures(t: str) -> str:
                   lambda mo: f"{mo.group(1)} hr" + (f" {mo.group(2)} min" if mo.group(2) else ""), t)
 
 
+# C:\\Users\\sam\\Documents\\budget 2026.xlsx, \\\\server\\share\\x, ~/notes/plan.md, notes/2026/plan.md: only the last part is worth hearing
+_PATHS = (re.compile(r"(?<![\w\\])(?:[A-Za-z]:|\\)\\(?:[^\\/:*?\"<>|]+\\)*(?=[^\\/:*?\"<>|\s])"),
+          re.compile(r"(?<![\w/.:~<])~?/(?:[\w.@+-]+/)+(?=[\w.])"),
+          re.compile(r"(?<![\w/\\.:@-])(?:[\w.-]+[/\\])+(?=[\w-]+\.(?:json|py|txt|md|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|"
+                     r"exe|zip|html?|js|bat|log|mp[34])\b)"))
+_CODE = re.compile(r"(?<![\w-])(?=[0-9a-f-]*\d)(?=[0-9a-f-]*[a-f])[0-9a-f]{4,}(?:[0-9a-f]{6,}|(?:-[0-9a-f]{4,}){2,})(?![\w-])", re.I)
+_RAISED = dict(zip("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b", "0123456789-"))
+_LOWERED = str.maketrans("\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089", "0123456789")
+_HALVES = {"\u00bd": "1/2", "\u2153": "1/3", "\u2154": "2/3", "\u00bc": "1/4", "\u00be": "3/4"}
+_AREA = {"km": "kilometres", "m": "metres", "cm": "centimetres", "mm": "millimetres", "ft": "feet", "in": "inches", "mi": "miles"}
+
+
+def _sub_maths(t: str) -> str:
+    """Sums as you'd say them. The voice drops most of these signs without a
+    word, so "10 \u00f7 4" came out as "ten four"."""
+    t = t.translate(_LOWERED)
+    t = re.sub(r"(\d)?([\u00bd\u2153\u2154\u00bc\u00be])", lambda mo: f"{mo.group(1)} " * bool(mo.group(1)) + _HALVES[mo.group(2)], t)
+    t = re.sub(r"(?<=\d)(\s?)(km|cm|mm|ft|mi|in|m)([\u00b2\u00b3]|\^[23])(?!\w)",
+               lambda mo: (" square " if mo.group(3)[-1] in "2\u00b2" else " cubic ") + _AREA[mo.group(2)], t)
+
+    def power(mo):
+        n = "".join(_RAISED.get(c, c) for c in mo.group(1)).strip("^()")
+        return {"2": " squared", "3": " cubed"}.get(n, f" to the power of {n.replace('-', 'minus ')}")
+    t = re.sub(r"(?<=[\w)])([\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207b]+|\^(?:\d+|[a-z]\b|\(?-\d+\)?))", power, t)
+    t = re.sub(r"\u221a\s?(?=[\w(])", "the square root of ", t)
+    t = re.sub(r"(?<=\d)\u03c0", " pi", t).replace("\u03c0", "pi").replace("\u221e", "infinity")
+    sum_ = "=" in t or re.search(r"[\u00f7\u2264\u2265\u2260]|\d\s\u2212\s\d", t)
+    if sum_:                                        # otherwise 1920 \u00d7 1080 is a size, and 3 - 4 a stretch
+        t = re.sub(r"(?<=[\w)])\s?\u00d7\s?(?=[\w(])|(?<=\d)\sx\s(?=\d)", " times ", t)
+        t = re.sub(r"(?<=[\w)])\s[-\u2212\u2013]\s(?=[\d(]|[a-z]\b)|(?<=[\w)])\u2212(?=[\w(])", " minus ", t)
+    t = re.sub(r"\s?\u00f7\s?", " divided by ", t)
+    t = re.sub(r"(?<=[\w)])\s\+\s(?=[\w(])|(?<=\d)\+(?=\d)", " plus ", t)
+    t = re.sub(r"\s?\u00b1\s?", " plus or minus ", t)
+    t = re.sub(r"(?<=[\w)%])\s?(?:\u2264|<=)\s?", " is at most ", t)
+    t = re.sub(r"(?<=[\w)%])\s?(?:\u2265|>=)\s?", " is at least ", t)
+    t = re.sub(r"\s?(?:\u2260|!=)\s?", " isn't equal to ", t)
+    t = re.sub(r"(?<=[\w)])\s?\u2248\s?", " is about ", t).replace("\u2248", "about ")
+    t = re.sub(r"(?<=[\d)])\s<\s(?=[\w(])|(?<=\b[a-z])\s<\s(?=\d)", " is less than ", t)
+    t = re.sub(r"(?<=[\d)])\s>\s(?=[\d(])|(?<=\b[a-z])\s>\s(?=\d)", " is more than ", t)
+    t = re.sub(r"(?<![\w<])<\s?(?=[$\u00a3\u20ac]?\d(?!$|[.!?\s]*$))", "under ", t)
+    t = re.sub(r"(?<![\w>-])>\s?(?=[$\u00a3\u20ac]?\d)", "over ", t)
+    t = re.sub(r"(?<=\w)\s[>\u203a]\s(?=[A-Z])", ", ", t)                # Settings > System > Display
+    return re.sub(r"(?<=[\w)%])\s?(?<![=<>!])=(?!=)\s?(?=[\w(\u2212$\u00a3\u20ac-])", " equals ", t)
+
+
 def speakable(text: str) -> str:
+    t = text
+    for path in _PATHS:
+        t = path.sub("", t)
+    t = re.sub(r"(?<!\w)([A-Za-z]):\\(?!\w)", lambda mo: f"drive {mo.group(1).upper()}", t)
+    t = _sub_maths(_CODE.sub("a long code", t))
     t = re.sub(r"(\d(?:[\d.,]*\s?(?!km/)[a-z]*)?)\s?/\s?(" + "|".join(_PER) + r")\b(?!/)",       # $15/hr, 2 hours/day
-               lambda mo: f"{mo.group(1)} per {_PER[mo.group(2)]}", text)
+               lambda mo: f"{mo.group(1)} per {_PER[mo.group(2)]}", t)
     for pat, rep in _ABBREV:
         t = re.sub(pat, rep, t, flags=re.I)
     t = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", lambda mo: mo.group(0).replace("@", " at ").replace(".", " dot "), t)
@@ -220,6 +270,6 @@ def speakable(text: str) -> str:
     t = re.sub(r"#(?=\d)", "number ", t).replace("#", "")
     t = re.sub(r"(?<=\d)\s?\*\s?(?=\d)", " times ", t)
     t = re.sub(r"\b(\d+(?:\.\d+)?)x(?!\w)", r"\1 times", t)              # 3x faster
-    t = re.sub(r"(?<=[^\W\d_])_+(?=[^\W_])", " ", t)                        # snake_case
+    t = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", t)                          # snake_case
     t = re.sub(r"\b([ap])\.m\.\.", r"\1.m.", t)          # "p.m." ending a sentence
     return re.sub(r"\s+", " ", t).strip()

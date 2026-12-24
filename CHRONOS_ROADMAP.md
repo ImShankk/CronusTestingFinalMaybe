@@ -255,15 +255,29 @@ engine. Rehearsed with the real Claude program: a drawn picture, selected words,
 diagram and a list. Still to confirm on the real PC: all of it by voice, and with two
 monitors or a scaled display.
 
+### Phase 10: sturdier hands
+
+| Problem | Now |
+|---|---|
+| Claude could try the same failing thing until the turn ran out | Refused after three tries (six looks), with the reason, and it says so or tries another way |
+| "No", and a moment later the same question again | Not until you've said something new |
+| With a "Save changes?" box open, it pressed buttons behind it and nothing happened | The box comes first, and what's behind it can't be pressed |
+| "Sent!" because it had pressed Send | Only when the screen shows it; otherwise it says it can't tell |
+| "3²" said as "three two", file paths read out in full | Sums, units, paths and codes are said the way people say them |
+| Getting help meant sending the whole log, with what you'd said in it | A report without your words, notes, names or addresses, that you read first |
+
+Tested on a real Windows desktop at GitHub (a dialog in front of its window, and one on a web
+page), and with the real Claude program told to repeat itself. Still to confirm on the real PC:
+boxes in the apps you use every day.
+
 ## Next
 
-Phases 10 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
+Phases 11 and 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
 (based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai). Its code is under the
 AGPL, so none of it is copied here: what's built is Chronos's own.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **10: sturdier hands** | Stops going round in circles, never says "sent" when it can't tell, picks the right control in a dialog, plain error messages, a report you can send | medium, low |
 | **11: your day** | Lists you can tick on the PC and the phone, timers, focus time, a short start to the day | medium, low |
 | **12: backup and how-tos** | A copy of memory and settings that can be put back; ways of doing things it learns from you | medium, low |
 

@@ -276,6 +276,9 @@ class DesktopApi:
         if path == "/api/news/seen":
             about.seen()
             return {}
+        if path == "/api/report":
+            from chronos import report
+            return {"name": report.save(self._health()).name}
         if path == "/api/update/now":
             if not update.ask():
                 raise ApiError(409, "only the desktop app updates Chronos; open it from the shortcut")

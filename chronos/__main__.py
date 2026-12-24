@@ -8,6 +8,7 @@
   voices            audition Kokoro voices out loud
   memory search …   search the memory index (also: stats, reindex, dupes)
   doctor            check that every part works
+  report            save a problem report in Downloads, to read and send to whoever can help
   selftest          check that this version loads and its safety rules hold
 """
 from __future__ import annotations
@@ -326,6 +327,12 @@ def cmd_doctor(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_report(args) -> int:
+    from chronos import report
+    print(f"Saved: {report.save()}\nHave a look through it before you send it. Nothing has been sent.")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(prog="chronos")
     sub = p.add_subparsers(dest="cmd")
@@ -351,6 +358,7 @@ def main() -> int:
     ph = sub.add_parser("phone", help="phone access: status, setup, pair")
     ph.add_argument("action", nargs="?", default="status", choices=["status", "setup", "pair"])
     sub.add_parser("selftest", help="does this version load, and do its safety rules hold?")
+    sub.add_parser("report", help="save a problem report in Downloads")
     d = sub.add_parser("doctor")
     d.add_argument("--offline", action="store_true", help="skip the live Claude check")
     args = p.parse_args()
@@ -388,7 +396,7 @@ def main() -> int:
         from chronos import selftest
         return selftest.main()
     return {"face": cmd_face, "mcp": cmd_mcp, "voices": cmd_voices, "memory": cmd_memory,
-            "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
+            "report": cmd_report, "doctor": cmd_doctor, "phone": cmd_phone}.get(args.cmd, cmd_talk)(args)
 
 
 if __name__ == "__main__":

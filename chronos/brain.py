@@ -31,7 +31,7 @@ try:
 except ImportError:
     pass
 
-from chronos import activity, plan, review, risk, tools
+from chronos import activity, gate, loops, plan, review, risk, tools
 from chronos.config import BROWSER_NOTE, ROOT, STATE_DIR, VOICE_DISCIPLINE
 from chronos.gate import READ_ONLY
 from chronos.log import log
@@ -64,6 +64,7 @@ class Brain:
         self._can_use_tool = can_use_tool
         self.trail = Trail()             # where this conversation's web addresses came from
         self.learned = review.Watch(cfg["vault_dir"])    # what it writes to memory, and from what
+        self.loops = loops.Loops()       # notices when it's going round in circles
         self.doing = ""                  # set for a turn that isn't conversation ("checkpoint")
         self._outside = ""               # what it has read from outside in this turn
         self._client: ClaudeSDKClient | None = None
@@ -117,6 +118,18 @@ class Brain:
 
     async def _route(self, data, tool_use_id, context) -> dict:
         try:
+            tool, ti = str(data.get("tool_name", "")), data.get("tool_input") or {}
+            stuck = self.loops.before(tool, ti)
+            if stuck:
+                what = gate.describe(tool, ti)[0]
+                log(f"[brain] going round in circles, so it was stopped: {tool.split('__')[-1]}")
+                activity.record("permission", tool=tool, decision="refused", by="loop", what=what,
+                                task=(self.side or {}).get("label") or None)
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                               "permissionDecisionReason": stuck}}
+        except Exception as e:
+            log(f"[brain] couldn't tell whether it's going in circles: {e!r}")
+        try:
             self.learned.before(str(tool_use_id), str(data.get("tool_name", "")), data.get("tool_input"))
         except Exception as e:
             log(f"[memory] couldn't look at the note first: {e!r}")
@@ -129,6 +142,8 @@ class Brain:
         await _ran(data, tool_use_id, context, label=side.get("label", ""))
         try:
             tool, ti = str(data.get("tool_name", "")), data.get("tool_input") or {}
+            self.loops.after(tool, ti, data.get("error") or data.get("tool_response"),
+                             failed=data.get("hook_event_name") == "PostToolUseFailure")
             if risk.outside(tool, ti, self.cfg["vault_dir"]):
                 self._outside = tool
                 self.trail.outside = self.trail.outside or tool
@@ -304,6 +319,7 @@ class Brain:
         if self._client is None:
             raise SessionEnded("not connected")
         self._dirty, self._outside = True, ""
+        self.loops.fresh()
         if along is None:
             await self._client.query(text)
         else:                                    # it may hold a page's or an email's words

@@ -597,7 +597,7 @@ def _switched_off(setting: str) -> dict | None:
                  f"person; they can switch it back on there.", error=True)
 
 
-async def _hands(fn, *args, setting: str = "computer_control") -> dict:
+async def _hands(fn, *args, setting: str = "computer_control", then: str = "") -> dict:
     import asyncio
 
     from chronos import computer
@@ -605,7 +605,7 @@ async def _hands(fn, *args, setting: str = "computer_control") -> dict:
     if off:
         return off
     try:
-        return _text(await asyncio.to_thread(fn, *args))
+        return _text(await asyncio.to_thread(fn, *args) + then)
     except computer.ComputerError as e:
         return _text(str(e), error=True)
     except Exception as e:                       # a Win32 surprise must never break the turn
@@ -735,9 +735,12 @@ async def press_keys(args):
                "double": {"type": "boolean"}},
               ["x", "y", "target"]))
 async def click(args):
-    from chronos import computer
+    from chronos import computer, controls
     return await _hands(computer.click, float(args.get("x", -1)), float(args.get("y", -1)),
-                        str(args.get("button") or "left"), bool(args.get("double")))
+                        str(args.get("button") or "left"), bool(args.get("double")), then=(
+                            " This can't tell what it did: look again before saying it worked"
+                            + (", and never say something was sent unless you've seen that it was."
+                               if controls.sends(str(args.get("target") or "")) else ".")))
 
 
 @tool("read_window",
@@ -988,18 +991,27 @@ async def learn_word(args):
     return _text("Taken off the list." if not word else f"Learned {word}" + (f", said \u201c{said}\u201d." if said else "."))
 
 
+OWN_HEALTH = None                   # what the Health page shows; the app fills it in
+
+
 @tool("about_chronos",
       "What you know about yourself: your version, whether you're up to date, what's new, how to do something in Chronos "
       "and how every setting is set now. For \"what's new?\", \"are you up to date?\", \"what can you do?\", \"how do I "
-      "change your voice?\", \"why can't you hear me?\". Use it instead of guessing about yourself.",
-      _schema({"what": {"type": "string", "enum": ["new", "guide"], "description": "new: your version, updates and what "
-                                                                                    "changed. guide: how things work, and "
-                                                                                    "every setting"}}, ["what"]),
+      "change your voice?\", \"why can't you hear me?\". Use it instead of guessing about yourself. report makes a file about "
+      "a problem in Chronos itself, for them to send to whoever can help: only when they ask for one.",
+      _schema({"what": {"type": "string", "enum": ["new", "guide", "report"], "description":
+                        "new: your version, updates and what changed. guide: how things work, and every setting. report: save a "
+                        "problem report in their Downloads folder"}}, ["what"]),
       annotations=ToolAnnotations(readOnlyHint=True))
 async def about_chronos(args):
     from chronos import about
 
     def look():
+        if args.get("what") == "report":
+            from chronos import report
+            return (f"Saved as \u201c{report.save(OWN_HEALTH() if OWN_HEALTH else None).name}\u201d in their Downloads folder, and opened. It "
+                    "leaves out what was said, memory, names and addresses. Tell them to look it over before sending it; "
+                    "nothing has been sent.")
         if args.get("what") == "guide":
             return (f"{about.guide()}\n\nThe Settings page, as it's set now:\n" + "\n".join(f"- {x}" for x in about.settings())
                     + "\n\nAnswer only what they asked, in a sentence or two.")

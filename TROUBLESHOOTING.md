@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Written for Chronos to read when something breaks (and for you, if you're curious). Start with `chronos.bat doctor`; it checks every part and names the one that's failing. The detailed log is `state/chronos.log`; when started without a console, startup output also goes to `state/chronos.out`.
+Written for Chronos to read when something breaks (and for you, if you're curious). Start with `chronos.bat doctor`; it checks every part and names the one that's failing. The detailed log is `state/chronos.log`; when started without a console, startup output also goes to `state/chronos.out`. `chronos.bat report` puts the parts of all that that don't hold anyone's words into one text file, for sending to somebody who can help.
 
 ## "I can't reach my brain" / "sign-in has expired"
 

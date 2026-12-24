@@ -94,4 +94,5 @@ def test_every_page_works_and_makes_no_mistake(tmp_path):
     assert "error" not in out
     assert all(out["ready"]) and all(out["drawn"].values()) and not any(out["ran"])
     assert out["rang"] and all(out["chip"]) and out["cursor"] == "ask" and out["let_go"] and all(out["asked"].values())
+    assert out["report"] == [True, True, False, False]
     assert len(out["views"]) >= 11 and not any(out["mistakes"].values()) and not out["log"]

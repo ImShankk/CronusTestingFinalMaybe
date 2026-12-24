@@ -93,6 +93,7 @@ If the engine (the part that listens, thinks and speaks) crashes, the app restar
 | `chronos.bat text` | Spoken replies and the face, typing instead of the mic |
 | `chronos.bat phone` | Phone access: status; `phone setup` turns it on, `phone pair` prints a pairing QR code |
 | `chronos.bat doctor` | Check every part, including a live Claude request (`doctor --offline` skips that) |
+| `chronos.bat report` | Save a problem report in Downloads: how it's doing and what the log says went wrong, without your words, notes, names or addresses. It's sent nowhere |
 | `chronos.bat voices` | Hear each voice to pick one |
 | `chronos.bat face` | The face alone, acting out a demo |
 | `chronos.bat bench` | Measure the voice pipeline (`bench <label> --brain` adds Claude timing) |

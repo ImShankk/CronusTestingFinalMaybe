@@ -4,6 +4,14 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Sturdier hands
+- When something isn't working I stop after three tries and say so, instead of doing the same thing again and again.
+- After you say no to something, I don't ask for exactly that again until you've said something new.
+- When a box opens in front ("Save changes?"), I deal with that first and don't press what's behind it.
+- I only say something was sent when I can see that it was.
+- Sums, file names, folders and codes are read out the way you'd say them.
+- Health has "Make a report", for when something is wrong and you want help: a text file without your words, notes or names, for you to read before you send it.
+
 ## 24 December 2026: Shows you
 - Ask "where do I click?" and I put a ring round it on your screen, one step at a time, moving on when you've clicked.
 - Hold the talk key and draw a box round something with the mouse, then ask about it.

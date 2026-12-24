@@ -84,6 +84,14 @@ _REFUSAL = re.compile(r"(no|nope|nah)\b|(dont|do not)( (do|send|delete|open|run|
                       r"|install|close|type|press|click))?( (it|that|this|them|anything))?$")
 
 
+def plain_no(answer) -> bool:
+    """No, and nothing else: not "no, use the other one"."""
+    if isinstance(answer, bool):
+        return not answer
+    words = normalize(str(answer or ""))
+    return words in CLEAR_NO or bool(re.fullmatch(r"(no|nope|nah)( thanks| thank you)?", words) or _REFUSAL.fullmatch(words))
+
+
 def answer_to_task(text: str, tier: str, name: str = "Chronos", overheard: bool = False) -> tuple[str, str]:
     """A background task has asked something, and then you said this. It may be
     the answer, or you may be on to something else entirely: ("yes" | "no" |
@@ -197,6 +205,8 @@ def describe(tool: str, tool_input: dict, after: bool = False) -> tuple[str, str
     if tool.startswith("mcp__"):
         parts = tool.split("__")
         server, name = (parts[1], parts[-1]) if len(parts) >= 3 else ("", tool)
+        if server == "chronos":                                  # its own tools aren't an account of yours
+            return name.replace("_", " "), repr(ti)[:1500]
         account = re.sub(r"^claude_ai_", "", server).replace("_", " ")
         if risk_mod.classify_mcp(tool, ti).reason == risk_mod.ACCOUNT_READ:
             return f"read your {account} ({name.replace('_', ' ')})", repr(ti)[:1500]

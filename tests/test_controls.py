@@ -418,3 +418,72 @@ def test_an_app_that_hangs_is_left_behind():
     stuck.set()
     with pytest.raises(ZeroDivisionError):
         helper(lambda: 1 / 0)
+
+
+# ---- a box in front of the window ----------------------------------------------------------------
+
+def _with_box(pc, kind):
+    save, name = Part("Button", "Save", log=pc.log), Part("Edit", "File name", value="budget", log=pc.log)
+    box = Part("Window", "Save As", name, save, Part("Button", "Cancel", log=pc.log), box=kind, rect=(100, 100, 500, 400))
+    pc.root.kids.append(box)
+    return box, save
+
+
+def test_an_open_box_comes_first_and_the_rest_waits(pc):
+    """Two buttons called Save: the one in the box is the one that counts."""
+    box, save = _with_box(pc, "only")
+    said = controls.read("Form")
+    assert "A box is open in front, \u201cSave As\u201d" in said and "has to be dealt with before" in said
+    lines = said.splitlines()
+    first, behind = next(i for i, x in enumerate(lines) if "\u201cSave\u201d" in x), next(i for i, x in enumerate(lines) if "behind it" in x)
+    assert first < behind < next(i for i, x in enumerate(lines) if "Delete everything" in x)
+    numbers = [int(x[1:x.index("]")]) for x in lines if x.startswith("[")]
+    assert numbers == list(range(1, len(numbers) + 1))
+    n = lambda name, nth=0: [x for x in lines if f"\u201c{name}\u201d" in x and x.startswith("[")][nth].split("]")[0][1:]
+    step = {"item": n("Save"), "name": "Save", "do": "press"}
+    assert controls.check({"window": "Form", "steps": [step]}) == ""
+    assert controls.phrase({"window": "Form", "steps": [step]})[0].startswith("press Save (number 1 of 2 called that) in the box \u201cSave As\u201d in ")
+    for nth, name in ((1, "Save"), (0, "Delete everything")):
+        why = controls.check({"window": "Form", "steps": [{"item": n(name, nth), "name": name, "do": "press"}]})
+        assert "behind the box \u201cSave As\u201d" in why and "dealt with first" in why
+    save.then = lambda: pc.root.kids.remove(box)
+    out = controls.act("Form", [step])
+    assert pc.log == [("Save", "Invoke")] and "the box \u201cSave As\u201d closed" in out
+
+
+def test_a_box_that_isnt_in_the_way_is_first_and_nothing_waits(pc):
+    _with_box(pc, "front")
+    said = controls.read("Form")
+    assert "it's listed first." in said and "out of reach" not in said
+    r = next(iter(controls._readings.values()))
+    last = [i for i in r.items if i.name == "Save"][-1]
+    assert not controls.check({"window": "Form", "steps": [{"item": last.n, "name": "Save", "do": "press"}]})
+    pc.root.kids[-1].offscreen = True
+    assert "A box is open" not in controls.read("Form")
+
+
+def test_the_box_in_a_box_and_a_box_in_a_window_of_its_own(pc, monkeypatch):
+    box, _ = _with_box(pc, "only")
+    box.kids.append(Part("Window", "Replace it?", Part("Button", "Yes"), Part("Button", "No"), box="only"))
+    assert "in front, \u201cReplace it?\u201d" in controls.read("Form")
+    pc.root.kids.remove(box)
+    own = Part("Window", "Print", Part("Button", "Print", log=pc.log), Part("Button", "Cancel"))
+    monkeypatch.setattr(computer, "box_over", lambda h: 77 if h == 7 else 0)
+    monkeypatch.setattr(controls, "_tree", lambda h: own if h == 77 else pc.root)
+    said = controls.read("Form")
+    assert "\u201cPrint\u201d: it's listed first, and it has to be dealt with" in said and said.count("behind it") == 1
+
+
+def test_a_box_that_opens_is_said_and_sent_isnt_assumed(pc):
+    said = controls.read("Form")
+    pc.save.then = lambda: _with_box(pc, "only")
+    n = next(x for x in said.splitlines() if "\u201cSave\u201d" in x)[1:].split("]")[0]
+    assert "a box opened in front of the rest: \u201cSave As\u201d" in controls.act("Form", [{"item": n, "name": "Save", "do": "press"}])
+    pc.root.kids.pop()
+    pc.save.name, pc.save.then = "Send", None
+    controls.read("Form")
+    out = controls.act("Form", [{"item": n, "name": "Send", "do": "press"}])
+    assert "Nothing in the window looks different" in out and "NOT been shown to have gone" in out
+    pc.save.then = lambda: setattr(pc.status, "name", "On its way")
+    controls.read("Form")
+    assert "Only say it went if that shows it did" in controls.act("Form", [{"item": n, "name": "Send", "do": "press"}])

@@ -137,6 +137,14 @@ with it.
 - `config.save_key` writes one setting at a time, whole, and waits out a file that Windows
   has open. The stores do the same (`LockedJson`).
 - The desktop windows answer Windows' shutdown at once (`desktop.py`).
+- `loops.py` notices when Claude goes round in circles, one `Loops` per session, reset by each thing you
+  say. The same call with the same result three times (six for looking), or three misses at one button
+  however they're put, and the next is refused with a reason that tells it to look again, try another way
+  or say so. A result that's different, or a step that worked, starts the counts over. What you answered
+  with a plain no isn't asked again until you've said something.
+- `report.py` makes the problem report. It takes lines from the log only if their label is on a list of
+  ones about the machinery, and covers what's quoted in them, names, addresses and paths. A new kind of
+  log line stays out until its label is put on that list; keep it off if it can hold what was said.
 
 ## Repeating times
 
@@ -335,6 +343,11 @@ or moving a frozen window freezes whoever tries.
 is written before the first file moves, and undo works from the files themselves,
 so it's right even if Chronos stopped halfway. Only `os.rmdir` ever removes
 anything: a folder it made, if it's empty again.
+
+A box in front of its window (Windows says so for real dialogs, `role=dialog` does on web pages) is
+listed first, and the parts behind it are marked out of reach and refused. After a step the reading is
+compared with the one before, and the answer says what changed, that a box opened or closed, or that
+nothing did. For a button that sends, it says plainly when it can't tell whether it went.
 
 ### Pointing, and being shown
 

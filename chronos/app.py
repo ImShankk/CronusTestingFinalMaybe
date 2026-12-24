@@ -260,6 +260,7 @@ class Chronos:
         self.server = FaceServer(self.bus, int(cfg.get("face_port") or 8790), self._from_thread)
         from chronos.api import DesktopApi
         self.server.api = DesktopApi(self)
+        chronos_tools.OWN_HEALTH = self.server.api._health
         self.devices = phone.Devices(STATE_DIR / "phone.json")
         self.approvals = approvals.Approvals(STATE_DIR / "approvals.json")
         dropped = self.approvals.tidy()
@@ -398,8 +399,13 @@ class Chronos:
             activity.record("permission", decision="refused", by="check", **entry)
             return PermissionResultDeny(message=wrong, interrupt=False)
         key = approvals.kind(tool, tool_input, r)
+
+        def no(answer) -> None:                          # so it isn't asked again a moment later
+            loops = getattr(who.session if who else self.brain, "loops", None)
+            if loops is not None and gate.plain_no(answer):
+                loops.said_no(tool, tool_input)
         if who and who.run:
-            return await self._gate_task(who.run, tool, r, entry, key)
+            return await self._gate_task(who.run, tool, r, entry, key, no)
         routine = who.routine if who else None
         alone = self.background or who is not None          # nobody to ask
         verdict = risk.decide(r, auto=self.auto, background=alone)
@@ -443,9 +449,9 @@ class Chronos:
                 log(f"[perm] {r.tier} risk, allowed: approved just now ({key}): {what}")
                 activity.record("permission", decision="allowed", by="remembered", **entry)
                 return PermissionResultAllow()
-            return await self._ask(r, what, detail, entry, key)
+            return await self._ask(r, what, detail, entry, key, no)
 
-    async def _ask(self, r, what, detail, entry, key):
+    async def _ask(self, r, what, detail, entry, key, no=lambda answer: None):
         log(f"[perm] {r.tier} risk ({r.reason}), asking: {what} | {detail[:400]}")
         self._set_aside()
         self.pending = {"id": secrets.token_hex(4), "fut": self.loop.create_future(), "asked_at": time.monotonic(),
@@ -502,13 +508,14 @@ class Chronos:
             self.approvals.add(key, what)
             return PermissionResultAllow()
         log(f"[perm] denied: {answer!r}")
+        no(answer)
         who = self.cfg.get("user_name") or "The user"
         reason = (f'Not approved. {who} said: "{answer[:400]}"' if isinstance(answer, str)
                   else "Not approved (declined on the face).")
         return PermissionResultDeny(message=reason, interrupt=False)
 
     # ---- questions from background tasks -----------------------------------------------
-    async def _gate_task(self, run: tasks.Run, tool: str, r, entry: dict, key: str | None):
+    async def _gate_task(self, run: tasks.Run, tool: str, r, entry: dict, key: str | None, no=lambda answer: None):
         """What a task wants to do. The rules are in tasks.judge; a question
         goes to you when you can hear it (_ask_for)."""
         def judge():
@@ -535,9 +542,9 @@ class Chronos:
         if settled:
             return settled
         async with run.ask_lock:                 # you may have said yes to the same thing a moment ago
-            return settle(*judge()) or await self._ask_for(run, r, entry, key, judge)
+            return settle(*judge()) or await self._ask_for(run, r, entry, key, judge, no)
 
-    async def _ask_for(self, run: tasks.Run, r, entry: dict, key: str | None, judge):
+    async def _ask_for(self, run: tasks.Run, r, entry: dict, key: str | None, judge, no=lambda answer: None):
         """A task's question. It never cuts in: it's shown at once, and asked
         out loud when the line is quiet and you're there. If you say something
         else, that goes to the conversation and the question comes back later
@@ -611,6 +618,7 @@ class Chronos:
                 self.speak("Thanks. Carrying on.")
             return PermissionResultAllow()
         run.refused.append(f"{what} (they said no)")
+        no(answer)
         if not clicked:
             self.speak("Okay, I'll leave that out.")
         who = self.cfg.get("user_name") or "The user"

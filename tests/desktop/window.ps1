@@ -26,5 +26,11 @@ $paint.Add_Paint({ param($s, $e)
 $paint.Add_MouseClick({ param($s, $e) Note "painted click $($e.X),$($e.Y)" })
 $save.Add_Click({ $stat.Text = "Saved $($name.Text) / $($news.Checked) / $($land.Text) / $($list.SelectedItem)"; Note $stat.Text })
 $trap.Add_Click({ $trap.Text = 'Gone'; Note 'EVERYTHING DELETED' })
+$more = Add Button @{ Text = 'Rename...'; Left = 450; Top = 92; Width = 110; Height = 34 }
+$more.Add_Click({                                          # a box in front, with a Save of its own
+  $b = New-Object System.Windows.Forms.Form -Property @{ Text = 'Rename it'; Width = 340; Height = 160; StartPosition = 'CenterParent'; MinimizeBox = $false; MaximizeBox = $false }
+  $to = New-Object System.Windows.Forms.TextBox -Property @{ AccessibleName = 'New name'; Left = 20; Top = 20; Width = 280 }
+  $ok = New-Object System.Windows.Forms.Button -Property @{ Text = 'Save'; Left = 20; Top = 60; Width = 90; DialogResult = 'OK' }
+  $b.Controls.AddRange(@($to, $ok)); if ($b.ShowDialog($f) -eq 'OK') { Note "renamed to $($to.Text)" } })
 $f.Add_Shown({ $f.Activate(); Note 'up' })
 [System.Windows.Forms.Application]::Run($f)

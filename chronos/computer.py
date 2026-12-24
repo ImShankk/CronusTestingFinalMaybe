@@ -87,6 +87,7 @@ if WINDOWS:
     _sig(user32.GetWindowTextW, [H, wintypes.LPWSTR, I], I)
     _sig(user32.GetClassNameW, [H, wintypes.LPWSTR, I], I)
     _sig(user32.IsWindowVisible, [H])
+    _sig(user32.IsWindowEnabled, [H])
     _sig(user32.IsWindow, [H])
     _sig(user32.IsIconic, [H])
     _sig(user32.IsZoomed, [H])
@@ -339,6 +340,15 @@ def _responds(hwnd, ms: int = 3000) -> bool:
     ctypes.set_last_error(0)
     got = user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 0x2, ms, ctypes.byref(ctypes.c_size_t()))   # WM_NULL: "are you there?"
     return bool(got) or ctypes.get_last_error() == 5          # 5: it's there, but may not be spoken to
+
+
+def box_over(hwnd) -> int:
+    """The box a window is waiting for ("Save changes?"), when that's a window
+    of its own; 0 if there's none. Windows greys out the whole window behind."""
+    if not WINDOWS or user32.IsWindowEnabled(hwnd):
+        return 0
+    over = user32.GetWindow(hwnd, 6)                # GW_ENABLEDPOPUP
+    return int(over or 0) if over and over != hwnd and user32.IsWindowVisible(over) else 0
 
 
 def _alive(w: Win) -> None:

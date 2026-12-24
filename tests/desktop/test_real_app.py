@@ -61,9 +61,10 @@ def test_a_newer_copy_outlives_the_one_that_started_it(tmp_path):
             return (tmp_path / f"{who}.txt").read_text()
         except OSError:
             return ""
-    p = subprocess.run([str(tmp_path / "venv" / "Scripts" / "python.exe"), str(Path(__file__).with_name("hand_over.py")),
-                        str(tmp_path)], capture_output=True, text=True, timeout=60)
-    assert p.returncode == 0, p.stderr[-2000:]
+    with open(tmp_path / "said.txt", "w") as said:      # (a pipe would stay open for as long as the newer copy lives)
+        p = subprocess.run([str(tmp_path / "venv" / "Scripts" / "python.exe"), str(Path(__file__).with_name("hand_over.py")),
+                            str(tmp_path)], stdout=said, stderr=said, timeout=60)
+    assert p.returncode == 0, (tmp_path / "said.txt").read_text()[-2000:]
     time.sleep(1)
     engine, app = count("engine"), count("desktop")
     log = (tmp_path / "chronos.log").read_text(encoding="utf-8") if (tmp_path / "chronos.log").exists() else ""

@@ -14,7 +14,7 @@ from collections import deque
 
 import numpy as np
 
-from chronos.speech import plain
+from chronos.speech import plain, to_paste
 
 STATES = ("idle", "listening", "thinking", "speaking")
 _WAVE_STALE_S = 0.25
@@ -170,6 +170,8 @@ class Bus:
             card = {"seq": seq, "title": title[:120], "text": (plain(text) if rich else text)[:6000], "ts": time.time()}
             if rich:
                 card["rich"] = text[:6000]
+                if (cells := to_paste(card["text"])) != card["text"]:
+                    card["paste"] = cells
             self.cards.append(card)
             return seq
 

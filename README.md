@@ -16,6 +16,7 @@ Speech recognition and the voice run locally on your graphics card; only the thi
 - **Backs itself up.** A copy of everything it knows is made each day, on this PC and in a second folder if you choose one. Putting something back shows what's missing or different first, and never deletes what you've made since.
 - **Works your PC.** Opens apps, files, folders, pages and Settings pages; brings windows forward, snaps, minimizes and closes them; plays, pauses and skips music and sets the volume. In other apps it reads what's in a window and presses buttons, fills in fields and picks from lists by their names, and types or clicks when it has to. It looks at your screen (or reads a window) only when what you asked needs it, and a red "looking at your screen" sign lights each time. With the Chrome switch on, it can also work in your real Chrome through the Claude in Chrome extension.
 - **Shows you where.** Ask "where do I click?" and it puts a ring round the spot on your screen, one step at a time, and moves on when you've clicked. Or show it something: hold the talk key, draw a box with the mouse, and ask about what's inside.
+- **Types what you say.** Hold Shift with the talk key and your words go wherever the cursor is: an email, a document, a chat. "Read this to me" does the reverse with what you've selected, and "copy that" puts the last answer on the clipboard. All three stay on the PC.
 - **Keeps time.** Spoken reminders, including repeating ones ("every weekday at 9"). When one goes off, say "snooze" or tap **10 min**, **1 hour**, **Tomorrow** or **Done**, on the PC or the phone. And instant answers to "what time is it". Timers ("ten minutes for the pasta") ring to the second on the PC and the phone, and work without the internet. "Focus for 45 minutes" keeps everything but your reminders and timers back until it's over.
 - **Keeps your lists.** "Put milk and eggs on the shopping list", "what's left to pack?". The same lists are in the app and on the phone, to tick off in the shop. The first time you're at the PC in the morning, it says in a sentence or two what's on today.
 - **Organises files.** "Organise my downloads" gets a plan first: which file goes where, on screen, with one question for the whole list. It never overwrites or deletes anything, and "put them back" (or the button under Activity › File moves) undoes it.
@@ -77,6 +78,7 @@ Or open a typed session (`chronos.bat chat`) and ask Chronos to personalize itse
 Double-click **Chronos** on the Desktop or in the Start menu (or run `chronos.bat`). The companion appears in the bottom-right corner, a tray icon appears by the clock, and Chronos greets you after about 15 seconds of loading; the greeting means it's ready.
 
 - **Talk:** hold **Right Ctrl**, speak, let go. Press it while Chronos is talking to cut in.
+- **Have it typed:** hold **Shift** with Right Ctrl, speak, let go: it's typed where the cursor is. Chronos never presses Enter for you.
 - **Type:** the box in the companion, or the Conversation page of the full window.
 - **The full window:** the ⤢ button on the companion, or click the tray icon.
 - **Move the companion:** drag it by the dial. Always-on-top is a tray menu tick.
@@ -179,6 +181,7 @@ These exact phrases control the session itself and never reach the model:
 | `computer_control` | `true` | windows, apps, media keys, typing, clicking and using apps by name (each action still goes through the tiers) |
 | `screen_access` | `true` | looking at the screen and reading windows when asked; `false` refuses both |
 | `draw_to_ask` | `true` | while the talk key is held, the mouse draws a box round what you're asking about |
+| `dictate` | `true` | with Shift held too, what you say is typed where the cursor is instead of asked |
 | `tap_to_type` | `true` | tapping the talk key twice brings up the companion, ready to type in, along with whatever you've selected |
 | `chrome_browser` | `false` | your real Chrome through the Claude in Chrome extension (needs the extension; applies at the next start) |
 | `tasks` | `true` | work on longer jobs in the background while you talk; `false` keeps everything in the conversation |

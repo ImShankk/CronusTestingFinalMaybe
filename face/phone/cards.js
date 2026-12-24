@@ -313,7 +313,7 @@
     if (card.rich) return draw(card.rich);
     return E("pre", "", ...String(card.text || "").split(/(https?:\/\/[^\s<>"']+)/).flatMap((s, i) => (i % 2 ? link(s) : [s])));
   }
-  function copier(card) { const b = E("button", "copycard", "Copy"); b.type = "button"; b.onclick = () => copy(b, card.text || ""); return b; }
+  function copier(card) { const b = E("button", "copycard", "Copy"); b.type = "button"; b.onclick = () => copy(b, card.paste || card.text || ""); return b; }
 
   /* Timers: "9:58" on anything that carries when it ends (data-ends), by Chronos's own clock, not this screen's. */
   let ahead = 0;

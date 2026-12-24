@@ -4,6 +4,12 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Your words, anywhere
+- Hold Shift with the talk key and speak: what you say is typed where the cursor is, in any app. It's worked out on this PC and doesn't go to Claude.
+- "Read this to me" reads out what you've selected, in my voice. Say "stop" whenever you like.
+- "Copy that" puts my last answer or card on your clipboard. You can also ask for it up front: "write a reply to that and put it on my clipboard". A table pastes into a spreadsheet as cells.
+- When a window runs as administrator I say that I can't type or click in it. Windows used to let me think I had.
+
 ## 24 December 2026: Ask me about any day
 - "What did I do yesterday?", "what did we say about the car last week?", "give me my week on a card": I can look back over a day or a stretch, from your daily notes, what we said, and what I did.
 - The Conversation page opens any earlier day: use the arrows or the date at the top. A search result from a conversation now opens at that very moment.

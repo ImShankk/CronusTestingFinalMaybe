@@ -43,6 +43,7 @@ if WINDOWS:
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
     dwmapi = ctypes.WinDLL("dwmapi")
 
@@ -133,6 +134,22 @@ if WINDOWS:
          [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)])
     _sig(kernel32.CloseHandle, [wintypes.HANDLE])
     _sig(kernel32.GetCurrentThreadId, [], wintypes.DWORD)
+    _sig(kernel32.GlobalAlloc, [U, ctypes.c_size_t], ctypes.c_void_p)
+    _sig(kernel32.GlobalLock, [ctypes.c_void_p], ctypes.c_void_p)
+    _sig(kernel32.GlobalUnlock, [ctypes.c_void_p])
+    _sig(kernel32.GlobalFree, [ctypes.c_void_p], ctypes.c_void_p)
+    _sig(user32.CreateWindowExW, [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, I, I, I, I, H, ctypes.c_void_p,
+                                  ctypes.c_void_p, ctypes.c_void_p], H)
+    _sig(user32.DestroyWindow, [H])
+    _sig(user32.OpenClipboard, [H])
+    _sig(user32.EmptyClipboard, [])
+    _sig(user32.CloseClipboard, [])
+    _sig(user32.SetClipboardData, [U, ctypes.c_void_p], ctypes.c_void_p)
+    _sig(user32.GetAsyncKeyState, [I], ctypes.c_short)
+    _sig(advapi32.OpenProcessToken, [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)])
+    _sig(advapi32.GetTokenInformation, [wintypes.HANDLE, I, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)])
+    _sig(advapi32.GetSidSubAuthorityCount, [ctypes.c_void_p], ctypes.POINTER(ctypes.c_ubyte))
+    _sig(advapi32.GetSidSubAuthority, [ctypes.c_void_p, wintypes.DWORD], ctypes.POINTER(wintypes.DWORD))
     _sig(dwmapi.DwmGetWindowAttribute, [H, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD], ctypes.c_long)
 
 
@@ -242,6 +259,45 @@ def _exe(pid: int) -> str:
         _exe_cache.clear()
     _exe_cache[pid] = name
     return name
+
+
+def _rank(process) -> int | None:
+    """How trusted Windows holds a program to be (0x2000 an ordinary one,
+    0x3000 one running as administrator). -1: it won't say, None: no idea."""
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(process, 0x8, ctypes.byref(token)):         # TOKEN_QUERY
+        return -1 if ctypes.get_last_error() == 5 else None
+    try:
+        buf, size = ctypes.create_string_buffer(256), wintypes.DWORD()
+        if not advapi32.GetTokenInformation(token, 25, buf, 256, ctypes.byref(size)):       # TokenIntegrityLevel
+            return None
+        sid = ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]
+        parts = advapi32.GetSidSubAuthorityCount(sid)[0]
+        return advapi32.GetSidSubAuthority(sid, parts - 1)[0]
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def above_us(hwnd) -> bool:
+    """Is this a window of a program running as administrator, when Chronos
+    isn't? Windows throws away what's typed or clicked there, and says it
+    worked."""
+    ours = _rank(wintypes.HANDLE(-1))               # this program itself
+    if ours is None or ours >= 0x4000:
+        return False
+    h = kernel32.OpenProcess(0x1000, False, _pid(hwnd))
+    if not h:
+        return False
+    try:
+        theirs = _rank(h)
+    finally:
+        kernel32.CloseHandle(h)
+    return theirs is not None and (theirs == -1 or theirs > ours)
+
+
+def _within_reach(w: Win) -> None:
+    if above_us(w.hwnd):
+        raise ComputerError(f"{w.app} is running as administrator, so Windows doesn't let me type or click in it.")
 
 
 def _cloaked(hwnd) -> bool:
@@ -859,8 +915,11 @@ def _root_at(x: int, y: int) -> int | None:
 
 def _not_own_at(x: int, y: int) -> None:
     root = _root_at(x, y)
-    if root and any(w.hwnd == root and is_own(w) for w in list_windows()):
+    w = next((w for w in list_windows() if w.hwnd == root), None) if root else None
+    if w and is_own(w):
         raise ComputerError(OWN)
+    if w:
+        _within_reach(w)
 
 
 def click_point(w: Win, x: int, y: int) -> None:
@@ -868,6 +927,7 @@ def click_point(w: Win, x: int, y: int) -> None:
     root = _root_at(x, y)
     if root not in (w.hwnd, user32.GetAncestor(w.hwnd, 3)):
         raise ComputerError("something else is covering that spot, so I didn't click")
+    _within_reach(w)
     user32.SetCursorPos(x, y)
     time.sleep(0.03)
     _send([_mouse(0x2), _mouse(0x4)])
@@ -960,6 +1020,7 @@ def _target(window: str) -> Win:
     if is_own(w):
         raise ComputerError(OWN)
     _alive(w)
+    _within_reach(w)
     if not focus(w.hwnd):
         raise ComputerError(f"Couldn't bring {w.label()} to the front, so I didn't touch the keyboard.")
     time.sleep(0.12)
@@ -982,6 +1043,36 @@ def press_keys(window: str, keys: str) -> str:
             _key(m, up=True, extended=m in _EXTENDED)
         time.sleep(0.05)
     return f"Pressed {keys} in {w.label()}."
+
+
+def copy(text: str) -> None:
+    """Put this on the clipboard, in place of what was there."""
+    _need_windows()
+    k, u = kernel32, user32
+    data = str(text).replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le") + b"\0\0"
+    owner = u.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)      # the clipboard wants to know whose it is
+    try:
+        for _ in range(20):                     # another program may have it open for a moment
+            if u.OpenClipboard(owner):
+                break
+            time.sleep(0.03)
+        else:
+            raise ComputerError("Another program is holding on to the clipboard. Try again in a moment.")
+        try:
+            u.EmptyClipboard()
+            mem = k.GlobalAlloc(0x2, len(data))
+            at = k.GlobalLock(mem) if mem else None
+            if not at:
+                raise ComputerError("There wasn't room for that on the clipboard.")
+            ctypes.memmove(at, data, len(data))
+            k.GlobalUnlock(mem)
+            if not u.SetClipboardData(13, mem):          # CF_UNICODETEXT: from here on it's Windows's
+                k.GlobalFree(mem)
+                raise ComputerError("Windows wouldn't take that for the clipboard.")
+        finally:
+            u.CloseClipboard()
+    finally:
+        u.DestroyWindow(owner)
 
 
 MAX_TYPE = 5000
@@ -1009,8 +1100,10 @@ def replace_typed(w: Win, text: str) -> None:
     _type(w, text)
 
 
-def _type(w: Win, text: str) -> None:
+def _type(w: Win, text: str, stop=lambda: False) -> None:
     for i, ch in enumerate(text.replace("\r\n", "\n")):
+        if stop():
+            return
         if i % 20 == 0 and not _front(w.hwnd):
             raise ComputerError(f"Stopped after {i} characters: another window came to the front.")
         if ch in "\n\t":

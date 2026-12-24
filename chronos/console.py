@@ -50,6 +50,35 @@ def match(text: str) -> str | None:
     return _INDEX.get(normalize(text))
 
 
+# ("read it" and "read that" are more likely about something just talked about)
+_READ_OUT = re.compile(r"^(?:please |can you |could you )?read (?:out )?(?:this|what i(?: have|ve)? (?:selected|highlighted|marked)|"
+                       r"(?:the )?(?:selection|selected (?:text|words|part)))(?: (?:text|part|bit|paragraph|page|email|article))?"
+                       r"(?: (?:out|aloud|out loud|to me|for me|out to me|aloud to me|out loud to me))*(?: please)?$")
+_COPY = re.compile(r"^(?:please |can you |could you )?(?:copy (?:that|it|your answer|the answer|your reply|what you said|the card|that card)"
+                   r"(?: (?:to|on|onto) (?:the|my) clipboard)?|put (?:that|it|your answer|the answer|the card) (?:on|in|onto) (?:the|my) clipboard)"
+                   r"(?: (?:for me|please))*$")
+
+
+def read_out(text: str) -> bool:
+    """"Read this to me": what's selected, in Chronos's voice."""
+    return bool(_READ_OUT.match(normalize(text)))
+
+
+def copy_that(text: str) -> bool:
+    """"Copy that": the last answer or card, onto the clipboard."""
+    return bool(_COPY.match(normalize(text)))
+
+
+_COPY_AFTER = re.compile(r"\b(?:copy|put|stick|get|pop|save|have) (?:.+ )?(?:to|on|onto|in|into) (?:the|my) clipboard(?: (?:for me|please|too|as well))*$")
+
+
+def copy_after(text: str) -> bool:
+    """"Write a reply to that and put it on my clipboard": what comes out is
+    to be copied. "Don't", or a question about it, isn't."""
+    n = normalize(text)
+    return bool(_COPY_AFTER.search(n)) and not re.search(r"\b(?:dont|do not|never|not)\b|^(?:did|have|is|are|was|what|whats|why|how)\b", n)
+
+
 _FEW = {"a": 1, "an": 1, "one": 1, "a couple of": 2, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10,
         "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty five": 45, "fifty": 50}
 _AGAIN = re.compile(r"^(?:please )?(?:snooze|remind me again|again)(?: (?:it|that|this|the reminder|that reminder))?"

@@ -570,3 +570,97 @@ def test_the_selected_words_and_never_a_password(form):
     computer.press_keys(TITLE, "ctrl+a")
     time.sleep(0.3)
     assert controls.selection() == ("", "") and "hunter2" not in controls.read(TITLE)
+
+
+# ---- typed where the cursor is, with the real keys (keys.py, dictate.py), and the clipboard ------------------
+
+R_CTRL, L_SHIFT = 0xA3, 0xA0
+
+
+def key(vk, up=False):
+    computer._key(vk, up=up, extended=vk == R_CTRL)
+    time.sleep(0.05)
+
+
+def test_what_you_say_is_typed_where_the_cursor_is(form):
+    from chronos import dictate, keys
+    said = controls.read(TITLE)
+    l, t, r, b = place("Full name")
+    computer.click_point(titled(TITLE), l + 20, (t + b) // 2)
+    talk, d = keys.TalkKey("right_ctrl"), dictate.Dictation()
+    time.sleep(0.5)
+    try:
+        for words in ("Dear Sam, thank you \u2014 it\u2019s caf\u00e9 time \U0001f600.", "See you at 5!"):
+            key(L_SHIFT)
+            key(R_CTRL)
+            assert talk.wait_press(2) and talk.is_held() and talk.shifted
+            key(L_SHIFT, up=True)
+            assert talk.shifted and talk.is_held()
+            with pytest.raises(ComputerError, match="held down"):               # letters would be shortcuts
+                d.write(dictate.front(), words, talk.other_at)
+            key(R_CTRL, up=True)
+            assert not talk.is_held()
+            w = dictate.front()
+            assert w and TITLE in w.title
+            d.write(w, words, talk.other_at)
+            time.sleep(0.3)
+        key(R_CTRL)
+        key(0x54)                                                              # ctrl+shift+t is somebody's shortcut
+        key(0x54, up=True)
+        key(R_CTRL, up=True)
+        assert talk.wait_press(2) and not talk.shifted
+    finally:
+        for vk in (R_CTRL, L_SHIFT):
+            key(vk, up=True)
+        talk.stop()
+    controls.act(TITLE, [step(said, "Save")])
+    saved = wait(lambda: next((x for x in form().splitlines() if x.startswith("Saved")), ""), 5)
+    print(saved)
+    assert "Saved Dear Sam, thank you \u2014 it\u2019s caf\u00e9 time \U0001f600. See you at 5! / " in saved
+
+
+def test_the_clipboard(form):
+    text = "First line\nSecond \u2014 caf\u00e9 \U0001f600"
+    for words in ("something from before", text):
+        computer.copy(words)
+        got = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+                             capture_output=True, timeout=60).stdout.decode("utf-8")
+        assert got.replace("\r\n", "\n").strip("\n") == words
+    said = controls.read(TITLE)
+    computer.copy("Pasted words")
+    l, t, r, b = place("Full name")
+    computer.click_point(titled(TITLE), l + 20, (t + b) // 2)
+    computer.press_keys(TITLE, "ctrl+v")
+    controls.act(TITLE, [step(said, "Save")])
+    assert "Saved Pasted words" in wait(lambda: "Saved" in form() and form(), 5)
+
+
+def test_an_administrators_window_is_out_of_reach(form, tmp_path):
+    """This test runs as administrator here, and so does the window. Ordinary
+    programs, as Chronos is, can't type in it."""
+    w = titled(TITLE)
+    ours = computer._rank(computer.wintypes.HANDLE(-1))
+    assert ours == 0x3000 and not computer.above_us(w.hwnd)
+    out, script = tmp_path / "said.txt", tmp_path / "ordinary.py"
+    out.write_text("")
+    subprocess.run(["icacls", str(tmp_path), "/grant", "*S-1-5-32-545:(OI)(CI)F", "/T"], capture_output=True)
+    script.write_text(f"""import sys, traceback
+sys.path.insert(0, {str(Path(__file__).parents[2])!r})
+said = []
+try:
+    from chronos import computer
+    said.append(hex(computer._rank(computer.wintypes.HANDLE(-1)) or 0))
+    said.append(str(computer.above_us({w.hwnd})))
+    try:
+        said.append(computer.type_text({TITLE!r}, "x"))
+    except computer.ComputerError as e:
+        said.append(str(e))
+except BaseException:
+    said.append(traceback.format_exc())
+open({str(out)!r}, "w", encoding="utf-8").write("\\n".join(said) + "\\nend")
+""", encoding="utf-8")
+    p = subprocess.run(["runas", "/trustlevel:0x20000", f'"{sys.executable}" "{script}"'], capture_output=True, text=True, timeout=60)
+    print(p.returncode, p.stdout, p.stderr)
+    said = wait(lambda: (t := out.read_text(encoding="utf-8")).endswith("end") and t, 60)
+    print(said)
+    assert said.startswith("0x2000\nTrue\n") and "running as administrator, so Windows doesn't let me type or click in it" in said

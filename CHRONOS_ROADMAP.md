@@ -42,6 +42,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 11: your day** (below) |
 | Dec 2026 | **Phase 12: kept safe, and done your way** (below) |
 | Dec 2026 | **Phase 13: any day** (below) |
+| Dec 2026 | **Phase 14: your words, anywhere** (below) |
 
 ### Phase 1: safety and updates
 
@@ -308,6 +309,18 @@ to confirm on the real PC: a second folder on a USB or network drive.
 | "What did I do yesterday?" had no words to search for, so it needed commands and your yes | It looks back over any day or stretch, from notes, conversations and what it did |
 | The app showed only the last 300 turns, and a search hit from a conversation opened at the end | Any earlier day opens, and a hit opens at that moment |
 | The first use of each of its own tools began with looking the tool up | Known from the start of a conversation: about a second quicker, measured with the real Claude program (2.5 to 1.7 s, 2.7 to 1.7 s) |
+
+### Phase 14: your words, anywhere
+
+| Problem | Now |
+|---|---|
+| Good speech recognition was on the PC, and only Chronos could use it | Shift with the talk key types what you say into any app, without Claude |
+| Reading something out went through Claude, which sums up | "Read this to me" reads what's selected, word for word, and it stays on the PC |
+| Getting an answer into another app meant finding the card's Copy button | "Copy that", or "...and put it on my clipboard" at the end of a request |
+| Typing or clicking in an administrator's window did nothing, and Chronos said it had | It says that it can't, and why |
+
+Still to confirm on the real PC: how it feels in everyday apps (browser, Word, chats), and Shift with
+Right Ctrl on your keyboard.
 
 ## Next
 

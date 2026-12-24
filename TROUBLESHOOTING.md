@@ -188,6 +188,15 @@ The line has an end date, like `(until 2026-08-31)`. Press **Still true** beside
 
 Windows blocks a normal program from typing into, clicking or focusing a window that runs as administrator (Task Manager, installers, an admin terminal). Chronos never runs as administrator and doesn't get around that protection, so do those steps yourself. Games in exclusive full screen also ignore it. If a window is on another virtual desktop, Chronos can't see it; switch to that desktop first. The Activity page's **Computer and screen** filter shows every attempt and its result.
 
+## Holding Shift doesn't type what I say
+
+- **Chronos answered instead.** Shift has to go down with the talk key or while you hold it, and nothing else with it. One of Chronos's own windows in front also means you're talking to Chronos.
+- **Nothing appeared.** Click where the words should go first. If Windows refused, a card has your words and the reason. In a window that runs as administrator nothing can be typed.
+- **Windows shows "Filter Keys" or the text jumps to the right side.** Those are Windows' own shortcuts for the **right** Shift key. Use the left one, or let go of Shift once you've started talking.
+- **The keyboard's language changed.** With several keyboard layouts, Windows may use Ctrl+Shift to switch between them: Windows Settings, Time & language, Typing, Advanced keyboard settings, Input language hot keys.
+
+Or switch it off: Settings, "Hold Shift with the talk key".
+
 ## Chronos can't find a button or field in an app
 
 It works by the names the app gives its parts (the ones screen readers use). Some apps give none, or leave some out:

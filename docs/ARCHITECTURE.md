@@ -371,6 +371,21 @@ tapped twice (`controls.selection`), becomes
 `app.shown`, goes with the next question, and is let go of after five minutes. It never
 includes a password field or one of Chronos's own windows.
 
+`dictate.py` types what you say into the window in front, when Shift is held with the talk key
+(`TalkKey.shifted`; any other key makes it a shortcut and not dictation). It runs on the talk key's
+thread and never reaches the conversation: Whisper, then `computer._type`. It's your own key press, so
+it doesn't go through the gate, and there's no tool for it, so Claude can't start it. Nothing Chronos
+is doing is stopped; its voice pauses while you talk. The words aren't logged or kept, except in
+memory as the last thing "copy that" can copy, and on a card when they couldn't be typed.
+
+"Read this to me" (`_read_out`) and "copy that" (`_copy_that`) are worked out in the app too, from exact
+phrases in `console.py`. Claude is told that something was read out, not what it said. A request that ends in "...on my clipboard" goes to
+Claude as usual, and the app copies the card or answer when the turn has ended, so there's no
+clipboard tool that a web page could talk Claude into using.
+
+`computer.above_us` compares Windows' integrity levels, because Windows drops what an ordinary program types
+or clicks in an administrator's window and reports success.
+
 The bundled Claude Code writes every picture it's sent into its own record, and a copy in the
 temp folder. `forget.drop_pictures` takes both away once they're 15 minutes old, and all of them when
 Chronos closes. It touches only the records of Chronos's own folder.

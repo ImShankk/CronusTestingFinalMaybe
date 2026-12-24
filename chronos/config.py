@@ -103,6 +103,8 @@ DEFAULTS: dict = {
     # Two taps of the talk key open the companion to type in, with whatever
     # you had selected.
     "tap_to_type": True,
+    # Shift held with the talk key: what you say is typed where the cursor is
+    "dictate": True,
     # Microphone by NAME ("" = system default). Names survive replugging;
     # indices don't.
     "mic_device": "",

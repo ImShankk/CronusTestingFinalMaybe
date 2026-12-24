@@ -36,7 +36,7 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, backup, checkpoint, clock, console, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
+from chronos import (activity, approvals, backup, checkpoint, clock, computer, console, controls, dictate, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
                      pointing, presence, quick, review, risk, routines, shown, sound, tasks, today, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
@@ -47,7 +47,7 @@ from chronos.log import log, say
 from chronos.mouth import SYNTH_LOCK, Mouth
 from chronos.reminders import FOCUS, FOLLOW_UP, TIMER, ReminderStore
 from chronos.server import FaceServer
-from chronos.speech import normalize, plain
+from chronos.speech import aloud, normalize, plain
 
 PERMISSION_TIMEOUT_S = 90
 TASK_QUESTION_S = 30 * 60   # a background task waits this long for its answer
@@ -308,6 +308,8 @@ class Chronos:
         self.shown: shown.Shown | None = None                # what goes along with your next question
         self.along: shown.Shown | None = None                # what went along with this turn's
         self.waits = False              # it's your turn: something's marked for you to click
+        self.last_said = (0.0, "")      # when the last answer began, and all of it ("copy that")
+        self.dictation = dictate.Dictation()
         self.answering = False          # what's being said is an answer to you, not Chronos speaking up by itself
         self.cap: SpokenCaption | None = None                # what you've heard of the latest reply
         self.turn_tools: list[str] = []                      # ...and what it has used
@@ -795,6 +797,8 @@ class Chronos:
                 if not self.pending:
                     self.bus.set_state("idle")
         reply = " ".join(filter(None, [*spoken, failed]))
+        if reply and not self.background:
+            self.last_said = (t0, plain(reply))
         if reply and source == "phone" and not self._on_phone():
             self.notify("reply", self.name, reply, tag="reply")
         return finished and not failed
@@ -859,7 +863,7 @@ class Chronos:
         self.show_it(None)
         return what if what and what.fresh else None
 
-    async def _answer(self, text: str, source: str, along: shown.Shown | None = None) -> None:
+    async def _answer(self, text: str, source: str, along: shown.Shown | None = None, copy: bool = False) -> None:
         """A turn, once there's a brain to have it."""
         if not self.brain_ok:
             self.bus.set_state("thinking", activity="connecting")
@@ -869,7 +873,8 @@ class Chronos:
                            "I can't connect to my brain, so right now I can only tell the time and announce "
                            "reminders you've already set. Ask me again and I'll try once more.")
                 return
-        await self.run_turn(text, source=source, along=along)
+        if await self.run_turn(text, source=source, along=along) and copy:
+            await self._copy_that()
 
     async def _start_afresh(self) -> None:
         """A new session. What's still being said out loud isn't its reply, so
@@ -1629,6 +1634,10 @@ class Chronos:
         if when and self.rang and time.time() - self.rang[-1]["at"] < AGAIN_S:
             self.speak(await asyncio.to_thread(self._snooze, when))
             return True
+        if via == "pc" and console.copy_that(text) and await self._copy_that():
+            return True
+        if via == "pc" and console.read_out(text) and await self._read_out(text):
+            return True
         q = quick.match(text, self.now())
         if q:
             try:
@@ -1646,7 +1655,50 @@ class Chronos:
         if hasattr(self.brain, "trail"):
             self.brain.trail.heard(text)            # sites you name can be opened without asking
         along = self._take_shown() if via != "phone" else None       # it's the PC's screen you drew on
-        self.turn = asyncio.create_task(self._answer(text, "phone" if via == "phone" else "", along))
+        copy = via == "pc" and computer.WINDOWS and console.copy_after(text)
+        if copy:
+            self.told.append("They want what you're about to make on their clipboard. That's done for you when you've finished: whatever you "
+                             "put on screen with show_on_screen is copied, so put just the thing itself there, with nothing around it. Use no "
+                             "command for it, and don't say it's copied yet.")
+        self.turn = asyncio.create_task(self._answer(text, "phone" if via == "phone" else "", along, copy))
+        return True
+
+    async def _copy_that(self) -> bool:
+        """"Copy that": the newest of the last answer and the last card."""
+        at, text = self.last_said
+        card = (self.bus.snapshot()["cards"] or [None])[-1]
+        if card and card["ts"] >= at:
+            text = card.get("paste") or card["text"]
+        if not text:
+            return False
+        try:
+            await asyncio.to_thread(computer.copy, text)
+        except computer.ComputerError as e:
+            self.speak(str(e))
+            return True
+        self.speak("Copied.")
+        return True
+
+    async def _read_out(self, asked: str) -> bool:
+        """"Read this to me": the words you've selected, just as they are.
+        They don't go to Claude. False if nothing's selected: Claude can look."""
+        what = self.shown if self.shown and self.shown.fresh else None
+        if what is None and self.cfg.get("screen_access", True):
+            what = await asyncio.to_thread(shown.selected)
+        if what is None or not what.text:
+            return False
+        self.show_it(None)
+        await self.cancel_turn()
+        self.answering = True                   # you can talk over it, like over any answer
+        self.bus.caption("chronos", f"(reading out {what.label})")
+        for piece in aloud(what.text):
+            self.mouth.say(piece)
+        if len(what.text) >= controls.SELECTED_MAX:
+            self.mouth.say("That's as much as I can read in one go. Select the rest, and I'll carry on.")
+        n = len(what.text.split())
+        history.record(asked, f"(read out what you'd selected: {n} words)", [], source="read out")
+        self.told.append(f"They had you read out the {n} words they'd selected in {what.where or 'a window'}. You haven't seen them: if "
+                         "they ask about it, read_window says what's selected.")
         return True
 
     async def run_console(self, verb: str) -> bool:
@@ -2054,10 +2106,19 @@ class Chronos:
             pressed = self.key.wait_press(timeout=0.5)
             if pressed is None:
                 continue
-            self._from_thread("press")
-            lasso = shown.Lasso(self.key.is_held) if self._may_draw() else None
+            # with Shift, it's typed for you: what Chronos is doing goes on, and it's only quiet while you talk
+            dictated = self._dictating()
+            if dictated:
+                self.mouth.pc.hold(1.0)
+            self._from_thread("dictating" if dictated else "press")
+            lasso = shown.Lasso(self.key.is_held) if self._may_draw() and not dictated else None
+
+            def held() -> bool:
+                if self._dictating():
+                    self.mouth.pc.hold(0.6)
+                return self.key.is_held()
             try:
-                audio = self.ears.record_held(self.key.is_held)
+                audio = self.ears.record_held(held, **({"max_s": dictate.LONGEST_S} if dictated else {}))
             except Exception as e:
                 log(f"[ears] recording failed: {e!r}")
                 self._from_thread("mic_error", str(e))
@@ -2068,10 +2129,11 @@ class Chronos:
                 self._from_thread("shown", drawn)
             if audio is None:
                 log("[ears] talk key tapped too briefly to record")
-                if not drawn and 0 < pressed - tapped < TWICE_S and self.cfg.get("tap_to_type", True):
+                if not drawn and not dictated and 0 < pressed - tapped < TWICE_S and self.cfg.get("tap_to_type", True):
                     self._ask_box()
                     pressed = 0.0
                 tapped = pressed
+            dictated = self._dictating()             # (Shift may have come later than the talk key)
             self._from_thread("heard_start")
             dur = 0.0 if audio is None else audio.size / 16000
             try:
@@ -2080,7 +2142,28 @@ class Chronos:
                 log(f"[ears] couldn't work out the words: {e!r}")
                 self._from_thread("ears_error", str(e))
                 continue
+            if text and dictated and self._write_down(text):
+                continue
             self._from_thread("utterance", text, pressed, dur)
+
+    # ---- typed for you (dictate.py), on the talk key's thread -----------------------------
+    def _dictating(self) -> bool:
+        return bool(getattr(self.key, "shifted", False)) and dictate.computer.WINDOWS and self.cfg.get("dictate", True)
+
+    def _write_down(self, text: str) -> bool:
+        """Type it where the cursor is. False: that's in Chronos itself, so
+        it was meant for Chronos."""
+        try:
+            w = dictate.front()
+            if w is None:
+                return False
+            self.dictation.write(w, text, getattr(self.key, "other_at", 0.0), stop=self.key.is_held)
+            log(f"[dictate] typed {len(text.split())} words into {w.app}")
+            self._from_thread("dictated", text, "")
+        except Exception as e:
+            log(f"[dictate] couldn't type it: {e!r}")
+            self._from_thread("dictated", text, str(e) if isinstance(e, dictate.ComputerError) else "Windows wouldn't let me type there.")
+        return True
 
     # ---- hands-free (turns.py) ----------------------------------------------------------
     def _open_mic_thread(self, gen: int) -> None:
@@ -2339,6 +2422,18 @@ class Chronos:
                 else:
                     self.mouth.stop()
             self.bus.set_state("listening")
+        elif kind == "dictating":        # the talk key with Shift: nothing is stopped for it
+            self._active()
+            self.bus.set_state("listening", activity="to type what you say")
+        elif kind == "dictated":
+            _, text, wrong = item
+            self._active()
+            if wrong:
+                self.bus.card("Not typed", f"{text}\n\n({wrong})")
+                self.last_said = (time.time(), text)          # for "copy that"
+            self.bus.set_activity("")
+            self.bus.set_state("speaking" if self.mouth.speaking else "listening" if self.pending else
+                               "thinking" if self._foreground() else "idle")
         elif kind == "heard_start":
             self._active()
             self.bus.set_state("thinking", activity="transcribing")
@@ -2418,6 +2513,7 @@ class Chronos:
             if not self._foreground():
                 self.bus.set_state("idle")
         elif kind == "mic_error":
+            self.bus.set_activity("")
             self.speak("My microphone isn't working. Check that one is plugged in, "
                        "then tell me in the chat window.")
             if self.mic_mode in ("open", "wake"):

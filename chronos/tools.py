@@ -575,6 +575,9 @@ async def show_on_screen(args):
         return _text("Kept: it goes on screen when your result is handed over.")
     ok = post_to_face("/card", {"title": str(args.get("title", ""))[:120],
                                 "text": str(args.get("text", ""))[:6000]})
+    if ok and len(str(args.get("text", ""))) > 6000:
+        return _text("Shown, but only the first 6000 characters fit on a card. Put the rest on another one, or save it all as a "
+                     "file, and tell them.")
     if ok:
         return _text("Shown on the face.")
     return _text("The face isn't open right now, so nothing was shown. "

@@ -90,6 +90,21 @@ _HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.M)
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]")
 
 
+def aloud(text: str, most: int = 400) -> list[str]:
+    """Something written, in pieces to be read out one after another: its
+    sentences, and a very long one in parts."""
+    s = SentenceStream(early_clause=False)
+    out = []
+    for piece in [*s.feed(text.strip() + "\n"), s.flush()]:
+        while len(piece) > most:
+            cut = max(piece.rfind(c, 0, most) for c in (", ", "; ", ": ")) + 1
+            cut = cut if cut > 0 else max(piece.rfind(" ", 0, most), 0) or most
+            out.append(piece[:cut].strip())
+            piece = piece[cut:]
+        out.append(piece.strip())
+    return [p for p in out if re.search(r"\w", p)]
+
+
 def for_speech(text: str) -> str:
     """Make text safe to hand a TTS engine. Never returns markup."""
     t = _FENCE.sub(" ", text)
@@ -127,6 +142,25 @@ def plain(text: str) -> str:
         out += [tidy(text[at:m.start()]), re.sub(r"^```[^\n]*\n?|\n?```$", "", m.group(0))]
         at = m.end()
     return "".join([*out, tidy(text[at:])])
+
+
+def to_paste(text: str) -> str:
+    """The same as `plain` leaves it, with a table's columns apart by tabs: a
+    spreadsheet takes those as cells."""
+    out, lines = [], text.split("\n")
+    for i, line in enumerate(lines):
+        rule = re.fullmatch(r"\s*\|?[\s:|-]*-[\s:|-]*\|?\s*", line) and "|" in line
+        if rule and out and "|" in lines[i - 1]:
+            out[-1] = _cells(out[-1])
+            table = True
+            continue
+        table = bool(i and table and "|" in line)
+        out.append(_cells(line) if table else line)
+    return "\n".join(out)
+
+
+def _cells(line: str) -> str:
+    return "\t".join(c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip().strip("|")))
 
 
 def normalize(text: str) -> str:

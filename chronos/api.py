@@ -58,6 +58,7 @@ SETTINGS = {
     "ptt_key": ("text", None, "Talk key", "restart"),
     "draw_to_ask": ("bool", None, "Hold the talk key and draw a box with the mouse to ask about that part of the screen", "live"),
     "tap_to_type": ("bool", None, "Tap the talk key twice to type, along with whatever you've selected", "live"),
+    "dictate": ("bool", None, "Hold Shift with the talk key to have what you say typed where the cursor is", "live"),
     "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
     "thinking_tick": ("bool", None, "Tick while thinking", "live"),
     "model": ("text", None, "Claude model", "restart"),
@@ -620,7 +621,7 @@ class DesktopApi:
             app._tidied = 0.0            # at the next quiet moment, not half a day from now
             return True
         if key in ("talk_over", "search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
-                   "computer_control", "screen_access", "heads_ups", "day_start", "backup_dir", "draw_to_ask", "tap_to_type"):
+                   "computer_control", "screen_access", "heads_ups", "day_start", "backup_dir", "draw_to_ask", "tap_to_type", "dictate"):
             return True                  # read fresh from cfg each time
         return False
 

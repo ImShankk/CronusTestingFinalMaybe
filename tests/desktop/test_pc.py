@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from chronos import sound, turns
+from chronos import pages, sound, turns
 from chronos.calendars import CalendarError, fetch, read
 from chronos.health import Watch, biggest, busiest, drives, graphics, read as read_pc, report
 from chronos.presence import full_screen
@@ -68,8 +68,11 @@ def test_finding_a_file_by_name_and_by_whats_in_it():
         f.unlink()
 
 
-def test_a_real_web_page_is_read():
-    from chronos import pages
+FETCH = pages.fetch              # (conftest takes it away from every test: this one is about the real thing)
+
+
+def test_a_real_web_page_is_read(monkeypatch):
+    monkeypatch.setattr(pages, "fetch", FETCH)
     page = pages.read(pages.fetch("example.com"))
     print(page)
     assert page.title == "Example Domain" and any("domain" in x for x in page.lines)

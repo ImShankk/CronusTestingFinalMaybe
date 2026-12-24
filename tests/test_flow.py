@@ -179,6 +179,7 @@ def test_full_voice_line(chronos):
                                      headers={"X-Chronos-Token": token, "Content-Type": "application/json"})
         await asyncio.to_thread(urllib.request.urlopen, req)
         await until(lambda: "hi from the face" in captions(app, "you"))
+        await until(lambda: app.brain.asked[-1].endswith("hi from the face"))      # (shown a moment before it's asked)
         bad = urllib.request.Request(f"http://127.0.0.1:{port}/ask", method="POST",
                                      data=b'{"text":"evil"}', headers={"Content-Type": "application/json"})
         with pytest.raises(urllib.error.HTTPError) as e:

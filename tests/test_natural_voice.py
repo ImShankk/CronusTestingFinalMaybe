@@ -159,6 +159,25 @@ def test_its_own_voice_goes_and_yours_stays():
     assert np.corrcoef(heard, spoken)[0, 1] > .7
 
 
+def test_the_native_sums_are_the_readable_ones():
+    """chronos/echo.onnx does what Echo._step says, and echo_compare.onnx what
+    Echo._compare says. After changing one, change scripts/make_echo_model.py
+    and run it."""
+    mic, ref = at_the_desk({2.0: "stop"})
+    mic, ref = mic[:RATE * 5 // N * N].astype(np.float32), ref[:RATE * 5 // N * N].astype(np.float32)
+    mic = np.concatenate([mic[:3 * RATE], np.zeros(200, np.float32), mic[3 * RATE:-200]])        # the sound card hiccups
+    fast, slow = Echo(), Echo(native=False)
+    assert fast._run is not None and fast._run_compare is not None and slow._run is None
+    a, b = (np.concatenate([e.clean(mic[i:i + 2 * N], ref[i:i + 2 * N]) for i in range(0, mic.size, 2 * N)]) for e in (fast, slow))
+    assert np.abs(a - b).max() < 1e-3 and np.abs(a).max() > .05
+    assert fast.off == slow.off and abs(fast.off - 200) <= 1 and fast.slips == slow.slips == 1
+    for n in (1536, 2048, 3072):
+        best, alike, now = slow._compare(n)
+        assert fast._moved(n) == slow._moved(n)
+        native = fast._run_compare(None, {"came": slow._came, "should": slow._should, "at": np.array([slow._at]), "n": np.array([n])})
+        assert int(native[0]) == best and abs(native[1] - alike) < 1e-3 and abs(native[2] - now) < 1e-3
+
+
 @pytest.fixture(scope="module")
 def voice():
     v = turns.Voice()
@@ -191,11 +210,48 @@ def test_you_are_noticed_over_it_and_it_never_hears_itself(voice, echo):
     assert 6.0 < starts[0] < 6.5 and 10.0 < starts[1] < 10.5
 
 
+def test_catching_up_in_one_go_hears_the_same(voice):
+    """On a PC that can't keep up, it takes what has piled up all at once."""
+    mic, ref = at_the_desk({6.0: "stop", 10.0: "wait"})
+    voice.reset()
+    L, starts = turns.Listener(voice), []
+    step = 512 * turns.AT_ONCE
+    for i in range(0, mic.size - step + 1, step):
+        for kind, s, *rest in L.feed(mic[i:i + step], ref[i:i + step]):
+            if kind == "start":
+                starts.append(L.i * 512 / RATE)
+            elif kind == "words":
+                L.words(s, rest[1], "Something.")
+    assert L.sure and len(starts) == 2 and 6.0 < starts[0] < 7.0 and 10.0 < starts[1] < 11.0
+
+
+def test_it_reads_everything_that_has_piled_up():
+    there = [100, 700, 512 * 3 + 5, RATE * 60]
+    asked = []
+
+    class Stream:
+        @property
+        def read_available(self):
+            return there[0]
+
+        def read(self, n):
+            asked.append(n)
+            there.pop(0)
+            return np.zeros((n, 1), np.float32), False
+    h = turns.HandsFree(types.SimpleNamespace(bus=None), types.SimpleNamespace(speaking=False), judge=None, on_said=None,
+                        voice=lambda x: [])
+    h.STUCK_S = .05
+    with pytest.raises(RuntimeError):                        # 100 samples, and no more came
+        h._read(Stream())
+    there.pop(0)
+    assert [h._read(Stream())[0].size for _ in range(3)] == asked == [512, 512 * 3, 512 * turns.AT_ONCE]
+
+
 def test_a_word_that_straddles_the_start_of_its_next_sentence():
     """You say "stop" in the gap, and it starts its next sentence on top of
     you: while the echo's being checked, it doesn't forget it was hearing you."""
     heard = iter([0, 0, .9, .9, .9] + [.9, .9, .9] + [.9, .1, .1])
-    L = turns.Listener(lambda x: next(heard))
+    L = turns.Listener(lambda x: [next(heard)])
     L.sure = True
     L.echo = types.SimpleNamespace(steady=True, slips=0, level=.1, moved=lambda: False, clean=lambda mic, played: mic)
     loud, quiet = np.full(512, .1, np.float32), np.zeros(512, np.float32)
@@ -205,7 +261,7 @@ def test_a_word_that_straddles_the_start_of_its_next_sentence():
         got += [(k, kind) for kind, *_ in L.feed(loud, quiet if k < 5 else loud)]
     assert got == [(8, "start")]
     L.said = None                                            # ...but the check itself is never taken for you
-    L.voice, L.echo.steady = lambda x: .9, False
+    L.voice, L.echo.steady = lambda x: [.9], False
     assert not any(L.feed(loud, loud) for _ in range(20))
 
 

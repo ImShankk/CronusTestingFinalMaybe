@@ -175,6 +175,21 @@ def test_spectrum_is_bounded_and_quiet_for_silence():
     assert spectrum(np.zeros(960, np.float32)).max() == 0
 
 
+def test_what_is_playing_is_only_drawn_when_a_page_asks(monkeypatch):
+    import numpy as np
+    from chronos import bus as bus_mod
+    drawn = []
+    monkeypatch.setattr(bus_mod, "spectrum", lambda b: drawn.append(1) or np.ones(32))
+    bus, block = bus_mod.Bus(), np.full(960, .1, np.float32)
+    bus.feed_audio(block)
+    bus.feed_mic(np.full(512, .05, np.float32))
+    assert not drawn                                         # the thread that plays it doesn't
+    s = bus.snapshot()
+    assert s["state"] == "speaking" and s["bands"] == [1.0] * 32 and abs(s["level"] - .4) < .01 and abs(s["mic"] - .4) < .01
+    bus.snapshot()
+    assert len(drawn) == 1                                   # two pages, one drawing
+
+
 def test_wrapped_token_paste_is_cleaned(monkeypatch):
     import os
     from chronos.quiet import clean_token_env

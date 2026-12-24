@@ -620,13 +620,14 @@ def test_unplugged_speakers_are_used_again_when_theyre_back(devices, monkeypatch
     assert not devices.streams and sound._open == 0
 
 
-def test_a_new_default_moves_the_voice_and_the_microphone(devices):
+def test_a_new_default_moves_the_voice_and_the_microphone(devices, monkeypatch):
     from chronos import mouth, turns
     from chronos.ears import Ears
+    monkeypatch.setattr(sound, "FRESH_S", 3.0)            # one look is enough for both, whoever is first
 
     class Quiet:
         def __call__(self, x):
-            return 0.0
+            return [0.0] * (x.size // turns.WINDOW)
     m = mouth.Mouth({}, Bus())
     m.engine = FakeEngine()
     m.say("Hello.")

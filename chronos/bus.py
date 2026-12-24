@@ -41,6 +41,10 @@ def spectrum(block: np.ndarray) -> np.ndarray:
     return np.clip((db + 62.0) / 44.0, 0.0, 1.0).astype(np.float32)
 
 
+def _loudness(block: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(np.square(block, dtype=np.float64)))) if block.size else 0.0
+
+
 def numbers():
     """Numbers for messages, cards and sounds. They start from the clock, so
     the next run never uses one again: a page left open while Chronos
@@ -56,10 +60,9 @@ class Bus:
         self.version = next(self._seq)      # bumped on every change a phone would show
         self.state = "idle"
         self.activity = ""
-        self.level = 0.0
-        self.mic_level = 0.0
         self.voice = False            # the mouth has something queued or playing
-        self._bands = np.zeros(N_BANDS, dtype=np.float32)
+        self._sounding = self._drawn = self._heard = np.zeros(0, dtype=np.float32)
+        self._level, self._bands = 0.0, np.zeros(N_BANDS, dtype=np.float32)     # ...of what's drawn
         self._wave_ts = 0.0
         self._mic_ts = 0.0
         self.captions: deque[dict] = deque(maxlen=8)
@@ -115,19 +118,13 @@ class Bus:
 
     # ---- audio -------------------------------------------------------------
     def feed_audio(self, block: np.ndarray) -> None:
-        """One block of float32 audio (-1..1) that is playing right now."""
-        if block.size == 0:
-            return
-        try:
-            bands = spectrum(block)
-            rms = float(np.sqrt(np.mean(np.square(block, dtype=np.float64))))
-            with self._lock:
-                self._bands = bands
-                self.level = min(1.0, rms * 4.0)
-                self._wave_ts = time.time()
-                self.state = "speaking"
-        except Exception:
-            pass
+        """One block of float32 audio (-1..1) that is playing right now. How
+        it looks is worked out when a page asks (snapshot): the thread that's
+        here has the speakers to keep fed."""
+        with self._lock:
+            self._sounding = block
+            self._wave_ts = time.time()
+            self.state = "speaking"
 
     def set_voice(self, on: bool) -> None:
         with self._lock:
@@ -138,15 +135,9 @@ class Bus:
                 self._wave_ts = max(self._wave_ts, time.time() - _WAVE_STALE_S)
 
     def feed_mic(self, block: np.ndarray) -> None:
-        if block.size == 0:
-            return
-        try:
-            rms = float(np.sqrt(np.mean(np.square(block, dtype=np.float64))))
-            with self._lock:
-                self.mic_level = min(1.0, rms * 8.0)
-                self._mic_ts = time.time()
-        except Exception:
-            pass
+        with self._lock:
+            self._heard = block
+            self._mic_ts = time.time()
 
     # ---- conversation --------------------------------------------------------
     def caption(self, who: str, text: str, final: bool = True, ts: float | None = None) -> int:
@@ -221,8 +212,19 @@ class Bus:
             self.rang = [{k: r[k] for k in ("id", "text", "kind", "at")} for r in items]
 
     # ---- read side -----------------------------------------------------------
+    def _look(self) -> None:
+        """How what's playing just now looks, unless that's known already."""
+        block = self._sounding
+        if block is not self._drawn and block.size:
+            level, bands = min(1.0, 4 * _loudness(block)), spectrum(block)
+            with self._lock:
+                self._drawn, self._level, self._bands = block, level, bands
+
     def snapshot(self) -> dict:
         now = time.time()
+        if now - self._wave_ts < _WAVE_STALE_S:
+            self._look()
+        mic = min(1.0, 8 * _loudness(self._heard)) if now - self._mic_ts < 0.3 else 0.0
         with self._lock:
             fresh = now - self._wave_ts < _WAVE_STALE_S
             state = self.state
@@ -232,10 +234,10 @@ class Bus:
             return {
                 "state": state,
                 "activity": self.activity,
-                "level": round(self.level, 3) if fresh else 0.0,
+                "level": round(self._level, 3) if fresh else 0.0,
                 "bands": [round(float(b), 3) for b in self._bands] if fresh else [0.0] * N_BANDS,
                 "voice": self.voice,
-                "mic": self.mic_level if now - self._mic_ts < 0.3 else 0.0,
+                "mic": mic,
                 "captions": list(self.captions),
                 "cards": list(self.cards),
                 "pending": dict(self.pending) if self.pending else None,

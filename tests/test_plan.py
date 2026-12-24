@@ -65,9 +65,9 @@ def test_it_is_worth_a_word_from_ninety_percent():
 
 def test_said_once_a_week_and_never_when_its_over(tmp_path):
     heads = watch.Heads(tmp_path / "w.json")
-    at = time.time()
-    now = datetime.fromtimestamp(at, TZ).replace(hour=14)
-    plan.note(event(at=now.timestamp() if now.timestamp() > at else at))
+    now = datetime.fromtimestamp(time.time(), TZ).replace(hour=14) + timedelta(days=1)       # whatever time it is now
+    at = now.timestamp()
+    plan.note(event(at=at))
     bad = plan.nearly_out(now)
     assert len(heads.pc(bad, set(), at)) == 1 and heads.pc(bad, set(), at + 60) == []
     batch, via = heads.ready(now, where="pc", can_notify=True)

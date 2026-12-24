@@ -43,6 +43,7 @@ class Desk:
         self.hiccup_s = 0.0                                        # the speakers lose this long at the next write
         self.behind = []                                           # (when, how far behind the app's listening was)
         self.late = []                                             # (when, how late the app's loop woke up)
+        self.dry = []                                              # (when, how long the speakers had nothing to play)
 
     def now(self) -> float:
         return time.perf_counter() - self.t0
@@ -65,7 +66,7 @@ class Desk:
         return (f"heard from the speakers at {[round(k, 2) for k in steps if self.loud(t0 + k, t0 + k + .05)]}; "
                 f"listening behind by {[(round(t, 2), round(b, 2)) for t, b in late[::6]]}, "
                 f"at most {max((b for _, b in self.behind), default=0):.2f} s in all. Every 2 s since the start, seconds behind: "
-                f"listening {most(self.behind)}, the loop {most(self.late)}")
+                f"listening {most(self.behind)}, the loop {most(self.late)}, the speakers {most(self.dry)}")
 
     async def watch(self) -> None:
         """Runs beside a test: is the app's own loop kept waiting?"""
@@ -98,7 +99,10 @@ class Desk:
             def write(self, block):
                 x = np.asarray(block, np.float32).ravel()
                 with desk.lock:
-                    desk.w = max(desk.w, int((desk.now() + .002) * 24000)) + int(desk.hiccup_s * 24000)
+                    now = int((desk.now() + .002) * 24000)
+                    if 0 < desk.w < now:
+                        desk.dry.append((desk.now(), (now - desk.w) / 24000))
+                    desk.w = max(desk.w, now) + int(desk.hiccup_s * 24000)
                     desk.hiccup_s = 0.0
                     desk.air[desk.w:desk.w + x.size] = x[:max(0, desk.air.size - desk.w)]
                     desk.w += x.size

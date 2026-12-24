@@ -26,11 +26,12 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from chronos import console, sound
-from chronos.echo import N, RATE, SLIP, Echo, Played, delay, join, loudest, loudness
+from chronos.echo import RATE, SLIP, Echo, Played, delay, join, loudest, loudness
 from chronos.log import log
 from chronos.speech import normalize
 
 WINDOW = 512                     # 32 ms: what the speech detector works in
+AT_ONCE = 16                     # this many windows in one go when it's behind (it takes little longer than one)
 
 
 def _windows(seconds: float) -> int:
@@ -154,14 +155,17 @@ class Voice:
         self._c = np.zeros((1, 1, 128), np.float32)
         self._last = np.zeros(64, np.float32)
 
-    def __call__(self, x: np.ndarray) -> float:
+    def __call__(self, x: np.ndarray) -> list[float]:
+        """One answer for each window in x."""
+        x = x.reshape(-1, WINDOW)
         if self._run is None:
-            pcm = (np.clip(x[:480], -1, 1) * 32767).astype(np.int16).tobytes()
-            return float(self._vad.is_speech(pcm, RATE))
-        p, self._h, self._c = self._run(None, {
-            "input": join(self._last, x)[None], "h": self._h, "c": self._c})
-        self._last = x[-64:]
-        return float(np.ravel(p)[0])
+            return [float(self._vad.is_speech((np.clip(w[:480], -1, 1) * 32767).astype(np.int16).tobytes(), RATE)) for w in x]
+        before = np.empty((len(x), 64 + WINDOW), np.float32)        # (each goes in with the end of the one before)
+        for row, w in zip(before, x):
+            row[:64], row[64:320], row[320:] = self._last, w[:256], w[256:]
+            self._last = w[-64:]
+        p, self._h, self._c = self._run(None, {"input": before, "h": self._h, "c": self._c})
+        return [float(v) for v in np.ravel(p)]
 
 
 # ---- sound in, events out -------------------------------------------------------------------
@@ -181,7 +185,8 @@ class Said:
 
 
 class Listener:
-    """feed() it each 32 ms. It returns what happened:
+    """feed() it each 32 ms, or several at once if it's behind. It returns
+    what happened:
 
       ("start", said)            somebody began to speak
       ("words", said, sound, n)  work out the words: they've paused
@@ -217,9 +222,9 @@ class Listener:
     def playing(self) -> bool:
         return self.i - self._far <= TAIL
 
-    def deaf(self) -> None:
+    def deaf(self, windows: int = 1) -> None:
         """Hear nothing for now (the talk key's down, or the phone's talking)."""
-        self.i += 1
+        self.i += windows
         self.said = None
         self._recent.clear()
         self._before.clear()
@@ -233,28 +238,35 @@ class Listener:
         self._heard_far = 0
         self._pairs.clear()
 
-    def _without_echo(self, mic: np.ndarray, played: np.ndarray) -> np.ndarray:
-        loud = loudest(played) > 1e-3
-        if loud:
-            self._far = self.i
-        self._late = join(self._late, mic)
-        mic, self._late = self._late[:WINDOW], self._late[WINDOW:]
-        if not self.playing:
+    def _without_echo(self, mic: np.ndarray, played: np.ndarray, loud: list[bool]) -> np.ndarray:
+        late = join(self._late, mic)
+        mic, self._late = late[:mic.size], late[mic.size:]
+        far, quiet = self._far, 0
+        for k, on in enumerate(loud):
+            far = self.i + 1 + k if on else far
+            if quiet == k and self.i + 1 + k - far > TAIL:
+                quiet += 1                  # nothing of it in the room, up to here
+            elif not self._lined_up:
+                self._line_up(mic[k * WINDOW:][:WINDOW], played[k * WINDOW:][:WINDOW], on)
+        if quiet == len(loud):
             return mic
-        if not self._lined_up:
-            self._pairs.append((mic, played))
-            self._heard_far += loud
-            if self._heard_far >= MEASURE:
-                self._heard_far, self._measured = 0, True
-                d = delay(np.concatenate([m for m, _ in self._pairs]), np.concatenate([p for _, p in self._pairs]))
-                if d is not None:           # None: nothing of it reaches the microphone, so nothing to line up
-                    self._lined_up = True
-                    self._pairs.clear()
-                    if not SLIP + 64 <= d <= SLIP + 960:
-                        self.shift = d - SLIP - 160
-                        self.forget_room(lined_up=True)
-        self.good = loud and self.sure and self.echo.steady
-        return np.concatenate([self.echo.clean(mic[:N], played[:N]), self.echo.clean(mic[N:], played[N:])])
+        at = quiet * WINDOW
+        clean = self.echo.clean(mic[at:], played[at:])
+        return join(mic[:at], clean) if at else clean
+
+    def _line_up(self, mic: np.ndarray, played: np.ndarray, loud: bool) -> None:
+        self._pairs.append((mic, played))
+        self._heard_far += loud
+        if self._heard_far < MEASURE:
+            return
+        self._heard_far, self._measured = 0, True
+        d = delay(np.concatenate([m for m, _ in self._pairs]), np.concatenate([p for _, p in self._pairs]))
+        if d is not None:                   # None: nothing of it reaches the microphone, so nothing to line up
+            self._lined_up = True
+            self._pairs.clear()
+            if not SLIP + 64 <= d <= SLIP + 960:
+                self.shift = d - SLIP - 160
+                self.forget_room(lined_up=True)
 
     def _learn(self, p: float, loud: bool) -> None:
         if self.sure or not loud:
@@ -269,9 +281,17 @@ class Listener:
 
     # -- you
     def feed(self, mic: np.ndarray, played: np.ndarray) -> list[tuple]:
-        self.i += 1
-        x = self._without_echo(mic, played)
-        p = self.voice(x)
+        loud = [loudest(played[k:k + WINDOW]) > 1e-3 for k in range(0, played.size, WINDOW)]
+        x, out = self._without_echo(mic, played, loud), []
+        for k, p in enumerate(self.voice(x)):
+            self.i += 1
+            if loud[k]:
+                self._far = self.i
+            out += self._window(x[k * WINDOW:][:WINDOW], p)
+        self.good = loud[-1] and self.sure and self.echo.steady
+        return out
+
+    def _window(self, x: np.ndarray, p: float) -> list[tuple]:
         self._learn(p, self._far == self.i)
         if not self.sure and (self.i - self._far <= HANGS or self.talking()):
             self.said = None                # it can't tell itself from you yet
@@ -391,8 +411,9 @@ class HandsFree:
             self.mouth.release()
 
     def _read(self, stream):
-        """The next 32 ms. A microphone that goes quiet for good (the PC slept,
-        it was unplugged) is an error, not a wait."""
+        """The next 32 ms, or all there is if that's more. A microphone that
+        goes quiet for good (the PC slept, it was unplugged) is an error, not
+        a wait."""
         end = time.monotonic() + self.STUCK_S
         while (there := stream.read_available) < WINDOW:
             if self.abort():
@@ -400,7 +421,7 @@ class HandsFree:
             if time.monotonic() > end:
                 raise RuntimeError("the microphone stopped sending sound")
             time.sleep(max(.002, (WINDOW - there) / RATE / 2))
-        data, lost = stream.read(WINDOW)
+        data, lost = stream.read(min(there // WINDOW, AT_ONCE) * WINDOW)
         return join(data[:, 0]), bool(lost)
 
     def _lost_some(self) -> None:
@@ -408,11 +429,11 @@ class HandsFree:
         self.listener.forget_room(lined_up=True)
 
     def hear(self, mic: np.ndarray) -> None:
-        """32 ms from the microphone."""
+        """32 ms from the microphone, or a few times that."""
         L = self.listener
-        played = self.played.take(WINDOW, time.perf_counter())
+        played = self.played.take(mic.size, time.perf_counter())
         if self.deaf() or (not self.talk_over() and self.mouth.speaking):
-            L.deaf()
+            L.deaf(mic.size // WINDOW)
             return
         for kind, s, *rest in L.feed(mic, played):
             if kind == "start":

@@ -78,6 +78,22 @@ def record(kind: str, directory: Path | None = None, **fields) -> dict:
     return entry
 
 
+def on(day: str, directory: Path | None = None) -> list[dict]:
+    """Everything of one day, oldest first."""
+    out = []
+    try:
+        for line in read_lines((directory or ACT_DIR) / f"{day}.jsonl"):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict):
+                out.append(e)
+    except OSError:
+        pass
+    return out
+
+
 def recent(limit: int = 300, directory: Path | None = None) -> list[dict]:
     """The newest `limit` events, oldest first."""
     d = directory or ACT_DIR

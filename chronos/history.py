@@ -40,6 +40,26 @@ def read_lines(path: Path) -> list[str]:
         return [x for x in f.read().split("\n") if x.strip()]
 
 
+def days(directory: Path | None = None) -> list[str]:
+    """The days something was said, oldest first."""
+    d = directory or HIST_DIR
+    return sorted(f.stem for f in d.glob("*.jsonl") if _DAY.fullmatch(f.stem)) if d.exists() else []
+
+
+def on(day: str, directory: Path | None = None) -> list[dict]:
+    """Every turn of one day, oldest first."""
+    if not _DAY.fullmatch(str(day)):
+        return []
+    out = []
+    try:
+        for line in read_lines((directory or HIST_DIR) / f"{day}.jsonl"):
+            if _t(line) is not None:
+                out.append(json.loads(line))
+    except OSError:
+        pass
+    return out
+
+
 def recent(limit: int = 200, directory: Path | None = None) -> list[dict]:
     """The newest `limit` turns, oldest first."""
     d = directory or HIST_DIR

@@ -188,6 +188,10 @@ class DesktopApi:
 
     # ---- reads ---------------------------------------------------------------
     def get(self, path: str, q: dict):
+        if path == "/api/history" and q.get("day"):
+            days, day = history.days(), str(q["day"])
+            return {"turns": history.on(day), "day": day, "before": max((d for d in days if d < day), default=""),
+                    "after": min((d for d in days if d > day), default="")}
         if path == "/api/history":
             return {"turns": history.recent(min(int(q.get("limit", 200)), 1000))}
         if path == "/api/reminders":

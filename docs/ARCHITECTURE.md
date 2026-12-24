@@ -296,6 +296,12 @@ memory_search ─┬ words: SQLite full text, best match first ─────�
   reply still being said belongs to the old one, and cutting it off must not hand its words to the new one.
   `test_forgotten_words_are_in_no_file_at_all` searches every file for them.
 
+**Looking back.** `memory_search` takes days as well as words. With words, `MemoryIndex.search(days=)`
+keeps to what's dated on them (a conversation by its day, a note by the date in its name, or
+else the day it was last changed). Without, `lookback.told` gathers what's on record, each part
+with its own share of the room (`NOTES`, `TALK`, `REST`). It reads the stores as they are and
+keeps nothing, so there's nothing for `forget.py` to clear.
+
 **Undoing a change.** Writing to memory never asks, so `earlier.py` keeps what a note said
 before each change, by Chronos (`review.Watch`, the hooks around every tool) or in the
 app: thirty copies a note at most, for a month, in `state/earlier/`. The Memory page

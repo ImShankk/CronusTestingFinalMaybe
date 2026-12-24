@@ -4,6 +4,11 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Ask me about any day
+- "What did I do yesterday?", "what did we say about the car last week?", "give me my week on a card": I can look back over a day or a stretch, from your daily notes, what we said, and what I did.
+- The Conversation page opens any earlier day: use the arrows or the date at the top. A search result from a conversation now opens at that very moment.
+- The first time I use one of my own tools in a conversation is about a second quicker.
+
 ## 24 December 2026: Kept safe, and done your way
 - I back up my memory every day: notes, reminders, routines, lists, conversations and settings. "Back up now" and "when did you last back up?" work too.
 - Health › Backup puts things back. It shows what's missing or different first, you tick what you want, and nothing you've made since is lost.

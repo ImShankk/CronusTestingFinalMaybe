@@ -589,29 +589,44 @@ async def show_on_screen(args):
       "you'd say it; if the first try finds nothing, try other words or a name. Each result says which note or "
       "conversation it came from; Read that file for the full context. A result marked as only close in meaning "
       "may be about something else, and one marked out of date was only true until that day. If nothing matches, "
-      "say it isn't in memory. Never fill the gap with a guess.",
+      "say it isn't in memory. Never fill the gap with a guess. For a certain day or stretch ('what did I do "
+      "yesterday?', 'what did we say about the car last week?', a weekly review), give from_day, and to_day if it's more "
+      "than one: with a query it looks only there, and without one it gives you all of what's on record for those days.",
       {"type": "object",
        "properties": {
            "query": {"type": "string", "description": "What to look for: a question, words such as 'voice engine "
                                                       "decision', or a name. Put an exact phrase in double quotes."},
+           "from_day": {"type": "string", "description": "The day, or the first of several: 2026-12-21"},
+           "to_day": {"type": "string", "description": "The last day, if it's more than one"},
            "scope": {"type": "string", "enum": ["all", "notes", "conversations"],
                      "description": "Where to look (default all)"},
            "limit": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Results to return (default 8)"}},
-       "required": ["query"]},
+       "required": []},
       annotations=ToolAnnotations(readOnlyHint=True))
 async def memory_search(args):
     import asyncio
 
-    from chronos import memory
-    query = str(args.get("query", "")).strip()
+    from chronos import lookback, memory
+    query, days = str(args.get("query") or "").strip(), None
+    if args.get("from_day") or args.get("to_day"):
+        try:
+            a, b = lookback.span(str(args.get("from_day") or ""), str(args.get("to_day") or ""), clock.now(TZ).date())
+            if not query:
+                return _text(await asyncio.to_thread(lookback.told, CFG["vault_dir"], a, b))
+        except (ValueError, OSError) as e:
+            return _text(str(e), error=True)
+        days = (a.isoformat(), b.isoformat())
     if not query:
-        return _text("Give me some words to search for.", error=True)
+        return _text("Give me some words to search for, or the days to look at.", error=True)
     index = memory.index_for(CFG["vault_dir"])
     try:
         hits = await asyncio.to_thread(index.search, query, int(args.get("limit") or 8),
-                                       str(args.get("scope") or "all"))
+                                       str(args.get("scope") or "all"), days)
     except Exception as e:                     # a broken cache must never break the turn
         return _text(f"Memory search failed ({e}); search the vault with Grep instead.", error=True)
+    if not hits and days:
+        return _text(f"Nothing about {query!r} from {days[0]}{f' to {days[1]}' if days[1] != days[0] else ''}. Try it without "
+                     "the days (it may have been another day), or the days without the words.")
     if not hits:
         return _text(f"Nothing in memory matches {query!r}. Try other words before concluding it isn't there.")
     return _text(f"{len(hits)} match{'es' if len(hits) != 1 else ''} for {query!r}, best first:\n"

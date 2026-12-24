@@ -124,6 +124,12 @@
   /* conversation */
   #v-chat { grid-template-columns: 1fr 340px; }
   .chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .dayBar { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 8px 0 0; opacity: .55; transition: opacity .15s; }
+  .dayBar:hover, .dayBar:focus-within, .dayBar.then { opacity: 1; }
+  .dayBar button { all: unset; cursor: pointer; color: var(--muted); padding: 4px 9px; border-radius: 7px; font-size: 13px; } .dayBar button:hover { color: var(--ink); background: var(--bg3); }
+  .dayBar button:focus-visible { outline: 2px solid var(--accent); } .dayBar button:disabled { opacity: .3; cursor: default; }
+  .dayBar input { background: transparent; border-color: transparent; color: var(--muted); font: 400 12.5px var(--ui, inherit); font-variant-numeric: tabular-nums; padding: 3px 6px; }
+  .turn.found { outline: 1px solid var(--accent); outline-offset: 10px; border-radius: 12px; }
   .log { flex: 1; overflow: auto; padding: 26px 36px 12px; display: flex; flex-direction: column; gap: 26px; }
   .turn { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 720px; margin: 0 auto; }
   .turn .you { align-self: flex-end; background: var(--bg3); padding: 9px 14px; border-radius: 16px 16px 5px 16px; color: var(--ink); max-width: 80%; white-space: pre-wrap; }
@@ -266,7 +272,7 @@
   .tabs { display: flex; gap: 4px; }
   .tabs button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; }
   .tabs button.on { background: var(--accent-dim); color: var(--ink); }
-  input[type=time], input[type=datetime-local], input[type=checkbox] { color-scheme: dark; accent-color: var(--accent); }
+  input[type=time], input[type=date], input[type=datetime-local], input[type=checkbox] { color-scheme: dark; accent-color: var(--accent); }
   .tier { display: inline-block; white-space: nowrap; min-width: 52px; text-align: center; font: 600 10.5px var(--ui); letter-spacing: .1em; text-transform: uppercase; border-radius: 6px; padding: 2px 6px; border: 1px solid var(--line2); color: var(--muted); }
   .tier.low { color: var(--good); border-color: rgba(134,199,168,.32); }
   .tier.medium { color: var(--accent); border-color: var(--accent-line); }
@@ -341,6 +347,7 @@
 
   <section class="view split on" id="v-chat">
     <div class="chat">
+      <div class="dayBar" id="dayBar"><button id="dayBack" title="The day before" aria-label="The day before">‹</button><input type="date" id="dayPick" aria-label="Look at a day"><button id="dayOn" title="The day after" aria-label="The day after">›</button><button id="dayNow" hidden>Back to now</button></div>
       <div class="log" id="log"></div>
       <div class="live" id="live"></div>
       <div id="shown" role="status"><span id="shownWhat"></span><button id="unshow" title="Ask without it" aria-label="Ask without it">&times;</button></div>
@@ -710,11 +717,25 @@ $("newsSeen").onclick = async () => { $("news").style.display = "none"; try { aw
 
 /* ---------- conversation ---------- */
 let lastHist = "";
+let chatDay = "", chatFind = "";                 // an earlier day being looked at ("" is now), and a time to find on it
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const minute = (h, m) => +h * 60 + +m;
+function minuteOf(s) { const m = /^(\d+):(\d+) ([AP])M$/.exec(s || ""); return m ? String(minute(m[1] % 12 + (m[3] === "P" ? 12 : 0), m[2])) : ""; }    // "4:05 PM", as memory writes it
+function lookAt(d, find = "") { chatDay = d === ymd(new Date()) && !find ? "" : d; chatFind = find; lastHist = ""; return loadHistory(); }
+$("dayBack").onclick = () => lookAt($("dayBack").dataset.d);
+$("dayOn").onclick = () => lookAt($("dayOn").dataset.d);
+$("dayNow").onclick = () => { delete $("log").dataset.seen; lookAt(""); };
+$("dayPick").onchange = () => lookAt($("dayPick").value);
 async function loadHistory() {
   try {
-    const { turns } = await api("/api/history?limit=300");
-    const key = turns.length + ":" + (turns.length ? turns[turns.length - 1].t : 0);
+    const want = chatDay, r = await api("/api/history?" + (want ? "day=" + want : "limit=300")), { turns } = r;
+    if (want !== chatDay) return;                 // another day was asked for meanwhile
+    const key = want + ":" + turns.length + ":" + (turns.length ? turns[turns.length - 1].t : 0);
     if (key === lastHist) return;
+    const today = ymd(new Date()), at = want || today;
+    const near = want ? r : { before: (await api("/api/history?day=" + today)).before, after: "" };
+    $("dayBack").dataset.d = near.before; $("dayBack").disabled = !near.before; $("dayOn").dataset.d = near.after; $("dayOn").disabled = !near.after;
+    $("dayPick").max = today; $("dayPick").value = at; $("dayNow").hidden = !want; $("dayBar").classList.toggle("then", !!want);
     lastHist = key;
     const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     let html = "", lastDay = "";
@@ -725,21 +746,25 @@ async function loadHistory() {
       const own = /^\((routine|task|heads-up|reminder|follow-up)\) ?(.*)$/s.exec(t.you || "");      // something Chronos brought to you
       const asked = own ? `<div class="meta"><span class="chip" style="margin-left:0">${own[1]}</span><span>${esc(own[2])}</span></div>`
         : `<div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>`;
-      html += `<div class="turn">${asked}
+      html += `<div class="turn" data-at="${minute(new Date(t.t * 1000).getHours(), new Date(t.t * 1000).getMinutes())}">${asked}
         <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
         <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}<button class="drop" data-t="${t.t}">Forget this</button></div></div>`;
     }
-    log.innerHTML = html || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
+    log.innerHTML = html || (want ? `<div class="empty">Nothing was said on ${esc(day(new Date(want + "T12:00").getTime() / 1000))}.</div>` : "") || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
     log.querySelectorAll(".drop").forEach((b) => b.onclick = async () => {
       if (!armed(b, "Forget it?")) return;
       await letGo({ kind: "turn", t: +b.dataset.t }); lastHist = ""; loadHistory();
     });
-    if (atBottom || !log.dataset.seen) log.scrollTop = log.scrollHeight;
+    const found = chatFind && [...log.querySelectorAll(".turn")].find((x) => x.dataset.at === chatFind);
+    chatFind = "";
+    if (found) { found.classList.add("found"); found.scrollIntoView({ block: "center" }); }
+    else if (want) log.scrollTop = 0;
+    else if (atBottom || !log.dataset.seen) log.scrollTop = log.scrollHeight;
     log.dataset.seen = "1";
   } catch (e) { $("log").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 $("ask").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && $("ask").value.trim()) { api("/ask", { text: $("ask").value.trim() }).catch(() => {}); $("ask").value = ""; }
+  if (e.key === "Enter" && $("ask").value.trim()) { if (chatDay) $("dayNow").click(); api("/ask", { text: $("ask").value.trim() }).catch(() => {}); $("ask").value = ""; }
 });
 $("unshow").onclick = () => { api("/unshow", {}).catch(() => {}); $("ask").focus(); };
 $("stop").onclick = () => api("/interrupt", {}).catch(() => {});
@@ -1156,7 +1181,7 @@ function renderNotes() {
   $("noteList").innerHTML = html;
   $("noteList").querySelectorAll(".note").forEach((li) => li.onclick = () => openNoteAt(li.dataset.p));
   $("noteList").querySelectorAll(".hit").forEach((li) => li.onclick = () =>
-    li.dataset.src === "conversation" ? show("chat") : openNoteAt(li.dataset.p, li.dataset.h));
+    li.dataset.src === "conversation" ? (show("chat"), lookAt(li.dataset.p.replace(/\.jsonl$/, "").split("/").pop(), minuteOf(li.dataset.h))) : openNoteAt(li.dataset.p, li.dataset.h));
 }
 let searchTimer = null;
 $("noteFilter").oninput = () => {

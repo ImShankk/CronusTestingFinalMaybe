@@ -99,7 +99,10 @@ class Brain:
             permission_mode="default",
             can_use_tool=self._can_use_tool,
             allowed_tools=sorted(self.allowed),
-            mcp_servers={"chronos": side.get("server") or tools.server_config()},
+            # In conversation Claude knows all of Chronos's own tools from the
+            # start. Looking one up first costs about a second each, and a
+            # task or a routine has nobody waiting.
+            mcp_servers={"chronos": side.get("server") or {**tools.server_config(), "alwaysLoad": True}},
             strict_mcp_config=not accounts,      # nothing but Chronos's own tools
             max_turns=side.get("max_turns"),
             # The action log sees every tool that actually ran, including the

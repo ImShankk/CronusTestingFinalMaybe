@@ -38,6 +38,15 @@ def test_a_session_is_told(vault, monkeypatch):
         assert "\u201cMonthly invoices\u201d" in Brain(cfg, None, side)._options(None).system_prompt["append"]
 
 
+def test_conversation_knows_the_tools_from_the_start(vault):
+    """Looking each one up costs a second the first time it's used; background work has nobody waiting."""
+    from chronos.brain import Brain
+    cfg = {**config.DEFAULTS, "vault_dir": str(vault)}
+    assert Brain(cfg, None)._options(None).mcp_servers["chronos"]["alwaysLoad"] is True
+    side = {"note": "", "server": tools.server_config(None, tools.TASK_TOOLS)}
+    assert "alwaysLoad" not in Brain(cfg, None, side)._options(None).mcp_servers["chronos"]
+
+
 def test_changing_one_keeps_what_you_added_below(vault):
     call(**JOB)
     p = howtos.path_for(vault, "MONTHLY invoices")

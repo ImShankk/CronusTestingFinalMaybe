@@ -41,6 +41,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 10: sturdier hands** (below) |
 | Dec 2026 | **Phase 11: your day** (below) |
 | Dec 2026 | **Phase 12: kept safe, and done your way** (below) |
+| Dec 2026 | **Phase 13: any day** (below) |
 
 ### Phase 1: safety and updates
 
@@ -299,6 +300,14 @@ lists button in the home-screen app.
 Tested by damaging and deleting notes in a browser rehearsal and putting them back, and with the
 real Claude program: taught a job, changed a step, and followed it in a fresh conversation. Still
 to confirm on the real PC: a second folder on a USB or network drive.
+
+### Phase 13: any day
+
+| Problem | Now |
+|---|---|
+| "What did I do yesterday?" had no words to search for, so it needed commands and your yes | It looks back over any day or stretch, from notes, conversations and what it did |
+| The app showed only the last 300 turns, and a search hit from a conversation opened at the end | Any earlier day opens, and a hit opens at that moment |
+| The first use of each of its own tools began with looking the tool up | Known from the start of a conversation: about a second quicker, measured with the real Claude program (2.5 to 1.7 s, 2.7 to 1.7 s) |
 
 ## Next
 

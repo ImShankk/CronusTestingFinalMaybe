@@ -461,7 +461,7 @@ class MemoryIndex:
                 con.close()
 
     # -- reading
-    def _alike(self, query: str, source: str | None, n: int) -> tuple[list[tuple[float, sqlite3.Row]], set | None]:
+    def _alike(self, query: str, source: str | None, n: int, days: tuple[str, str] | None = None) -> tuple[list[tuple[float, sqlite3.Row]], set | None]:
         """The pieces closest in meaning, best first; and every place that has
         something close (None: can't tell)."""
         model = self.model()
@@ -472,9 +472,9 @@ class MemoryIndex:
             self.learn(32)                   # what was written a moment ago should be found too
             con = self._connect()
             try:
-                where = "vec IS NOT NULL" + (" AND source = ?" if source else "")
+                where = "vec IS NOT NULL" + (" AND source = ?" if source else "") + (" AND date BETWEEN ? AND ?" if days else "")
                 rows = con.execute(f"SELECT id, path, heading, vec FROM pieces WHERE {where}",
-                                   (source,) if source else ()).fetchall()
+                                   (*((source,) if source else ()), *(days or ()))).fetchall()
                 if not rows:
                     return [], None
                 near = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float16).reshape(len(rows), -1) \
@@ -491,19 +491,21 @@ class MemoryIndex:
             log(f"[memory] search by meaning failed, using words alone: {e!r}")
             return [], None
 
-    def search(self, query: str, limit: int = 8, scope: str = "all") -> list[dict]:
+    def search(self, query: str, limit: int = 8, scope: str = "all", days: tuple[str, str] | None = None) -> list[dict]:
+        """Best first. `days`: only what was said on them, dated notes of
+        them, and notes last changed on them (first and last, 2026-12-21)."""
         limit = max(1, min(int(limit or 8), 30))
         self.refresh()
         source = {"notes": "note", "note": "note", "conversations": "conversation",
                   "conversation": "conversation"}.get((scope or "all").lower())
         rows: list[sqlite3.Row] = []
-        alike, about = self._alike(query, source, limit * 4)
+        alike, about = self._alike(query, source, limit * 4, days)
         # strict, then looser, then any word at all; first pass that finds something wins
         for op, loose, weight in (("AND", False, 1.0), ("AND", True, 0.8), ("OR", False, 0.5)):
             q = fts_query(query, op, loose)
             if not q:
                 return []
-            rows = self._run(q, source, limit * 4)
+            rows = self._run(q, source, limit * 4, days)
             if op == "OR" and about is not None:      # sharing one word isn't enough: it has to be close too
                 rows = [r for r in rows if (r["path"], r["heading"]) in about]
             if rows:
@@ -549,7 +551,7 @@ class MemoryIndex:
                 break
         return out
 
-    def _run(self, q: str, source: str | None, n: int) -> list[sqlite3.Row]:
+    def _run(self, q: str, source: str | None, n: int, days: tuple[str, str] | None = None) -> list[sqlite3.Row]:
         sql = ("SELECT chunks.path, chunks.source, chunks.title, chunks.heading, chunks.date, chunks.until, "
                "snippet(chunks, 4, char(2), char(3), ' \u2026 ', 30) AS snip, "
                "bm25(chunks, 0, 0, 6.0, 3.0, 1.0, 0, 0) AS score, docs.status, docs.project, docs.type "
@@ -558,6 +560,9 @@ class MemoryIndex:
         if source:
             sql += " AND chunks.source = ?"
             args.append(source)
+        if days:
+            sql += " AND chunks.date BETWEEN ? AND ?"
+            args += days
         sql += " ORDER BY score LIMIT ?"
         args.append(n)
         con = self._connect()

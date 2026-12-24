@@ -44,6 +44,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 13: any day** (below) |
 | Dec 2026 | **Phase 14: your words, anywhere** (below) |
 | Dec 2026 | **Phase 15: just answer, and "when I'm back"** (below) |
+| Dec 2026 | **Phase 16: your files, here and on your phone** (below) |
 
 ### Phase 1: safety and updates
 
@@ -334,6 +335,17 @@ Turning music down while you talk was considered and left out: it can't be teste
 speakers, and a mistake would leave your volume down.
 
 Still to confirm on the real PC: answering without the key in a real room, and coming back from sleep.
+
+### Phase 16: your files, here and on your phone
+
+| Problem | Now |
+|---|---|
+| Finding a file meant Claude guessing at commands, folder by folder | One look over your folders in seconds, by name, kind and date, and Windows' index for what's inside |
+| A file on the PC couldn't get to the phone without mailing it to yourself | "Send that to my phone", over your own connection |
+| Nor a photo or letter from the phone to the PC | The + beside the message box; then ask about it |
+
+Still to confirm for real: the iPhone's share sheet from the home-screen app, a large video over
+mobile data, and Windows' index on the PC.
 
 ## Next
 

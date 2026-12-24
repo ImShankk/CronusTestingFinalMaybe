@@ -46,7 +46,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from chronos.config import FACE_DIR, STATE_DIR
 from chronos.log import log
@@ -164,6 +164,17 @@ class FaceServer:
                     return self._send((PHONE_DIR / item[0]).read_bytes(), item[1], extra=keep)
                 if server.phone is None:
                     return self._send(b'{"error":"not available"}', "application/json", 503)
+                if path == "/phone/file" and method == "GET":
+                    got = server.phone.give(self.headers, self.path)
+                    return self._send(got[2], got[1], got[0]) if isinstance(got, tuple) else self._give(got)
+                if path == "/phone/upload" and method == "POST":
+                    self.connection.settimeout(60)            # a phone that goes quiet halfway doesn't hold this for ever
+                    code, ctype, out, _ = server.phone.take(self.headers, self.path, self.rfile)
+                    if code == 401:
+                        self._skip()                          # (nothing of it has been read)
+                    elif code != 200:
+                        self.close_connection = True          # the rest of it may still be on its way
+                    return self._send(out, ctype, code)
                 body = b""
                 if method == "POST":
                     from chronos.phone import MAX_AUDIO
@@ -187,6 +198,32 @@ class FaceServer:
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+
+            def _give(self, g):
+                """A file for the phone, or the piece of it that was asked for. Always as
+                something to save, never as a page: a web page among them can't act as this one."""
+                from chronos.share import part_of
+                with g.file as f:
+                    part = part_of(self.headers.get("Range", ""), g.size)
+                    first, last = part or (0, g.size - 1)
+                    if part and first >= g.size:
+                        return self._send(b"", "text/plain", 416, {"Content-Range": f"bytes */{g.size}"})
+                    self.send_response(206 if part else 200)
+                    if part:
+                        self.send_header("Content-Range", f"bytes {first}-{last}/{g.size}")
+                    for k, v in (("Content-Type", g.kind), ("Content-Length", str(last - first + 1)), ("Accept-Ranges", "bytes"),
+                                 ("Content-Disposition", f"attachment; filename*=UTF-8''{quote(g.name, safe='')}"),
+                                 ("Content-Security-Policy", "sandbox; default-src 'none'"), ("X-Content-Type-Options", "nosniff"),
+                                 ("Cache-Control", "no-store")):
+                        self.send_header(k, v)
+                    self.end_headers()
+                    f.seek(first)
+                    left = last - first + 1
+                    while left > 0 and (block := f.read(min(left, 1 << 18))):
+                        self.wfile.write(block)
+                        left -= len(block)
+                    if left > 0:                              # it got shorter meanwhile: better cut off than wrong
+                        self.close_connection = True
 
             def do_GET(self):
                 try:

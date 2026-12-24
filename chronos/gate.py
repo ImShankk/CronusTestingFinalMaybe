@@ -339,6 +339,10 @@ def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
         return howtos.phrase(ti, tools.CFG.get("vault_dir") or "vault", after)
     if name == "back_up":
         return ("back up my memory" if ti.get("make") else "see how recent my backups are"), ""
+    if name == "send_to_phone":
+        return f"put {_name(ti.get('file') or '')} on your phone", str(ti.get("file") or "")
+    if name == "find_files":
+        return "look for files" + (f" called {_short(ti.get('words'), 40)}" if ti.get("words") else ""), repr(ti)[:300]
     if name in ("list_folder", "plan_files"):
         return f"look through {_name(ti.get('folder') or '')}", str(ti.get("folder") or "")
     return None

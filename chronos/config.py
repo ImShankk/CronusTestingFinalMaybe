@@ -160,7 +160,8 @@ OUTSIDE_CONTENT = (
 )
 
 FILES_NOTE = (
-    "FILES: to organise, tidy, sort, move or rename files, use list_folder, "
+    "FILES: to find one, use find_files, never shell commands; what they "
+    "want 'on my phone' or 'sent to me' goes with send_to_phone. To organise, tidy, sort, move or rename files, use list_folder, "
     "then plan_files, then move_files, never shell commands: nothing is "
     "overwritten and undo_files puts it all back. Sort by what helps the "
     "person find things, into a few plainly named folders, and leave alone "

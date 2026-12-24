@@ -4,6 +4,11 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Your files, here and on your phone
+- "Where's that invoice from ACME?", "the PDF I downloaded on Tuesday", "the document that mentions the boiler": I find files on this PC by name, kind and date, and by what's in them where Windows keeps a search index.
+- "Send that to my phone": it shows up in the Chronos app there, with a button to save or open it. It stays between your PC and your phone.
+- On the phone, the + beside the message box sends photos and files to Downloads on the PC. Then just ask: "what does this letter want from me?"
+
 ## 24 December 2026: Just answer, and "when I'm back"
 - "Remind me when I'm back to take the washing out", "next time I open Photoshop remind me to export the poster", "when I sit down tomorrow": reminders can wait for something to happen instead of a time.
 - In push to talk I can listen for a few seconds after I've asked you something, so you just answer. It's off until you say "listen for my answers" or switch it on in Settings, and the face shows when I'm listening.

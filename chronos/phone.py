@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
-from chronos import activity, clock, history, webpush
+from chronos import activity, clock, files, find, history, share, webpush
 from chronos.bus import numbers
 from chronos.log import log
 from chronos.reminders import LockedJson
@@ -474,12 +474,43 @@ class PhoneApi:
             return 200, "audio/mpeg", mp3, {}
         if path == "/phone/lists":
             return self._json(app.lists.page(app.now()))
+        if path == "/phone/files":
+            return self._json({"files": app.shared.all()})
         if path == "/phone/history":
             n = max(1, min(int(q.get("limit", 40)), 200))
             turns = history.recent(n)
             return self._json({"turns": [{"t": t.get("t"), "you": t.get("you", ""), "chronos": t.get("chronos", ""),
                                           "source": t.get("source", "")} for t in turns]})
         raise PhoneError(404, "not found")
+
+    # -- files: these don't come through `handle`, since they can be large --
+    def give(self, headers, raw_path: str):
+        """A file that was put on the phone: share.Given, or a refusal like handle's."""
+        if self.app.devices.find(self.token_from(headers)) is None:
+            return self._json({"error": "not paired"}, 401)
+        q = parse_qs(urlsplit(raw_path).query)
+        fid = (q.get("id") or [""])[0]
+        got = self.app.shared.open(int(fid)) if fid.isdigit() else None
+        return got or self._json({"error": "That file isn't there any more. Ask for it again."}, 404)
+
+    def take(self, headers, raw_path: str, body):
+        """A file from the phone. Nothing of it is read before it's clear who sends it."""
+        dev = self.app.devices.find(self.token_from(headers))
+        if dev is None or headers.get("X-Chronos-Phone") != "1":
+            return self._json({"error": "not paired"}, 401)
+        size = headers.get("Content-Length") or ""
+        name = (parse_qs(urlsplit(raw_path).query).get("name") or [""])[0]
+        try:
+            to = share.receive(body, int(size) if size.isdigit() else 0, name, find.downloads())
+        except files.FilesError as e:
+            return self._json({"error": str(e)}, 400)
+        except TimeoutError:
+            return self._json({"error": "The connection went quiet. Send it again."}, 400)
+        self.app.devices.seen(dev["id"])
+        activity.record("phone", event="sent a file", device=dev["name"], id=dev["id"], name=to.name, size=int(size))
+        log(f"[phone] #{dev['id']} sent a file ({int(size) / 1e6:.1f} MB)")
+        self.app._from_thread("sent", str(to), dev["id"])
+        return self._json({"name": to.name, "folder": to.parent.name})
 
     def _post(self, dev, path, data, secure):
         app = self.app

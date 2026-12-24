@@ -161,13 +161,16 @@ class Bus:
                     c["text"], c["final"] = plain(text) if c["who"] == "chronos" else text, final
                     return
 
-    def card(self, title: str, text: str, rich: bool = False) -> int:
+    def card(self, title: str, text: str, rich: bool = False, file: dict | None = None) -> int:
         """Something to read. rich: written in light markdown, and drawn that
-        way (face/phone/cards.js); otherwise it's shown exactly as it is."""
+        way (face/phone/cards.js); otherwise it's shown exactly as it is.
+        file: one the phone can fetch (share.Shared.public)."""
         with self._lock:
             self._bump()
             seq = next(self._seq)
             card = {"seq": seq, "title": title[:120], "text": (plain(text) if rich else text)[:6000], "ts": time.time()}
+            if file:
+                card["file"] = file
             if rich:
                 card["rich"] = text[:6000]
                 if (cells := to_paste(card["text"])) != card["text"]:

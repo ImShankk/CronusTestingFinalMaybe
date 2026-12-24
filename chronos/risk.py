@@ -459,7 +459,7 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 "start_task", "list_tasks", "cancel_task", "update_plan", "mark_step",
                 # files: seeing what's in a folder, and working out a plan that
                 # moves nothing (move_files is the one that's asked)
-                "list_folder", "plan_files",
+                "list_folder", "plan_files", "find_files",
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
                 "computer_health", "heads_ups",
@@ -533,6 +533,9 @@ def classify_chronos(name: str, ti: dict) -> Risk:
     if name == "move_files":
         from chronos import files
         return Risk(MEDIUM, "moves a file") if files.one_file(ti.get("plan")) else Risk(HIGH, "moves several files at once")
+    if name == "send_to_phone":                     # your own phone, over your own connection: like reading it
+        r = classify_look("Read", {"file_path": str(ti.get("file") or "")})
+        return r if r.tier != LOW else Risk(LOW, "puts a file on your own phone")
     if name == "undo_files":
         return Risk(MEDIUM, "puts files back where they were")
     if name == "read_calendar":
@@ -646,7 +649,7 @@ def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
         return not (path and inside(Path(os.path.expanduser(path)), vault_dir))
     if tool.startswith("mcp__chronos__"):
         return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window", "point_at",
-                                        "list_folder", "plan_files",       # a downloaded file's name is anyone's words
+                                        "list_folder", "plan_files", "find_files",       # a downloaded file's name is anyone's words
                                         "read_calendar", "computer_health")
     return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (
         "WebSearch", "WebFetch", "ReadMcpResourceTool", "Task", "Agent", "BashOutput", "TaskOutput")

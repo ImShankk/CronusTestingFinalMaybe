@@ -243,6 +243,14 @@
   .tabs::-webkit-scrollbar { display: none; }
   .tabs button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 14px; background: var(--night2); color: var(--ink2); font: 500 16px/1 var(--ui); white-space: nowrap; }
   .tabs button.on { background: var(--brass-soft); color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass-line); }
+  .given { display: flex; align-items: center; gap: 10px; padding: 0 14px 14px; flex-wrap: wrap; }
+  .given img { display: block; width: 100%; max-height: 46vh; object-fit: contain; border-radius: 12px; background: var(--night2); }
+  .sheet .item.given { padding: 12px 14px; flex-wrap: nowrap; }
+  .sheet .item.given > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sending { margin: 0 14px 6px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--night2); color: var(--ink2); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .sending span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sending button { min-width: 44px; min-height: 36px; color: var(--muted); }
+  .attach { color: var(--muted); margin-left: -12px; }
   .listadd { display: flex; gap: 8px; margin-bottom: 12px; }
   .listadd input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 14px; background: var(--night2); border: 1px solid var(--rule2); color: var(--ink); font: 400 17px/1.2 var(--ui); outline: none; }
   .listadd input:focus { border-color: var(--brass-line); } .listadd input::placeholder { color: var(--faint); }
@@ -362,8 +370,12 @@
   <details id="askMore"><summary>Details</summary><pre id="askDetail"></pre></details>
   <div class="row"><button class="deny" id="denyBtn">Don't</button><button class="allow" id="allowBtn">Allow</button></div>
 </div>
+<div class="sending hidden" id="sending" role="status"><span></span><button aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
 <footer class="hidden" id="bar">
   <div class="field">
+    <button class="round attach" id="attach" aria-label="Send a file to the PC">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button><input type="file" id="files" multiple hidden>
     <textarea id="text" rows="1" placeholder="Ask Chronos…" enterkeyhint="send" aria-label="Message"></textarea>
     <button class="round" id="send" aria-label="Send" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>
@@ -386,6 +398,7 @@
     <div class="item"><div>Notifications<small id="pushNote">Reminders, follow-ups, and routine and task results when the app is closed.</small></div><button class="pill" id="pushBtn">Turn on</button></div>
     <div class="item hidden" id="pushTestRow"><div>Send a test notification<small>Lock the phone first to see it arrive.</small></div><button class="pill" id="pushTest">Test</button></div>
   </div>
+  <div class="group hidden" id="givenFiles"></div>
   <div class="group">
     <div class="item"><div>Microphone<small>Hold the microphone button to talk; only what you say while holding it is sent. The mic stays ready for a few minutes so your iPhone doesn't keep asking; it's let go when you leave Chronos. What you say is turned into words on your PC.</small></div></div>
     <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
@@ -589,9 +602,86 @@ function addCard(c) {
   const b = document.createElement("b"); b.textContent = c.title || "On screen";
   const x = document.createElement("button"); x.setAttribute("aria-label", "Close"); x.appendChild(icon("x"));
   x.onclick = () => { el.remove(); post("/phone/dismiss", { seq: c.seq }).catch(() => {}); };
-  head.append(b, Cards.copier(c), x); el.append(head, Cards.contents(c)); $("#feed").appendChild(el);
+  if (c.file) { head.append(b, x); el.append(head, Cards.contents(c), given(c.file)); }
+  else { head.append(b, Cards.copier(c), x); el.append(head, Cards.contents(c)); }
+  $("#feed").appendChild(el);
   scrollDown(true);
 }
+
+// a file the PC has put here: fetched when you tap, then handed to the phone's own Save and Share
+function getter(f) {
+  const b = document.createElement("button"); b.className = "pill go"; const label = "Save or open"; b.textContent = label;
+  let file = null;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (!file) {
+        const r = await fetch("/phone/file?id=" + f.id, { credentials: "same-origin", cache: "no-store" });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "It couldn't be fetched");
+        const parts = [], from = r.body.getReader(); let n = 0;
+        for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); n += value.length; b.textContent = Math.floor(n / Math.max(1, f.size) * 100) + "%"; }
+        file = new File(parts, f.name, { type: f.kind });
+      }
+      b.textContent = label;
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else {
+        const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = f.name; document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+    } catch (e) {
+      b.textContent = label;
+      if (e.name === "NotAllowedError" && file) b.textContent = "Ready: tap again";      // it took too long to count as your tap
+      else if (e.name !== "AbortError") toast(e.message || "It couldn't be fetched");       // (that's you, closing it)
+    } finally { b.disabled = false; }
+  };
+  return b;
+}
+function given(f) {
+  const d = document.createElement("div"); d.className = "given";
+  if (f.kind.startsWith("image/") && f.size < 3e7) {
+    const im = document.createElement("img"); im.alt = f.name; im.onerror = () => im.remove(); im.onload = () => scrollDown(); im.src = "/phone/file?id=" + f.id; d.append(im);
+  }
+  d.append(getter(f)); return d;
+}
+async function loadGiven() {
+  const box = $("#givenFiles");
+  try {
+    const { files } = await (await fetch("/phone/files", { credentials: "same-origin", cache: "no-store" })).json();
+    box.classList.toggle("hidden", !(files || []).length);
+    box.replaceChildren(...(files || []).slice(0, 8).map(f => {
+      const d = document.createElement("div"), t = document.createElement("div"), s = document.createElement("small");
+      d.className = "item given"; t.textContent = f.name; s.textContent = "From your PC, " + f.said; t.append(s); d.append(t, getter(f)); return d;
+    }));
+  } catch (_) { box.classList.add("hidden"); }
+}
+
+// a file from the phone to the PC
+function sendingSays(text, close) { $("#sending").classList.toggle("hidden", !text); $("#sending span").textContent = text || ""; $("#sending button").classList.toggle("hidden", !close); }
+function upload(file, says) {
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open("POST", "/phone/upload?name=" + encodeURIComponent(file.name)); x.setRequestHeader("X-Chronos-Phone", "1");
+    x.upload.onprogress = e => { if (e.lengthComputable) says(Math.floor(e.loaded / e.total * 100)); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (_) {} x.status === 200 ? ok(j) : no(new Error(j.error || "error " + x.status)); };
+    x.onerror = () => no(new Error("It didn't get to the PC. Check the connection and send it again."));
+    x.send(file);
+  });
+}
+async function sendFiles(files) {
+  const gone = []; $("#attach").disabled = true;
+  try {
+    for (const f of files) {
+      const of = files.length > 1 ? ` (${gone.length + 1} of ${files.length})` : "";
+      sendingSays(`Sending ${f.name}${of}…`);
+      gone.push(await upload(f, p => sendingSays(`Sending ${f.name}${of}… ${p}%`)));
+    }
+    sendingSays((gone.length === 1 ? gone[0].name + " is" : gone.length + " files are") + ` in ${gone[0].folder} on your PC`, true);
+    ta.placeholder = gone.length === 1 ? "Ask about it…" : "Ask about them…";
+  } catch (e) { sendingSays((gone.length ? gone.length + " sent, then: " : "") + e.message, true); }
+  $("#attach").disabled = false;
+}
+$("#attach").onclick = () => $("#files").click();
+$("#files").onchange = () => { const f = [...$("#files").files]; $("#files").value = ""; if (f.length) sendFiles(f); };
+$("#sending button").onclick = () => sendingSays("");
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
 let last = null, lastWork = "[]", lastRang = "[]", lastLists = 0;
@@ -758,6 +848,8 @@ async function send() {
   const text = ta.value.trim(); if (!text) return;
   unlockAudio(); stopAudio();
   ta.value = ""; grow();
+  if (!$("#attach").disabled) sendingSays("");
+  ta.placeholder = "Ask Chronos…";
   try { await post("/phone/ask", { text }); } catch (e) { toast(e.message); ta.value = text; grow(); }
 }
 $("#send").onclick = send;
@@ -830,7 +922,7 @@ mic.addEventListener("pointerdown", micDown);
 mic.addEventListener("contextmenu", e => e.preventDefault());
 
 // ---- menu, notifications, unpair ------------------------------------------------------------------
-function openSheet(on) { $("#sheet").classList.toggle("hidden", !on); $("#sheetBg").classList.toggle("hidden", !on); if (on) refreshPush(); }
+function openSheet(on) { $("#sheet").classList.toggle("hidden", !on); $("#sheetBg").classList.toggle("hidden", !on); if (on) { refreshPush(); loadGiven(); } }
 $("#menuBtn").onclick = () => openSheet(true);
 $("#sheetBg").onclick = () => { openSheet(false); $("#listSheet").classList.add("hidden"); $("#listText").blur(); };
 

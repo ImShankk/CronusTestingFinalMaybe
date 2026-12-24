@@ -414,6 +414,19 @@ Chronos runs. This keeps ordinary programs and web pages out. It can't stop
 malicious software already running under your Windows account, which could read
 the app's memory.
 
+## Files to and from the phone
+
+`Chronos.put_on_phone` notes a file in `state/shared.json` and puts up a card whose `file` part holds a number,
+name and size, never the path. `GET /phone/file?id=` serves only what's on that list, in pieces if asked, as a
+download with a `sandbox` policy, so a web page among the files can't act as the phone app. The page fetches it on a
+tap and hands it to the phone's share sheet.
+
+`POST /phone/upload` is the one request whose body isn't read into memory. The cookie and the header are
+checked first; `share.receive` writes to a `.part` file in Downloads and renames it when the last byte is in. Claude hears
+of the file with your next question (`app.told`), and nothing is read or run by itself.
+
+Both skip `PhoneApi.handle`, which is for small JSON, and use the same `Devices.find`.
+
 ## Timers, quiet time, lists and the start of the day
 
 A timer and quiet time are reminders of another kind (`kind` is `timer` or `focus`), so
@@ -464,6 +477,7 @@ question.
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
 | `lists.json` (lists, and deleted ones for a week) | `LockedJson` | the same |
 | `today.json` | `today.py`: the day the start of the day was last said | it's said again |
+| `shared.json` (where the files are that your phone may fetch, for a week) | `LockedJson` | the same |
 | `news.json` | `about.py`: the newest entry of `docs/WHATS_NEW.md` you've seen | the last three are shown again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |

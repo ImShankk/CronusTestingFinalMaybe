@@ -1005,6 +1005,36 @@ async def list_folder(args):
     return await _files(files.list_folder, str(args.get("folder") or ""), str(args.get("pattern") or ""))
 
 
+@tool("find_files",
+      "Find files on this PC when you don't know where they are: by words from the name, the kind, when they last changed or "
+      "arrived, and (if Windows' search index is on) words inside them. Use it for 'where's that invoice?' and 'the PDF I "
+      "downloaded on Tuesday', rather than searching with commands. Afterwards: open opens one, send_to_phone puts it on their "
+      "phone, Read reads it. Several that fit equally well: say so and show them, don't guess.",
+      _schema({"words": {"type": "string", "description": "One or a few words it must have, e.g. 'invoice acme'. Leave out words like file or document"},
+               "kind": {"type": "string", "description": "pdf, document, spreadsheet, presentation, picture, video, music, archive, program, folder, or an ending like psd"},
+               "changed_after": {"type": "string", "description": "A date, e.g. 2026-10-17: changed or downloaded on or after it"},
+               "changed_before": {"type": "string", "description": "...and on or before this one"},
+               "folder": {"type": "string", "description": "Only in here (full path). Leave out for all their folders"}}, []),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def find_files(args):
+    from chronos import find
+    return await _files(find.find, *(str(args.get(k) or "") for k in ("words", "kind", "changed_after", "changed_before", "folder")))
+
+
+TO_PHONE = None                 # app.put_on_phone
+
+
+@tool("send_to_phone",
+      "Put a file from this PC on the person's own phone: it shows up in the Chronos app there, with a button to save or open "
+      "it, and a notification. It goes over their private connection and to nobody else. For 'send me that', 'I need it on my "
+      "phone'. (To send something to another person, use their email or messages.)",
+      _schema({"file": {"type": "string", "description": "The file's full path"}}, ["file"]))
+async def send_to_phone(args):
+    if TO_PHONE is None:
+        return _text("The phone can't be reached from here.", error=True)
+    return await _files(TO_PHONE, str(args.get("file") or ""))
+
+
 @tool("plan_files",
       "Work out how to organise files: which go into which folder, or a new name for one. Nothing is touched; you get "
       "the exact list back, with anything that has to stay and why. Then move_files does it. Always use these two, "
@@ -1250,7 +1280,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
-             read_window, use_window, point_at, list_folder, plan_files, move_files, undo_files,
+             read_window, use_window, point_at, list_folder, find_files, plan_files, move_files, undo_files, send_to_phone,
              read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten,
              learn_word, about_chronos, update_chronos, back_up, save_how_to]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
@@ -1259,7 +1289,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
               quiet_time, read_lists, change_list,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
+              list_windows, list_folder, find_files, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
               about_chronos, back_up]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
@@ -1277,11 +1307,11 @@ ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, computer_health, review_memory, about_chronos, read_lists, change_list, mark_step, update_plan]
+             list_folder, find_files, computer_health, review_memory, about_chronos, read_lists, change_list, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]
-TASK_TOOLS = TASK_SAFE + TASK_HANDS + TASK_FILES + [read_calendar]
+TASK_TOOLS = TASK_SAFE + TASK_HANDS + TASK_FILES + [read_calendar, send_to_phone]
 
 
 def names(tools: list) -> set[str]:

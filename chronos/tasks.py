@@ -55,7 +55,7 @@ NEEDS = {
 
 _FREE = {"current_time", "set_reminder", "list_reminders", "show_on_screen", "memory_search", "list_routines",
          "list_tasks", "mark_step", "update_plan", "list_folder", "computer_health", "review_memory",
-         "about_chronos", "read_lists", "change_list"}
+         "about_chronos", "read_lists", "change_list", "find_files", "send_to_phone"}
 _HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click",
           "read_window", "use_window"}
 _FILES = {"plan_files", "move_files", "undo_files"}

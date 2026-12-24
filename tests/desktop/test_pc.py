@@ -30,6 +30,44 @@ def test_the_quick_readings_are_quick_and_make_sense():
     assert Watch().look(r, 0, "2026-W01")[0] == [], "one look is never a problem"
 
 
+def test_finding_a_file_by_name_and_by_whats_in_it():
+    """The folders Windows names, a file that arrived today, and Windows' own index if it runs here."""
+    import subprocess
+
+    from chronos import find
+    docs, down = find._known(find._KNOWN["Documents"]), find.downloads()
+    print("Windows says:", docs, down)
+    assert docs.is_dir() and down.is_dir() and docs in find.places()
+    f = docs / "chronos heating letter.txt"
+    f.write_text("About the zanzibarquux boiler.")
+    os.utime(f, (time.time() - 400 * 86400,) * 2)          # an old date, as on a file copied from elsewhere
+    try:
+        t = time.perf_counter()
+        said = find.find("heating letters", changed_after=time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)))
+        print(f"took {time.perf_counter() - t:.1f} s:\n{said}")
+        assert str(f) in said and time.perf_counter() - t < 12
+        for c in (["sc", "config", "WSearch", "start=", "demand"], ["net", "start", "WSearch"]):       # (off on GitHub's machines)
+            print(" ".join(c), "->", subprocess.run(c, capture_output=True, text=True).stdout.strip()[:200])
+        ask, there = find._query(["zanzibarquux"], {".txt"}, None, None, None), None
+        for _ in range(12):
+            there = find._indexed(ask, 20)
+            if there is None or there:
+                break
+            time.sleep(4)
+        print("the index says:", there)
+        if there is None:
+            said = find.find("zanzibarquux")
+            assert "Only names were searched" in said, said
+            print("::warning::Windows' search index isn't on this machine, so asking it wasn't tested")
+        elif there:
+            said = find.find("zanzibarquux")
+            assert "The words are in these:" in said and str(f) in said, said
+        else:
+            print("::warning::Windows' index took the question, but hadn't got to the file within a minute")
+    finally:
+        f.unlink()
+
+
 def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
     voice, (mic, played) = turns.Voice(), at_the_desk({5.0: "stop"})
 

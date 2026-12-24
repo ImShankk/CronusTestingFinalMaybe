@@ -333,11 +333,13 @@ def test_a_checkpoint_whose_session_dies_waits_its_turn(chronos):  # noqa: F811
 
 def test_compacting_can_be_stopped_and_can_fail(chronos):  # noqa: F811
     app = chronos
-    _script(app, [[RuntimeError("no")]])
+    _script(app, [[RuntimeError("no")], [("error", "usage limit reached")]])
 
     async def go():
         app._from_thread("typed", "compact the session")
-        await until(lambda: any("couldn't do that" in t for t in captions(app)))
+        await until(lambda: any("Something went wrong on my end" in t for t in captions(app)))
+        app._from_thread("typed", "compact the session")
+        await until(lambda: any("the plan's usage limit" in t for t in captions(app)))         # it says why
         app._from_thread("typed", "compact the session")
         await until(lambda: "Compacted." in captions(app))
     _line(app, go)

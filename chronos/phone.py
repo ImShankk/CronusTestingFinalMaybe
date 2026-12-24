@@ -389,6 +389,13 @@ class PhoneError(Exception):
         self.code = code
 
 
+def _object(body: bytes) -> dict:
+    data = json.loads(body or b"{}")
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    return data
+
+
 class PhoneApi:
     """Everything under /phone/. `handle` returns (status, content type,
     body, extra headers); the face server does the HTTP."""
@@ -427,7 +434,7 @@ class PhoneApi:
             return self._json({"error": "forbidden"}, 403)
         try:
             if path == "/phone/pair" and method == "POST":
-                data = json.loads(body or b"{}")
+                data = _object(body)
                 try:
                     dev, token = app.devices.pair(data.get("code", ""), device_name(headers.get("User-Agent", "")))
                 except PairError as e:
@@ -450,10 +457,10 @@ class PhoneApi:
                 return self._get(dev, path, q)
             if path == "/phone/listen":
                 return self._listen(dev, body, headers.get("Content-Type", ""))
-            return self._post(dev, path, json.loads(body or b"{}"), secure)
+            return self._post(dev, path, _object(body), secure)
         except PhoneError as e:
             return self._json({"error": str(e)}, e.code)
-        except (ValueError, TypeError, KeyError) as e:
+        except (ValueError, TypeError, KeyError, OverflowError) as e:
             return self._json({"error": f"bad request: {e}"}, 400)
 
     def _get(self, dev, path, q):
@@ -546,7 +553,7 @@ class PhoneApi:
                 return self._json(app.change_list(data, "phone"))
             except LookupError as e:
                 raise PhoneError(404, str(e.args[0]))
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, OverflowError) as e:
                 raise PhoneError(400, str(e))
         if path == "/phone/dismiss":
             app.bus.dismiss_card(int(data.get("seq", 0)))

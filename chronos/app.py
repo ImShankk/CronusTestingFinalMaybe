@@ -1844,7 +1844,10 @@ class Chronos:
             self.bus.set_activity("")
         if err:
             log(f"[console] compact: {err[:300]}")
-        self.speak("Compacted." if not err else "I couldn't do that just now. The details are in my log.")
+        if err and self.brain_ok:
+            self.report_error(err)
+        else:
+            self.speak("Compacted." if not err else "I'm not connected to Claude just now, so I can't do that yet.")
 
     async def reminder_loop(self) -> None:
         for store in (self.store, self.lists, self.routines, self.tasks.store, self.devices, files.LOG, self.heads):

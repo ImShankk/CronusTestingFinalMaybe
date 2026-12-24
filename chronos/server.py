@@ -276,7 +276,7 @@ class FaceServer:
                     body, code = json.dumps(fn(path, arg)), 200
                 except ApiError as e:
                     body, code = json.dumps({"error": str(e)}), e.code
-                except (ValueError, TypeError, KeyError) as e:
+                except (ValueError, TypeError, KeyError, OverflowError) as e:
                     body, code = json.dumps({"error": f"bad request: {e}"}), 400
                 return self._send(body.encode("utf-8"), "application/json", code)
 

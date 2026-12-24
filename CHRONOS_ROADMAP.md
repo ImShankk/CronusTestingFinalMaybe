@@ -45,6 +45,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 14: your words, anywhere** (below) |
 | Dec 2026 | **Phase 15: just answer, and "when I'm back"** (below) |
 | Dec 2026 | **Phase 16: your files, here and on your phone** (below) |
+| Dec 2026 | **Phase 17: everything at once** (below) |
 
 ### Phase 1: safety and updates
 
@@ -345,7 +346,19 @@ Still to confirm on the real PC: answering without the key in a real room, and c
 | Nor a photo or letter from the phone to the PC | The + beside the message box; then ask about it |
 
 Still to confirm for real: the iPhone's share sheet from the home-screen app, a large video over
-mobile data, and Windows' index on the PC.
+mobile data, and Windows' index on the PC. (On GitHub's Windows desktop the index found a file by a word in it.)
+
+### Phase 17: everything at once
+
+Two tests that look for trouble between features. `test_everything_at_once.py` throws talk, taps,
+the phone, questions, tasks, routines, timers and forgetting at the engine in a random order, then checks that it
+still answers, sits still, and logged nothing gone wrong. Forty orders, some 320 events long, found nothing stuck,
+lost or crashed. `test_nonsense.py` sends every request of the pages and the phone with nonsense in every field.
+
+| Problem | Now |
+|---|---|
+| Compacting that failed only said "the details are in my log" | It gives the reason: the plan's limit, no internet, signed out |
+| An infinite number, or something that wasn't an object, gave an internal error | A polite no |
 
 ## Next
 

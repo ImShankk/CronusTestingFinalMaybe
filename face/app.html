@@ -364,7 +364,7 @@
   </section>
 
   <section class="view" id="v-reminders">
-    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts. When one goes off, you can put it off with the buttons that appear, or say "snooze" or "remind me again in an hour". Timers ("ten minutes for the pasta") ring to the second, and quiet time ("don't disturb me until four") keeps everything else back until it's over.</p>
+    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam", "when I'm back", "next time I open Word"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts. When one goes off, you can put it off with the buttons that appear, or say "snooze" or "remind me again in an hour". Timers ("ten minutes for the pasta") ring to the second, and quiet time ("don't disturb me until four") keeps everything else back until it's over.</p>
     <table><thead><tr><th>Reminder</th><th>When</th><th>Repeats</th><th></th></tr></thead><tbody id="remRows"></tbody></table>
     <div class="empty" id="remEmpty">No reminders.</div>
   </section>
@@ -786,10 +786,10 @@ async function loadReminders() {
       const r = reminders.find((x) => x.id === +b.dataset.edit), row = b.closest("tr");
       remEdit = r.id;
       row.innerHTML = `<td><input type="text" id="remText" style="width:100%" aria-label="What to remind you of" value="${esc(r.text)}"></td>
-        <td><input type="datetime-local" id="remWhen" aria-label="When" value="${esc(r.due_edit || "")}">${r.repeat ? '<div class="faint" style="font-size:12px;margin-top:4px">A new time is for every time, not only the next.</div>' : ""}</td>
+        <td>${r.wait_for ? esc(r.when) : `<input type="datetime-local" id="remWhen" aria-label="When" value="${esc(r.due_edit || "")}">`}${r.repeat ? '<div class="faint" style="font-size:12px;margin-top:4px">A new time is for every time, not only the next.</div>' : ""}</td>
         <td class="muted">${esc(r.repeats || "")}</td><td style="text-align:right;white-space:nowrap"><button class="btn primary" id="remSave">Save</button> <button class="btn" id="remBack">Back</button></td>`;
       const back = () => { remEdit = 0; $("remRows").textContent = ""; loadReminders(); };
-      const save = () => { const at = $("remWhen").value; change({ id: r.id, text: $("remText").value, when: at === r.due_edit ? "" : at }, "Changed:"); };
+      const save = () => { const at = $("remWhen") ? $("remWhen").value : r.due_edit; change({ id: r.id, text: $("remText").value, when: at === r.due_edit ? "" : at }, "Changed:"); };
       $("remSave").onclick = save; $("remBack").onclick = back;
       row.onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") back(); };
       $("remText").focus();

@@ -37,7 +37,7 @@ from functools import partial
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
 from chronos import (activity, approvals, backup, checkpoint, clock, computer, console, controls, dictate, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
-                     pointing, presence, quick, review, risk, routines, shown, sound, tasks, today, turns, watch, webpush, window, words)
+                     pointing, presence, quick, review, risk, routines, shown, sound, tasks, today, turns, waiting, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
 from chronos.brain import Brain, one_turn, saved_session, trouble
@@ -68,6 +68,8 @@ FORGOT = ("(You asked me to forget something.)", "It's forgotten.")     # what's
 SIGN_IN = "Claude Code isn't signed in on this computer. Run claude auth login in a terminal, then ask me again."
 ATTENTIVE_S = 20        # wake mode: how long after a reply follow-ups need no name
 GRACE_S = 1.2           # silence mid-reply before the face says "thinking"
+ANSWER_S = 8            # push to talk, if you've switched it on: how long the microphone is open after a question
+ANSWERS_MAX = 10        # ...and how often in a row: a television would go on for ever
 CARRY_S = 2.5           # speak again within this of stopping, before you've heard an answer, and it's one sentence
 BRAIN_AGAIN_S = 300     # not connected to Claude: how often it tries again by itself
 STILL_TRYING = 4        # Claude can't be reached: say so after this many tries (about five seconds)
@@ -231,6 +233,7 @@ class Chronos:
             from chronos.ears import Ears
             self.ears = Ears(cfg, self.bus)
         self.store = ReminderStore(STATE_DIR / "reminders.json")
+        self.waiting = waiting.Waiting(self.store, STATE_DIR / "last_seen.txt")
         self.routines = routines.RoutineStore(STATE_DIR / "routines.json")
         self.alone: tuple[routines.Routine, asyncio.Task] | None = None    # the routine running on its own now
         self._alone_stopped = False                      # ...and you've told it to stop
@@ -305,6 +308,9 @@ class Chronos:
         self.attentive_until = 0.0      # wake mode: follow-ups need no name until then
         self.hands_free: turns.HandsFree | None = None       # the always-on microphone, while it's on
         self._voice = None              # its speech detector
+        self.answer_until = 0.0         # push to talk: the microphone is open for your answer until then
+        self._deaf_until = 0.0          # ...once the end of the question has left the speakers
+        self._answer_gen = self._answers = 0
         self.shown: shown.Shown | None = None                # what goes along with your next question
         self.along: shown.Shown | None = None                # what went along with this turn's
         self.waits = False              # it's your turn: something's marked for you to click
@@ -357,6 +363,8 @@ class Chronos:
             self.answering = False
             self.bus.set_state("idle")
         self.attentive_until = time.monotonic() + ATTENTIVE_S   # a reply invites a follow-up
+        if self._awaits_answers() and self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self._listen_for_answer)
 
     def _waits_for_you(self, on: bool) -> None:
         """Something's marked on your screen for you to click: it's your turn,
@@ -470,7 +478,7 @@ class Chronos:
         self._set_aside()
         self.pending = {"id": secrets.token_hex(4), "fut": self.loop.create_future(), "asked_at": time.monotonic(),
                         "what": what, "detail": detail, "tier": r.tier, "reason": r.reason}
-        listening = self.mic_mode in ("open", "wake") and self.mouth.target == "pc"
+        listening = self._listening()
         yes_words = f"{self.name}, yes"
         self._show_question()
         self.mouth.set_ticking(False)
@@ -640,8 +648,8 @@ class Chronos:
                                     f'Not approved. {who} said: "{answer[:400]}"', interrupt=False)
 
     def _listening(self) -> bool:
-        """An always-on microphone is what would hear the answer."""
-        return self.mic_mode in ("open", "wake") and self.mouth.target == "pc"
+        """A microphone that hears the whole room is what would hear the answer."""
+        return (self.mic_mode in ("open", "wake") or self._awaits_answers()) and self.mouth.target == "pc"
 
     def _ask_aloud(self, q: dict, where: str) -> None:
         q["asks"] += 1
@@ -796,6 +804,7 @@ class Chronos:
                 self.answering = False
                 if not self.pending:
                     self.bus.set_state("idle")
+                    self.loop.call_soon(self._listen_for_answer)       # (once this turn has ended)
         reply = " ".join(filter(None, [*spoken, failed]))
         if reply and not self.background:
             self.last_said = (t0, plain(reply))
@@ -1137,9 +1146,10 @@ class Chronos:
 
     def _where(self) -> str:
         """Where you are: "pc", "phone" (the app is open) or "away"."""
-        if self.last_via == "pc" and time.monotonic() - self.last_activity < presence.AWAY_AFTER_S:
-            return "pc"
         idle = presence.idle_seconds() if self.cfg.get("away_detection", True) else None
+        if self.last_via == "pc" and time.monotonic() - self.last_activity < presence.AWAY_AFTER_S \
+                and (self.moves or idle is None):          # (it starts by itself as well, after an update: that isn't you)
+            return "pc"
         if idle is not None and presence.at_computer(idle):
             return "pc"
         if self._on_phone():
@@ -1241,7 +1251,7 @@ class Chronos:
         """What's next, for the face's "coming up": reminders, follow-ups and
         the next run of each timed routine."""
         items = [{"id": r.id, "text": ("Follow-up: " if r.kind == FOLLOW_UP else "") + r.text,
-                  "when": clock.spoken_when(r.due_dt.astimezone(self.tz), now), "due": r.due,
+                  "when": waiting.words(r, now) if r.wait_for else clock.spoken_when(r.due_dt.astimezone(self.tz), now), "due": r.due,
                   "kind": r.kind, "at": r.due_dt.timestamp()} for r in self.store.all()[:5]]
         if self.cfg.get("routines", True):
             for r in self.routines.all():
@@ -1740,6 +1750,16 @@ class Chronos:
                                     + (", so talk over me whenever you like." if self.cfg.get("talk_over", True) else "."),
                             "wake": f"Wake word on. Say hey {self.name}, then talk.",
                             "ptt": f"Push to talk. Hold {self.cfg.get('ptt_key', 'the key').replace('_', ' ')} to talk."}[verb])
+        elif verb in ("answers", "noanswers"):
+            if self.ears is None:
+                self.speak("There's no microphone in text mode.")
+            else:
+                self.cfg["listen_for_answers"] = verb == "answers"
+                save_key("listen_for_answers", verb == "answers")
+                self.speak("Okay. " + ("I'll only listen while you hold the key." if verb == "noanswers" and self.mic_mode == "ptt" else
+                                       "I won't do that in push to talk." if verb == "noanswers" else
+                                       "When I ask you something, I'll listen for a few seconds, and you can just answer."
+                                       + ("" if self.mic_mode == "ptt" else " That's for push to talk; now I'm listening anyway.")))
         elif verb == "noask":
             self.confirm = ("noask", time.monotonic())
             self.speak("That lets me make ordinary changes without asking. I'll still ask before "
@@ -1813,6 +1833,11 @@ class Chronos:
         self.full = where == "pc" and await asyncio.to_thread(presence.full_screen, self.name)
         if first:
             await asyncio.to_thread(self._look_ahead)
+        else:
+            try:
+                await asyncio.to_thread(self._look_out, now)
+            except Exception as e:           # the ones with a time don't wait for this
+                log(f"[reminder] couldn't look for what's being waited for: {e!r}")
         # follow-ups wait until you're back and not in the middle of something,
         # and until no other question is open: a "yes" must have only one thing
         # it could mean
@@ -1877,6 +1902,13 @@ class Chronos:
                     if note.get("from_backup") else "There was no backup copy of it, so that list is empty now.") +
                     f" The damaged file is kept in Chronos's state folder as {store.path.stem}.damaged.json.")
 
+    def _look_out(self, now) -> None:
+        """Reminders that wait for you to come back, or for a window to open."""
+        idle = presence.idle_seconds() if self.cfg.get("away_detection", True) else None
+        if idle is not None and self.last_via == "pc" and self.moves:
+            idle = min(idle, time.monotonic() - self.last_activity)      # talking is being there, too
+        self.waiting.look(now, idle, dictate.front if self.cfg.get("screen_access", True) else lambda: None)
+
     def _remind(self, rem, due, *, now, to: str, where: str, notify: bool, phone_push: bool) -> None:
         late = (now - due).total_seconds() > 600
         if rem.kind == FOCUS:
@@ -1892,6 +1924,8 @@ class Chronos:
         else:
             line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {_sentence(rem.text)}"
                     if late else f"Reminder: {_sentence(rem.text)}")
+        if rem.wait_for:
+            line += f" You wanted it {waiting.words(rem, now)}, and that hasn't happened in a month."
         self._has_rung(rem, due)
         self.told.append(line)
         kind = {FOLLOW_UP: "follow-up", TIMER: "timer"}.get(rem.kind, "reminder")
@@ -2172,17 +2206,7 @@ class Chronos:
         while not off():
             began = time.monotonic()
             try:
-                self._voice = self._voice or turns.Voice()
-                self._voice.reset()
-                self.hands_free = turns.HandsFree(
-                    self.ears, self.mouth.pc, judge=self._for_whom, abort=off, voice=self._voice,
-                    on_start=lambda over: self._from_thread("hearing"),
-                    on_gone=lambda over: self._from_thread("not_for_me"),
-                    on_said=lambda *said: self._from_thread("heard", *said),
-                    deaf=lambda: self.phone_voice.speaking or (self.key is not None and self.key.is_held()),
-                    talk_over=lambda: self.cfg.get("talk_over", True),
-                    holds=lambda over: over or self.mic_mode == "open" or self._in_conversation())
-                self.hands_free.run()
+                self._listen(off)
             except Exception as e:
                 fails = 1 if time.monotonic() - began > 60 else fails + 1
                 log(f"[ears] open mic failed ({fails}): {e!r}")
@@ -2190,8 +2214,65 @@ class Chronos:
                     self._from_thread("mic_error", str(e))
                     return
                 self.stopping.wait(2 ** (fails - 1))       # the PC may only just have woken up
-            finally:
+
+    def _listen(self, off) -> None:
+        """The microphone, for as long as off() isn't true."""
+        self._voice = self._voice or turns.Voice()
+        self._voice.reset()
+        h = self.hands_free = turns.HandsFree(
+            self.ears, self.mouth.pc, judge=self._for_whom, abort=off, voice=self._voice,
+            on_start=lambda over: self._from_thread("hearing"),
+            on_gone=lambda over: self._from_thread("not_for_me"),
+            on_said=lambda *said: self._from_thread("heard", *said),
+            deaf=lambda: self.phone_voice.speaking or (self.key is not None and self.key.is_held()) or time.monotonic() < self._deaf_until,
+            talk_over=lambda: self.cfg.get("talk_over", True),
+            holds=lambda over: over or self.mic_mode == "open" or self._in_conversation())
+        try:
+            h.run()
+        finally:
+            if self.hands_free is h:
                 self.hands_free = None
+
+    # ---- push to talk, and Chronos has asked you something ---------------------------------
+    def _awaits_answers(self) -> bool:
+        return self.mic_mode == "ptt" and self.ears is not None and bool(self.cfg.get("listen_for_answers"))
+
+    def _listen_for_answer(self) -> None:
+        """If the last thing said was a question, and it's your turn: the
+        microphone, for a few seconds. The face shows that it's listening."""
+        if not (self._awaits_answers() and self.mouth.target == "pc") or self.mouth.speaking or self.answer_until \
+                or not (self.pending or self.said_last.endswith("?") and not self._foreground() and self._answers < ANSWERS_MAX) \
+                or self.key is not None and self.key.is_held():
+            return
+        self.answer_until = time.monotonic() + ANSWER_S
+        self._deaf_until = time.monotonic() + min(self.mouth.pc.tail(), .4)
+        self._answer_gen += 1
+        self.bus.set_state("listening", activity="for your answer")
+        threading.Thread(target=self._answer_thread, args=(self._answer_gen,), name="answer-mic", daemon=True).start()
+
+    def _answer_thread(self, gen: int) -> None:
+        def off() -> bool:
+            if self.stopping.is_set() or self._answer_gen != gen or not self._awaits_answers() or not self.answer_until:
+                return True
+            h = self.hands_free
+            if h is not None and h.listener.said is not None:
+                return False                        # you're in the middle of it
+            return self.mouth.speaking or time.monotonic() > self.answer_until
+        try:
+            while not off():
+                self._listen(off)
+        except Exception as e:                      # the key still works, and says so if the microphone doesn't
+            log(f"[ears] couldn't listen for an answer: {e!r}")
+        self._from_thread("answer_over", gen)
+
+    def _answered(self) -> None:
+        """What was heard is being dealt with. You may only have paused for
+        breath, so it stays open a moment longer; in a question that's still
+        waiting, for as long as before."""
+        if self.answer_until:
+            self._answers += 1
+            waiting = self.pending and not self.pending["fut"].done()
+            self.answer_until = time.monotonic() + (ANSWER_S if waiting else CARRY_S)
 
     def _in_conversation(self) -> bool:
         """You and Chronos are talking, as opposed to Chronos speaking up by itself."""
@@ -2411,7 +2492,10 @@ class Chronos:
     async def _deal_with(self, item: tuple) -> bool:
         """One thing that came in. Returns False to hang up."""
         kind = item[0]
+        if kind in ("press", "typed", "ask", "phone"):
+            self._answers = 0                       # that was surely you
         if kind == "press":
+            self.answer_until = 0.0
             self.mouth.target = "pc"
             self._active()
             # the key always wins: stop talking, drop the turn, listen
@@ -2423,6 +2507,7 @@ class Chronos:
                     self.mouth.stop()
             self.bus.set_state("listening")
         elif kind == "dictating":        # the talk key with Shift: nothing is stopped for it
+            self.answer_until = 0.0
             self._active()
             self.bus.set_state("listening", activity="to type what you say")
         elif kind == "dictated":
@@ -2459,11 +2544,19 @@ class Chronos:
                 self.mouth.set_ticking(False)
                 self.bus.set_state("listening")
         elif kind == "not_for_me":       # ...and it was nothing
-            if not self.pending and not self.mouth.speaking:
+            if not self.pending and not self.mouth.speaking and not (self.answer_until and not self._foreground()):
                 self.bus.set_state("thinking" if self._foreground() else "idle")
                 self.mouth.set_ticking(self._foreground())
+        elif kind == "answer_over":      # nobody answered, or it's been dealt with
+            if item[1] == self._answer_gen:
+                self.answer_until = 0.0
+                if self.bus.snapshot()["activity"] == "for your answer":
+                    self.bus.set_activity("")
+                if not self.mouth.speaking and not self.pending and not self._foreground():
+                    self.bus.set_state("idle")
         elif kind == "heard":            # ...and this is what they said
             go = await self._heard(*item[1:])
+            self._answered()
             self.mouth.pc.release()
             if not go:
                 return False
@@ -2524,6 +2617,8 @@ class Chronos:
         try:
             self._know_names()
             self.ears.warm()
+            if self._awaits_answers():
+                self._voice = self._voice or turns.Voice()
         except Exception as e:
             log(f"[ears] failed to load: {e!r}")
             self._from_thread("ears_error", str(e))

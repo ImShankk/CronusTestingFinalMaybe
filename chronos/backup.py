@@ -507,12 +507,13 @@ def compare(b: Backup, vault: str | Path, stores: tuple, now: datetime, cfg: dic
                     if raw is None or _sha(raw) != sha:
                         plan.notes.append((name[6:], "missing" if raw is None else "different"))
             reminders, routines, lists = stores
-            have = {(r.kind, r.text.lower(), r.repeat or r.due_dt.timestamp()) for r in reminders.all()}
+            same = lambda r: (r.kind, r.text.lower(), r.repeat or r.wait_for.lower() or r.due_dt.timestamp())
+            have = {same(r) for r in reminders.all()}
             for d in _entries(read("state/reminders.json")):
                 try:
                     r = Reminder.load(d)
                     if r.kind in ("reminder", FOLLOW_UP) and (r.repeat or r.due_dt > now) \
-                            and (r.kind, r.text.lower(), r.repeat or r.due_dt.timestamp()) not in have:
+                            and same(r) not in have:
                         plan.things.append(("reminder", r, f"the reminder \u201c{r.text}\u201d"))
                 except (TypeError, ValueError, KeyError, AttributeError):
                     continue
@@ -666,7 +667,8 @@ def _things_back(things: list, stores: tuple, now: datetime, trouble: list, vaul
     for kind, x, said in things:
         try:
             if kind == "reminder":
-                reminders.add(x.text, x.due_dt, x.repeat, now=now, kind=x.kind, origin=x.origin)
+                reminders.add(x.text, x.due_dt, x.repeat, now=now, kind=x.kind, origin=x.origin,
+                              wait_for=x.wait_for, after=datetime.fromisoformat(x.after) if x.after else None)
             elif kind == "routine":
                 r, _ = routines.add(name=x.name, instruction=x.instruction, template=x.template, when=x.at_dt, repeat=x.repeat,
                                     folder=x.folder, pattern=x.pattern, attended=x.attended, read_accounts=x.read_accounts,

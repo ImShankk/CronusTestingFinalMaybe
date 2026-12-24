@@ -436,7 +436,8 @@ class HandsFree:
                     self.hear(heard)
         finally:
             self._done.set()
-            self.mouth.played = None
+            if self.mouth.played is self.played:
+                self.mouth.played = None
             self.mouth.release()
 
     def _read(self, stream):

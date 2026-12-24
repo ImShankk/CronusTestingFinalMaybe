@@ -31,6 +31,8 @@ VERBS: dict[str, tuple[str, ...]] = {
     "wake":    ("wake word mode", "wake word", "listen for my name",
                 "wake mode"),
     "ptt":     ("push to talk", "push to talk mode", "back to push to talk"),
+    "answers":  ("listen for my answer", "listen for my answers", "listen after you ask", "listen after you ask me something"),
+    "noanswers": ("stop listening for my answer", "stop listening for my answers", "dont listen for my answer", "dont listen for my answers"),
     "noask":   ("stop asking for permission", "stop asking permission",
                 "stop asking", "auto approve", "auto approve mode",
                 "turn off permission checks"),

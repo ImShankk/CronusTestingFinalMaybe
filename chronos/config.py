@@ -105,6 +105,8 @@ DEFAULTS: dict = {
     "tap_to_type": True,
     # Shift held with the talk key: what you say is typed where the cursor is
     "dictate": True,
+    # push to talk: the microphone opens for a few seconds after Chronos asks you something
+    "listen_for_answers": False,
     # Microphone by NAME ("" = system default). Names survive replugging;
     # indices don't.
     "mic_device": "",

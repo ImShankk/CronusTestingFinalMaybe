@@ -619,6 +619,32 @@ def test_what_you_say_is_typed_where_the_cursor_is(form):
     assert "Saved Dear Sam, thank you \u2014 it\u2019s caf\u00e9 time \U0001f600. See you at 5! / " in saved
 
 
+def test_a_reminder_for_when_a_window_opens_or_youre_back(form, tmp_path):
+    from datetime import datetime, timezone
+
+    from chronos import dictate, presence, reminders, waiting
+    store = reminders.ReminderStore(tmp_path / "reminders.json")
+    wait_, now = waiting.Waiting(store, tmp_path / "last_seen.txt"), datetime.now(timezone.utc)
+    for what in (f"app:{TITLE}", "back"):
+        store.add(what, now + waiting.GIVE_UP, now=now, wait_for=what)
+    left = lambda: [r.wait_for for r in store.all() if r.wait_for]
+    computer.window_action(TITLE, "minimize")
+    assert wait(lambda: not waiting.is_it(TITLE, dictate.front()), 5)
+    wait_.look(now, 0, dictate.front)
+    assert len(left()) == 2
+    wait_.look(now, 500, lambda: None)                                          # you've gone...
+    computer.window_action(TITLE, "focus")
+    assert wait(lambda: waiting.is_it(TITLE, dictate.front()), 5)
+    key(0x7E)                                                                   # ...and touch a key (F15: nothing uses it)
+    key(0x7E, up=True)
+    idle = presence.idle_seconds()
+    assert idle is not None and idle < 5
+    t = time.perf_counter()
+    wait_.look(now, idle, dictate.front)
+    print(f"a look takes {(time.perf_counter() - t) * 1000:.0f} ms")
+    assert not left()
+
+
 def test_the_clipboard(form):
     text = "First line\nSecond \u2014 caf\u00e9 \U0001f600"
     for words in ("something from before", text):

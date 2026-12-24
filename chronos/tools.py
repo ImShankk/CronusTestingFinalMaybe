@@ -27,7 +27,7 @@ from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock, howtos, lists, quick, routines, watch, words
+from chronos import clock, computer, howtos, lists, quick, routines, waiting, watch, words
 from chronos.config import STATE_DIR, load
 from chronos.reminders import FOCUS, FOLLOW_UP, TIMER, RecurrenceError, ReminderStore, describe_repeat
 
@@ -115,13 +115,21 @@ _REPEATS = ("daily, hourly, weekdays, weekly:monday,friday, monthly (the same da
            "follow_up": {"type": "boolean", "description": "A check-in Chronos is setting itself, not a "
                                                            "reminder the person asked for"},
            "timer": {"type": "boolean", "description": "A timer: when is how long ('10 minutes'), text is what it's for "
-                                                       "('pasta'), or just 'timer'"}},
-       "required": ["text", "when"]})
+                                                       "('pasta'), or just 'timer'"},
+           "wait_for": {"type": "string", "description": "For something that happens instead of a time: 'back' (they come back to "
+                        "the computer after being away), or 'app: NAME' (that app, or page in the browser, next comes to the front; "
+                        "its name as in its title bar: 'Visual Studio Code', not 'VS Code'). Leave out when, or give it too if it "
+                        "only counts from then ('when I sit down tomorrow': back, tomorrow at 5 am)"}},
+       "required": ["text"]})
 async def set_reminder(args):
     now = clock.now(TZ)
     kind = TIMER if args.get("timer") else FOLLOW_UP if args.get("follow_up") else "reminder"
     try:
         when, text, length = str(args.get("when") or ""), args.get("text", ""), 0
+        if args.get("wait_for"):
+            return _wait_for(args, kind, when, text, now)
+        if not when.strip():
+            raise ValueError("say when, or what to wait for")
         if kind == TIMER:
             if args.get("repeat"):
                 raise ValueError("a timer goes off once; for something that repeats, leave timer out")
@@ -153,7 +161,29 @@ async def set_reminder(args):
     return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.{where}")
 
 
+def _wait_for(args, kind, when, text, now):
+    """A reminder for when something happens (waiting.py)."""
+    what = waiting.parse(args["wait_for"])
+    if kind == TIMER or args.get("repeat"):
+        raise ValueError("one that waits for something goes off once, and isn't a timer")
+    if not computer.WINDOWS:
+        raise ValueError("only on Windows can I tell whether you're at the computer and what's in front; give it a time instead")
+    if what == waiting.BACK and not CFG.get("away_detection", True):
+        raise ValueError("noticing whether they're at the computer is switched off in Settings (away_detection); give it a time instead")
+    if what != waiting.BACK and (off := _switched_off("screen_access")):
+        return off
+    after = clock.parse_when(when, now) if when.strip() else None
+    if after is not None and after <= now:
+        raise ValueError("that time has already passed")
+    rem, created = STORE.add(text, (after or now) + waiting.GIVE_UP, now=now, kind=kind, wait_for=what, after=after)
+    return _text(f"{'Set' if created else 'Already had it'}: {'follow-up' if rem.kind == FOLLOW_UP else 'reminder'} #{rem.id} "
+                 f"'{rem.text}' {waiting.words(rem, now)}. It's said on the PC.")
+
+
 def _reminder_line(r, now) -> str:
+    if r.wait_for:
+        return (f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' {waiting.words(r, now)}"
+                f" (or {clock.spoken_when(r.due_dt.astimezone(TZ), now)}, if that hasn't happened)")
     left, at = clock.spoken_span((r.due_dt - now).total_seconds()), clock.spoken_when(r.due_dt.astimezone(TZ), now)
     if r.kind == FOCUS:
         return f"#{r.id} quiet time until {at.removeprefix('today at ')}, {left} left"

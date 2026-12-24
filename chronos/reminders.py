@@ -203,6 +203,12 @@ class Reminder:
     origin: str = ""
     device: int | None = None
     length: int = 0           # a timer or quiet time: how many seconds it was set for
+    # waits for something to happen (waiting.py): "back" or "app:NAME"; then
+    # due is when it stops waiting. after: it doesn't count before this time.
+    # ready: you've left, or that window isn't in front, so it can begin.
+    wait_for: str = ""
+    after: str = ""
+    ready: bool = False
 
     @property
     def due_dt(self) -> datetime:
@@ -215,6 +221,8 @@ class Reminder:
         if not isinstance(r.id, int) or not isinstance(r.text, str) or r.due_dt.tzinfo is None:
             raise ValueError("not a reminder")
         parse_recurrence(r.repeat)
+        if r.after and datetime.fromisoformat(r.after).tzinfo is None:
+            raise ValueError("not a reminder")
         return r
 
 
@@ -403,7 +411,8 @@ class ReminderStore(LockedJson):
 
     def add(self, text: str, due: datetime, repeat: str | None = None,
             now: datetime | None = None, kind: str = "reminder",
-            origin: str = "", device: int | None = None, length: int = 0) -> tuple[Reminder, bool]:
+            origin: str = "", device: int | None = None, length: int = 0,
+            wait_for: str = "", after: datetime | None = None) -> tuple[Reminder, bool]:
         """Returns (reminder, created). Asking twice for the same thing updates
         nothing and creates nothing: a model that wrongly thinks a call failed
         can't double-book you."""
@@ -423,14 +432,16 @@ class ReminderStore(LockedJson):
                 data["items"] = [d for d in data["items"] if d.get("kind") != FOCUS]
             for r in (self._good(Reminder.load, d) for d in data["items"]):
                 if r and r.text.lower() == text.lower() and r.repeat == repeat and (r.kind == TIMER) == (kind == TIMER) \
-                        and abs((r.due_dt - due).total_seconds()) < (5 if kind == TIMER else 60):
+                        and r.wait_for.lower() == wait_for.lower() \
+                        and (wait_for or abs((r.due_dt - due).total_seconds()) < (5 if kind == TIMER else 60)):
                     return r, False
             rem = Reminder(id=data["next_id"], text=text,
                            due=_iso(due, kind), repeat=repeat,
                            created=now.isoformat(timespec="seconds"),
                            kind=kind if kind in KINDS else "reminder", length=int(length),
                            origin="phone" if origin == "phone" else "",
-                           device=device if origin == "phone" else None)
+                           device=device if origin == "phone" else None,
+                           wait_for=wait_for, after=after.isoformat(timespec="seconds") if after else "")
             data["next_id"] += 1
             data["items"].append(asdict(rem))
             self._write(data)
@@ -450,6 +461,17 @@ class ReminderStore(LockedJson):
                 self._write(data)
             return gone
 
+    def mark(self, ready: set[int], happened: set[int], now: datetime) -> None:
+        """What some were waiting for can begin now, or has happened: those are due."""
+        with self._locked():
+            data = self._read()
+            for d in data["items"]:
+                if d.get("id") in happened and d.get("wait_for"):
+                    d.update(due=now.isoformat(timespec="seconds"), wait_for="", after="", ready=False)
+                elif d.get("id") in ready:
+                    d["ready"] = True
+            self._write(data)
+
     def change(self, rid: int, *, now: datetime, text: str | None = None, due: datetime | None = None,
                repeat: str | None = None, skip: bool = False, later: int = 0) -> Reminder | None:
         """Change one in place. `repeat`: None leaves it, "once" stops it
@@ -465,6 +487,11 @@ class ReminderStore(LockedJson):
                     r.text = " ".join(text.split())
                     if not r.text:
                         raise ValueError("a reminder needs some text")
+                if r.wait_for:
+                    if later or repeat is not None:
+                        raise ValueError("it waits for something to happen, once; give it a time first")
+                    if due is not None:
+                        r.wait_for, r.after, r.ready = "", "", False
                 if later:
                     due = (r.due_dt.astimezone(timezone.utc) + timedelta(seconds=later)).astimezone(now.tzinfo)
                     r.length += later if r.length else 0

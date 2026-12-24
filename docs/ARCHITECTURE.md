@@ -383,6 +383,13 @@ phrases in `console.py`. Claude is told that something was read out, not what it
 Claude as usual, and the app copies the card or answer when the turn has ended, so there's no
 clipboard tool that a web page could talk Claude into using.
 
+**Listening for an answer** (`listen_for_answers`, off unless you switch it on): in push to talk, when
+the voice has finished and the last thing said was a question, or a permission question waits,
+`Chronos._listen_for_answer` opens the microphone for `ANSWER_S`, with the same `turns.HandsFree` as the always-on
+modes, and closes it again. What's heard takes the same path (`_heard`, `_overheard`), so the
+stricter rules for a yes apply, and the spoken question says "Chronos, yes" when that's what it takes. The talk key, the
+phone and dictation end it at once.
+
 `computer.above_us` compares Windows' integrity levels, because Windows drops what an ordinary program types
 or clicks in an administrator's window and reports success.
 

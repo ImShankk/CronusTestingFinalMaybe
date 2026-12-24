@@ -43,6 +43,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 12: kept safe, and done your way** (below) |
 | Dec 2026 | **Phase 13: any day** (below) |
 | Dec 2026 | **Phase 14: your words, anywhere** (below) |
+| Dec 2026 | **Phase 15: just answer, and "when I'm back"** (below) |
 
 ### Phase 1: safety and updates
 
@@ -321,6 +322,18 @@ to confirm on the real PC: a second folder on a USB or network drive.
 
 Still to confirm on the real PC: how it feels in everyday apps (browser, Word, chats), and Shift with
 Right Ctrl on your keyboard.
+
+### Phase 15: just answer, and "when I'm back"
+
+| Problem | Now |
+|---|---|
+| In push to talk, a question from Chronos meant going back for the key | If you've switched it on, it listens for 8 seconds after asking, and shows it |
+| A reminder needed a time, and often there isn't one | "When I'm back", "next time I open Photoshop", "when I sit down tomorrow" |
+
+Turning music down while you talk was considered and left out: it can't be tested without real
+speakers, and a mistake would leave your volume down.
+
+Still to confirm on the real PC: answering without the key in a real room, and coming back from sleep.
 
 ## Next
 

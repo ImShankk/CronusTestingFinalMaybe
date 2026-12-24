@@ -313,6 +313,11 @@ class Mouth:
             self.bus.set_voice(True)
             self._text_q.put((self._gen, text, begin))
 
+    def tail(self) -> float:
+        """How long after it has finished the last of it can still be heard:
+        what's in the sound card, and the room."""
+        return float(getattr(self._stream, "latency", 0) or 0) + .1
+
     def ring(self) -> None:
         """Two soft bell notes, three times, in turn with what's being said. For a timer."""
         with self._plock:

@@ -42,7 +42,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from chronos import (about, activity, approvals, backup, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
-                     tailscale, tasks, update, watch, words)
+                     tailscale, tasks, update, waiting, watch, words)
 from chronos.config import STATE_DIR, save_key
 
 LOG_FILE = STATE_DIR / "chronos.log"
@@ -59,6 +59,7 @@ SETTINGS = {
     "ptt_key": ("text", None, "Talk key", "restart"),
     "draw_to_ask": ("bool", None, "Hold the talk key and draw a box with the mouse to ask about that part of the screen", "live"),
     "tap_to_type": ("bool", None, "Tap the talk key twice to type, along with whatever you've selected", "live"),
+    "listen_for_answers": ("bool", None, "In push to talk, listen for 8 seconds after I ask you something", "live"),
     "dictate": ("bool", None, "Hold Shift with the talk key to have what you say typed where the cursor is", "live"),
     "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
     "thinking_tick": ("bool", None, "Tick while thinking", "live"),
@@ -622,7 +623,8 @@ class DesktopApi:
             app._tidied = 0.0            # at the next quiet moment, not half a day from now
             return True
         if key in ("talk_over", "search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
-                   "computer_control", "screen_access", "heads_ups", "day_start", "backup_dir", "draw_to_ask", "tap_to_type", "dictate"):
+                   "computer_control", "screen_access", "heads_ups", "day_start", "backup_dir", "draw_to_ask", "tap_to_type", "dictate",
+                   "listen_for_answers"):
             return True                  # read fresh from cfg each time
         return False
 
@@ -642,6 +644,8 @@ class DesktopApi:
             d["due_local"] = due.strftime("%a %d %b, %H:%M")
             d["due_edit"] = due.strftime("%Y-%m-%dT%H:%M")
             d["when"], d["at"] = clock.spoken_when(due, self.app.now()), due.timestamp()
+            if r.wait_for:
+                d["when"], d["due_local"] = waiting.words(r, self.app.now()), f"or {due:%a} {due.day} {due:%b}, if that hasn't happened"
             d["repeats"] = routines.describe_repeat(r.repeat) if r.repeat else ""
         except Exception:
             pass

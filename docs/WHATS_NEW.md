@@ -4,6 +4,10 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Just answer, and "when I'm back"
+- "Remind me when I'm back to take the washing out", "next time I open Photoshop remind me to export the poster", "when I sit down tomorrow": reminders can wait for something to happen instead of a time.
+- In push to talk I can listen for a few seconds after I've asked you something, so you just answer. It's off until you say "listen for my answers" or switch it on in Settings, and the face shows when I'm listening.
+
 ## 24 December 2026: Your words, anywhere
 - Hold Shift with the talk key and speak: what you say is typed where the cursor is, in any app. It's worked out on this PC and doesn't go to Claude.
 - "Read this to me" reads out what you've selected, in my voice. Say "stop" whenever you like.

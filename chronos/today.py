@@ -59,7 +59,7 @@ def compose(now: datetime, *, events=(), reminders=(), lists=(), hello: str = ""
         seen.add((e.title.lower(), start))                          # the same thing in two calendars is one thing
         (whole if e.all_day or start.date() < now.date() else timed).append((start, end, e, where))
     mine: list[tuple[datetime, Reminder]] = [(r.due_dt.astimezone(tz), r) for r in reminders
-                                             if r.kind in ("reminder", FOLLOW_UP) and now <= r.due_dt < midnight]
+                                             if r.kind in ("reminder", FOLLOW_UP) and not r.wait_for and now <= r.due_dt < midnight]
     todo = next((x for x in lists if x["name"].lower() in TODO), None)
     left = [t["text"] for t in todo["things"] if not t["done"]] if todo else []
     if not (timed or whole or mine or left):

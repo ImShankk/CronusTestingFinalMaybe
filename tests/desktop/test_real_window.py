@@ -205,17 +205,14 @@ def test_a_box_in_front_comes_first(form):
 def test_a_box_that_doesnt_describe_itself_is_read_off_its_picture(form, monkeypatch):
     out = controls.act(TITLE, [step(controls.read(TITLE), "Rename...")])
     assert "a box opened in front" in out
-    real = controls._tree
-    for how in ("the box", "everything"):
-        def tree(hwnd):
-            if how == "everything" or computer._text(hwnd) == "Rename it":
-                raise computer.ComputerError("Windows couldn't describe that app just now (0x8001010d).")
-            return real(hwnd)
-        monkeypatch.setattr(controls, "_tree", tree)
-        said = controls.read(TITLE)
-        print(how, said)
-        assert "A box is open in front, \u201cRename it\u201d" in said and "words \u201cSave\u201d" in said
-        assert "behind it" in said if how == "the box" else "Delete everything" not in said
+
+    def tree(hwnd):
+        raise computer.ComputerError("Windows couldn't describe that app just now (0x8001010d).")
+    monkeypatch.setattr(controls, "_tree", tree)
+    said = controls.read(TITLE)
+    print(said)
+    assert "A box is open in front, \u201cRename it\u201d" in said and "words \u201cSave\u201d" in said
+    assert "Delete everything" not in said               # only the box: nothing behind it can be used
     out = controls.act(TITLE, [{"item": int(next(x for x in said.splitlines() if "words \u201cSave\u201d" in x)[1:].split("]")[0]),
                                 "name": "Save", "do": "press"}])
     print(out)

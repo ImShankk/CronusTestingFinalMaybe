@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
+from chronos import (about, activity, approvals, calendars, clock, earlier, files, forget, health, history, keys, memory, plan, qr, review, routines,
                      tailscale, tasks, update, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -253,6 +253,8 @@ class DesktopApi:
             return self._phone()
         if path == "/api/health":
             return self._health()
+        if path == "/api/news":
+            return {"unseen": about.unseen(), "all": about.entries()}
         if path == "/api/activity":
             n = min(int(q.get("lines", 300)), 2000)
             try:
@@ -269,6 +271,14 @@ class DesktopApi:
             return self._phone_post(path, data)
         if path.startswith("/api/watch/"):
             return self._watch_post(path, data)
+        if path == "/api/news/seen":
+            about.seen()
+            return {}
+        if path == "/api/update/now":
+            if not update.ask():
+                raise ApiError(409, "only the desktop app updates Chronos; open it from the shortcut")
+            activity.record("update", event="asked for", by="app")
+            return {}
         if path == "/api/reminders/cancel":
             r = app.store.cancel(int(data.get("id", 0)))
             if r is None:
@@ -616,7 +626,10 @@ class DesktopApi:
              "reminders": len(app.store.all()), "routines": len(app.routines.all())}
         rec = update.record()
         h["update"] = {"version": self._version(), "status": rec.get("status") or "", "why": rec.get("why") or "",
-                       "checked": rec.get("checked"), "on": bool(app.cfg.get("auto_update", True))}
+                       "checked": rec.get("checked"), "on": bool(app.cfg.get("auto_update", True)),
+                       "held": rec.get("held"), "way": update.in_the_way(rec), "kept": "" if rec.get("settled") else rec.get("kept") or "",
+                       "together": bool(rec.get("together")),
+                       "reopen": rec.get("status") == "trying" and bool(rec.get("shell")) and str(rec.get("to"))[:7] == self._version()}
         try:
             h["memory"] = self.index.stats()
         except Exception as e:

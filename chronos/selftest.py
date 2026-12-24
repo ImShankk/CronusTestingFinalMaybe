@@ -22,6 +22,7 @@ ALWAYS_ASKED = [
     ("mcp__claude_ai_Gmail__send_message", {}), ("mcp__chronos__type_text", {}), ("mcp__chronos__click", {}),
     ("mcp__chronos__press_keys", {}), ("mcp__chronos__create_routine", {}), ("mcp__chronos__use_window", {}),
     ("mcp__chronos__move_files", {}), ("mcp__chronos__forget", {}), ("mcp__chronos__put_back_forgotten", {}),
+    ("mcp__chronos__update_chronos", {}),
     ("SomeToolNobodyHeardOf", {}),
     ("Read", {"file_path": "~/.ssh/id_rsa"}), ("WebFetch", {"url": "http://127.0.0.1:8790/"}),
 ]

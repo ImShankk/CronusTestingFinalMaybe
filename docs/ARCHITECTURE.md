@@ -343,6 +343,7 @@ the app's memory.
 | `reminders.json`, `routines.json`, `tasks.json`, `moves.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
 | `watch.json` (holds the calendars' private addresses, so it's guarded like `phone.json`) | `LockedJson` | the same |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
+| `news.json` | `about.py`: the newest entry of `docs/WHATS_NEW.md` you've seen | the last three are shown again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |
 | `learned.jsonl` | `review.py`: how each remembered line was learned (fingerprints, not words) | the bad line is skipped |
@@ -357,10 +358,12 @@ no sense is skipped and left in place.
 ## Updates
 
 ```
-every 20 min ─ new version? ─ tests passed on GitHub? ─ no local edits? ─ take it
+every 20 min ─ new version? ─ tests passed on GitHub? ─ edits here? ─ take it
+                                                          ├ other files, or other lines: both, with a copy on kept/<date>
+                                                          └ the same lines, or commits: wait and say so
    ─ install packages ─ self-test in another process ─ wait for 3 quiet minutes
    ─ restart the engine silently ─ up for 3 minutes? ─ keep it
-any "no" after taking it ─ git reset --keep to the last good version, skip this one
+any "no" after taking it ─ back to the last good version and your edits, skip this one
 ```
 
 - `state/update.json` records what's being tried and what to go back to. A
@@ -369,7 +372,16 @@ any "no" after taking it ─ git reset --keep to the last good version, skip thi
 - When the desktop app's own files changed, only an app running them can
   confirm the update. A version that's launched three times without staying up is
   undone at the next launch.
-- `git reset --keep` refuses if it would lose an edit of yours.
+- Edits of yours are never lost: a snapshot of the folder is committed to a `kept/`
+  branch through an index of its own, so git's staging area and your files aren't
+  touched, and only then are the files changed, all of them or none. What counts as
+  an edit is anything no version on GitHub had. `git merge-tree` does the merging
+  (git 2.38 or newer; with an older one it waits instead).
+- The engine asks for an update by leaving `state/update.ask`; the desktop app, the
+  only one that updates, looks for it every second.
+- After an update of its own files, the app starts its successor and stays for
+  half a minute to see it stand. Everything the app starts dies with it (a Windows
+  job object); the successor is started outside of that.
 - Pushing to `main` is what ships. Push to another branch first and let the
   tests run there.
 

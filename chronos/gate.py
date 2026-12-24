@@ -292,6 +292,11 @@ def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
         return forget.phrase(ti, after)
     if name == "put_back_forgotten":
         return forget.back_phrase()
+    if name == "update_chronos":
+        from chronos import update
+        way = update.in_the_way(update.record())
+        return ("update myself now" + (", and put your own changes here on a branch" if way else ""),
+                f"The newest version from GitHub, if it passed its tests. {way[:1].upper() + way[1:] + ': they are kept on a branch.' if way else ''}".strip())
     if name == "use_window":
         return controls.phrase(ti, after)
     if name == "move_files":

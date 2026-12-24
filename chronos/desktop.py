@@ -32,6 +32,8 @@ from chronos.config import FACE_DIR, ROOT, STATE_DIR, load
 from chronos.log import log
 
 QUIET_FOR_S = 180                 # leave this much peace before restarting for an update
+STAND_UP_S = 30                   # a new version of the app that lives this long can start
+AWAY_S = 600                      # nobody has touched the PC for this long
 COME_UP_S = 900                   # a new version may have to download a model first
 PREFS_FILE = STATE_DIR / "desktop.json"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -158,9 +160,11 @@ class SingleInstance:
         self._mutex = k.CreateMutexW(None, False, f"Local\\{name}")
         self.first = ctypes.GetLastError() != 183            # ERROR_ALREADY_EXISTS
         self._event = k.CreateEventW(None, False, False, f"Local\\{name}Show")
+        self._released = False
 
     def release(self) -> None:
         """Let a fresh copy of the app (after an update) be the first one."""
+        self._released = True
         self._k.CloseHandle(ctypes.c_void_p(self._mutex))
 
     def signal_show(self) -> None:
@@ -168,9 +172,10 @@ class SingleInstance:
 
     def on_show(self, callback) -> None:
         def wait():
-            while True:
-                if self._k.WaitForSingleObject(ctypes.c_void_p(self._event), 0xFFFFFFFF) == 0:
-                    callback()
+            while self._k.WaitForSingleObject(ctypes.c_void_p(self._event), 0xFFFFFFFF) == 0:
+                if self._released:
+                    return self.signal_show()                # meant for the copy that took over
+                callback()
         threading.Thread(target=wait, name="desktop-show", daemon=True).start()
 
 
@@ -191,6 +196,11 @@ def _kill_on_close_job():
     k = ctypes.windll.kernel32
     k.CreateJobObjectW.restype = ctypes.c_void_p
     job = k.CreateJobObjectW(None, None)
+    _limit(job, 0x2000)                                       # KILL_ON_JOB_CLOSE
+    return job
+
+
+def _limit(job, flags: int) -> bool:
 
     class LIMIT(ctypes.Structure):
         _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
@@ -208,9 +218,8 @@ def _kill_on_close_job():
                     ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
     info = EXT()
-    info.Basic.LimitFlags = 0x2000                            # KILL_ON_JOB_CLOSE
-    k.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(info), ctypes.sizeof(info))
-    return job
+    info.Basic.LimitFlags = flags
+    return bool(ctypes.windll.kernel32.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(info), ctypes.sizeof(info)))
 
 
 # ---- the engine --------------------------------------------------------------
@@ -365,6 +374,10 @@ class Shell:
         self.version = ""               # the version this app itself is running
         self._probation = 0             # which new version is being watched (0: none)
         self._probation_crashes = 0
+        self._reopen_due = False        # the app's own half of an update is still to start
+        self.opens_again = ""           # quitting to start again: which window to show ("companion", "main", "tray")
+        self.first = os.environ.pop("CHRONOS_SHOW", "")          # ...and what the one before this one said
+        self._job = None
 
     # pages call these through window.pywebview.api
     def api_for(self, role: str):
@@ -419,7 +432,7 @@ class Shell:
     def make_windows(self) -> None:
         import webview
         x, y = _pair(self.prefs.get("companion_pos")) or (None, None)
-        hidden = self.background
+        hidden = self.background or self.first == "main"
         self.companion = webview.create_window(
             "Chronos", self.engine.page("?view=companion"), js_api=self.api_for("companion"),
             width=self.COMPANION[0], height=self.COMPANION[1], x=x, y=y, frameless=True, easy_drag=False,
@@ -433,6 +446,14 @@ class Shell:
             w.events.before_show += (lambda win=w: self._made(win))
         self.companion.events.moved += self._companion_moved
         self.main.events.resized += self._main_resized
+
+    def _here_again(self) -> None:
+        """Opened by itself, on a new version: as it was before, without a word but this."""
+        if self.first == "main" and self.companion.events.shown.wait(30):
+            self.show_main()
+        if self.first:
+            from chronos import update
+            self.notify("Chronos updated itself." + update.your_changes(update.record()))
 
     def _made(self, win) -> None:
         """The window is there but hasn't been seen yet. (On the windows' own thread.)"""
@@ -601,7 +622,7 @@ class Shell:
         except Exception as e:
             log(f"[desktop] {e!r}")
         if stop_engine:
-            self.engine.stop()
+            self.engine.stop(quiet=bool(self.opens_again))
         for w in (self.main, self.companion):
             try:
                 if w:
@@ -615,12 +636,26 @@ class Shell:
             pass
 
     # ---- updates ----------------------------------------------------------------
-    def _engine_idle(self) -> bool:
+    def _wait_for_a_check(self) -> bool:
+        """Until the next one is due, or you ask for it. True: you did."""
+        from chronos import update
+        end, look = time.monotonic() + update.CHECK_EVERY_S, 0.0
+        while not self.quitting and time.monotonic() < end:
+            if update.asked():
+                return True
+            if self._reopen_due and time.monotonic() > look:
+                look = time.monotonic() + 10
+                if self._unused():
+                    self.reopen()
+            self._sleep(1)
+        return False
+
+    def _engine_idle(self, quiet_s: float = QUIET_FOR_S) -> bool:
         """Nothing going on, and nothing has been for a few minutes (a pause
         between two things you say isn't the end of the conversation)."""
         s = self.engine.state()
         return bool(s and s.get("state") == "idle" and not s.get("pending") and not s.get("activity")
-                    and float(s.get("quiet_s") or 0) >= QUIET_FOR_S)
+                    and float(s.get("quiet_s") or 0) >= quiet_s)
 
     def _update_loop(self) -> None:
         while not self.quitting:
@@ -633,26 +668,64 @@ class Shell:
         """Every 20 minutes: anything new on GitHub, and does it work? Then
         restart the engine into it at the next quiet moment, without a sound."""
         from chronos import update
-        self._sleep(update.CHECK_EVERY_S)
-        if self.quitting or self._probation or not load().get("auto_update", True):
+        asked = self._wait_for_a_check()
+        if self.quitting:
             return
-        r = update.check_and_pull()
+        if self._probation or not (asked or load().get("auto_update", True)):
+            if asked:
+                self.notify("The last update is still being tried. Ask me again in a few minutes.")
+            return
+        r = update.take() if asked else update.check_and_pull()
         if not r.get("updated"):
+            if asked and self._reopen_due:
+                return self.reopen()
+            if asked:
+                self.notify(f"No update: {r['why']}.")
             return
         r = update.apply(r)
         if not r.get("updated"):
-            if r.get("undone"):
+            if r.get("undone") or asked:
                 self.notify("An update didn't pass its checks here, so I kept the version that works.")
             return
-        while not self.quitting and not self._engine_idle():
-            self._sleep(10)
+        while not self.quitting and not self._engine_idle(5 if asked else QUIET_FOR_S):
+            asked = asked or update.asked()
+            self._sleep(1 if asked else 10)
         if self.quitting:
             return
+        if r.get("shell") and asked:
+            return self.reopen()
         log(f"[desktop] updated to {r['to']}; restarting the engine")
         self.watch_new_version()
         self.engine.restart(quiet=True)
-        self.notify("Chronos updated. Quit and reopen it to finish the update." if r.get("shell") else
-                    "Chronos updated itself.")
+        self._reopen_due = bool(r.get("shell"))
+        self.notify("Chronos updated itself." + update.your_changes(r)
+                    + (" The rest follows when you're not using it." if self._reopen_due else ""))
+
+    def _in_sight(self) -> str:
+        """Which window is open: "main", "companion" or, with neither, "tray"."""
+        for name in ("main", "companion"):
+            w = getattr(self, name)
+            try:
+                if w is not None and w.native is not None and bool(w.native.Visible):
+                    return name
+            except Exception:
+                continue
+        return "tray"
+
+    def _unused(self) -> bool:
+        """Nobody would notice the app closing and opening again: it's only in
+        the tray, or there's just the companion and nobody at the PC. The big
+        window may have something half-typed in it, so that has to be closed."""
+        from chronos import presence
+        shows = self._in_sight()
+        return (not self._probation and self._engine_idle()
+                and (shows == "tray" or shows == "companion" and (presence.idle_seconds() or 0) > AWAY_S))
+
+    def reopen(self) -> None:
+        """Close and start again, on the new version of the app itself."""
+        self.opens_again = self._in_sight()
+        log(f"[desktop] opening again, on the new version ({self.opens_again})")
+        self.quit()
 
     def _sleep(self, seconds: float) -> None:
         end = time.monotonic() + seconds
@@ -690,7 +763,7 @@ class Shell:
         from chronos import update
         if not self._probation or self.quitting:
             return
-        self._probation = 0
+        self._probation, self._reopen_due = 0, False
         if update.undo(why):
             self.engine.restart(quiet=True)
             self.notify("An update didn't work, so I went back to the version before it.")
@@ -702,29 +775,44 @@ class Shell:
         import webview
         if sys.platform == "win32":
             self._job = join_kill_on_close_job()
-        self.engine.start()
+        self.engine.start(quiet=bool(self.first))
         self.make_windows()
         self.make_tray()
         threading.Thread(target=self._update_loop, name="desktop-update", daemon=True).start()
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        webview.start(gui="edgechromium", private_mode=True, debug=bool(os.environ.get("CHRONOS_DEBUG")))
+        webview.start(self._here_again, gui="edgechromium", private_mode=True, debug=bool(os.environ.get("CHRONOS_DEBUG")))
         self.quit()                      # the last window closed some other way
         return 0
 
 
-def _hand_over(background: bool) -> int:
+def _hand_over(background: bool, shows: str = "", job=None) -> int:
     """Start the app again on the new code, and stay long enough to see it
-    stand up. If it falls over straight away, go back and start the old one."""
+    stand up. If it falls over straight away, go back and start the old one.
+    `shows`: it was open already, with this in sight. `job`: what makes sure
+    that everything this app started ends with it; its successor mustn't."""
     from chronos import update
-    args = [pythonw(), "-m", "chronos", "desktop"] + (["--background"] if background else [])
-    env = dict(os.environ, CHRONOS_JUST_UPDATED="1")
-    proc = subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True)
+    args = [pythonw(), "-m", "chronos", "desktop"] + (["--background"] if background or shows == "tray" else [])
+    env = dict(os.environ, CHRONOS_JUST_UPDATED="1", CHRONOS_SHOW=shows)
+
+    def start():
+        if job is None:
+            return subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True), True
+        try:
+            _limit(job, 0x2000 | 0x800)                       # ...and BREAKAWAY_OK, from here on
+            return subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True,
+                                    creationflags=0x01000000), True         # CREATE_BREAKAWAY_FROM_JOB
+        except OSError as e:                                  # whatever started this app won't have it
+            log(f"[desktop] the new app can't stand on its own ({e!r}), so this one stays behind it")
+            return subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True), False
+    proc, alone = start()
     try:
-        code = proc.wait(30)
+        code = proc.wait(STAND_UP_S if alone else None)
     except subprocess.TimeoutExpired:
         return 0
     if code != 0 and update.undo(f"the app closed straight away (exit code {code})"):
-        subprocess.Popen(args, cwd=str(ROOT), env=env, close_fds=True)
+        proc, alone = start()
+        if not alone:
+            proc.wait()
     return 0
 
 
@@ -756,4 +844,8 @@ def run(background: bool = False) -> int:
     shell.version = update.version()
     inst.on_show(lambda: (shell.show_companion(), shell.show_main()))
     shell.watch_new_version()
-    return shell.run()
+    code = shell.run()
+    if shell.opens_again:
+        inst.release()
+        return _hand_over(False, shell.opens_again, shell._job)
+    return code

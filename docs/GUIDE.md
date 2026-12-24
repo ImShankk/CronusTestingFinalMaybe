@@ -1,0 +1,24 @@
+# How to use Chronos
+
+Short on purpose: Chronos reads all of this when you ask it how something
+works. The longer story is in the [README](../README.md).
+
+- **Talking:** hold Right Ctrl, speak, let go. Press it while Chronos talks to cut in. "Wake word mode" listens for "Hey Chronos" (follow-ups within 20 seconds need no name), "hands free" acts on everything it hears, "push to talk" goes back. You can also type, in the companion or on the Conversation page.
+- **Interrupting:** with the microphone always on, just talk over it. It needs about three seconds of its own voice first, to tell it from yours; Health shows when it's ready. "Stop", Esc, the talk key and the Stop button always work.
+- **It doesn't hear me:** Settings › Microphone device picks the microphone (blank is the Windows default), and Health › Ears shows what's in use. In push to talk it only listens while the key is held. For names it gets wrong, say how one is said ("it's pronounced shi-vawn") or add it under Settings › Names and words to know.
+- **Its voice:** the Voice page. Try plays a voice, Use keeps it, and the Rate slider changes how fast it talks.
+- **The windows:** ⤢ on the companion or a click on the tray icon opens the full window. Closing or hiding a window leaves Chronos running in the tray. Drag the companion by its dial. To quit: Quit Chronos in the tray menu, or say "goodbye Chronos". Start with Windows: Launch at login, in the tray menu or Settings.
+- **Reminders:** "remind me at 5:30 to call Mom", "every weekday at 9", "on the last day of every month". When one goes off: "snooze", "again in ten minutes", or the buttons. "Skip tomorrow's", "move the dentist one to Thursday". The Reminders page lists and changes them.
+- **Bigger jobs:** ask for something with several parts and it becomes a task that runs in the background while you talk. The Tasks page shows its plan. "Cancel the task" stops it.
+- **Routines:** things done on a schedule or when a file lands in a folder: "give me a morning briefing every weekday at 7", "when a PDF lands in Downloads, tell me what it is". Setting one up is always asked. Pause or delete them on the Routines page.
+- **Heads-ups:** what Chronos brings up by itself: calendar changes and clashes, disk space, a failing drive, memory, heat, your Claude plan, a waiting update. The Heads-ups page has quiet hours, how many a day, which kinds, and where to add a calendar's private address. "Leave me alone until three" works too.
+- **Memory:** notes in the vault folder, yours to read and edit on the Memory page. Review shows what's new or doubtful. "Forget everything about..." or the Forget tab deletes it everywhere, after showing you what goes, and it can be put back for 7 days. A note's earlier versions are kept for a month.
+- **Working the PC:** opens apps, files and pages, arranges windows, plays and pauses music, sets the volume, reads what's in a window, presses buttons and fills in fields, looks at the screen when asked. "Organise my downloads" shows a plan first; "put them back" undoes it. Switches for all of this are in Settings.
+- **Permission:** looking never asks. Ordinary changes ask, unless you say "stop asking for permission", then "confirm"; "start asking again" undoes that. Deleting, installing, sending, typing into other apps, pressing their buttons and system settings are asked every time, and that can't be switched off. With the microphone always on, a high-risk yes needs the name: "Chronos, yes". What was asked and done is on the Activity page.
+- **Phone:** the Phone page. Install Tailscale on the PC and the iPhone with the same account, press Turn on phone access, then Pair a phone and point the camera at the code. In Safari: Share › Add to Home Screen, open it from there, then ⋯ › Notifications › Turn on. The PC has to be on. Lost the phone? Phone › Unpair.
+- **Gmail, Calendar, Drive and others:** they come from your Claude account. Connect them at claude.ai, under Connectors, then Restart engine in the tray menu. If one stops working, connecting it again there usually fixes it.
+- **Your Chrome:** switch on Settings › Let Chronos use your Chrome, and install the Claude in Chrome extension.
+- **Thinking harder, starting fresh:** "think harder" and "quick mode"; "clear the session" for a new conversation, "compact the session" to shorten a long one.
+- **Updates:** by themselves, at a quiet moment, and only versions that passed their tests. Health › Updates shows how it stands and has a button to look now; "update yourself" does the same. A version that doesn't work here is undone by itself.
+- **Something's wrong:** the Health page first. Restart engine in the tray menu is the quickest fix. `chronos.bat doctor` checks every part and says what to do.
+- **What it sends:** listening and speaking happen on this PC, and sound is never kept or sent. The words, and what it reads to answer you, go to Claude.

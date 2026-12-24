@@ -39,6 +39,7 @@ from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone,
                      plan, presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
+from chronos import update
 from chronos.brain import Brain, one_turn, saved_session, trouble
 from chronos.bus import Bus
 from chronos.config import STATE_DIR, WORKER_DISCIPLINE, save_key
@@ -152,6 +153,8 @@ TOOL_LABELS = {
     "mcp__chronos__computer_health": "checking your PC",
     "mcp__chronos__heads_ups": "changing what I bring up",
     "mcp__chronos__learn_word": "learning a word",
+    "mcp__chronos__about_chronos": "looking at its own guide",
+    "mcp__chronos__update_chronos": "updating itself",
 }
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
@@ -1284,9 +1287,9 @@ class Chronos:
                 continue
             try:
                 await asyncio.to_thread(self.watcher.tick, self.now(), time.monotonic())
-                out = plan.nearly_out(self.now())
-                if out:
-                    await asyncio.to_thread(self.heads.pc, out, set(), time.time())
+                held = await asyncio.to_thread(update.waiting, time.time())
+                self.bus.set_info(update=bool(update.record().get("held")))
+                await asyncio.to_thread(self.heads.pc, plan.nearly_out(self.now()) + held, set() if held else {"update:"}, time.time())
             except Exception as e:
                 log(f"[watch] tick failed: {e!r}")
 

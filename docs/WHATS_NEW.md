@@ -1,0 +1,21 @@
+# What's new in Chronos
+
+Newest first, in plain words. The app shows what came with an update (on the
+Conversation page, until you press **Got it**, and on the Health page), and
+Chronos reads it when you ask "what's new?".
+
+## 24 December 2026: Updates that arrive
+- Updates come in even if you've changed one of my files, and your change stays. If we both changed the same lines, I wait and tell you; Health has a button that keeps yours and updates.
+- Say "update yourself", or press the button on the Health page, to get the newest version now.
+- Ask "what's new?", "are you up to date?" or "how do I change your voice?" and I look it up.
+
+## 24 December 2026: Listening that keeps up
+- With the microphone always on, I no longer fall behind when the PC is busy, so talking over me works at once.
+- If the sound card hiccups just as you say something short like "stop", I still hear it.
+
+## 23 December 2026: A pass over everything
+- When a reminder goes off, tap 10 min, 1 hour, Tomorrow or Done, on the PC or the phone, or say "snooze".
+- Reminders can be moved, reworded or skipped once: "move the dentist one to Thursday", "skip tomorrow's".
+- Tell me once how a name is said ("it's pronounced shi-vawn") and I say it and hear it that way.
+- Every note keeps what it said before each change for a month: Memory, then Earlier versions.
+- A warning when your Claude plan is nearly used up.

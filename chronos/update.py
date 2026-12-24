@@ -6,16 +6,22 @@ earns it:
 
   1. GitHub's own test run for that version must have passed. (If there's no
      result to be had, it waits two hours, then relies on the steps below.)
-  2. This folder must have no edits of its own. It is only ever fast-forwarded:
-     never a merge, never a rewrite, and local work is left exactly as it is.
+  2. Changes of your own in this folder stay in it. If the new version leaves
+     those files alone, it goes in around them; if it changes other lines in
+     them, both are put together, with a copy of yours on a branch,
+     kept/<date>. (Only once you've left the files alone for an hour.) If you
+     both changed the same lines, or you've committed something, nothing
+     happens: the update waits (`held`) and Chronos says so. "Update anyway"
+     (`take`) then keeps yours on such a branch and takes the new version.
   3. New packages install, if requirements.txt changed.
   4. The new code passes a self-test here, in a separate process, before
      anything restarts.
   5. The engine is restarted, silently, once you've been quiet for a few
      minutes, and has to come up and stay up.
 
-If 3, 4 or 5 fails, Chronos goes back to the version that worked, says so,
-and doesn't try that version again. state/update.json keeps the record.
+If 3, 4 or 5 fails, Chronos goes back to the version that worked, with your
+changes as they were, says so, and doesn't try that version again.
+state/update.json keeps the record.
 
 Switch it off with "auto_update": false in chronos.json.
 """
@@ -40,6 +46,8 @@ CHECK_EVERY_S = 20 * 60
 NO_RESULT_WAIT_S = 2 * 3600        # how long to wait for a test result that may never come
 PROBATION_S = 180                  # a new version has to stay up this long to be kept
 MAX_STARTS = 3                     # launches it gets before Chronos goes back
+HELD_S = 3 * 3600                  # an update held up by your own changes this long is worth a word
+LEFT_ALONE_S = 3600                # files you've changed yourself: not while you may still be at it
 # Files the desktop shell itself has loaded: a change to these needs the
 # whole app restarted, not just the engine.
 SHELL_FILES = ("chronos/desktop.py", "chronos/__main__.py", "chronos/config.py", "chronos/log.py",
@@ -54,7 +62,9 @@ def _record_file(root: Path) -> Path:
 
 def record(root: Path = ROOT) -> dict:
     """{"status": "trying" | "good" | "undone", "from", "to", "starts", "shell",
-    "bad": [versions that failed here], "seen": {version: first seen}, "checked", "why"}"""
+    "bad": [versions that failed here], "seen": {version: first seen}, "checked", "why",
+    "held": {"to", "files", "commits", "behind"} while your own changes are in the way,
+    "kept", "left": the branch they were kept on, and the files as they were left}"""
     try:
         data = json.loads(_record_file(root).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -75,12 +85,20 @@ def _note(root: Path, **changes) -> dict:
     return data
 
 
-def _git(*args: str, root: Path = ROOT, timeout: float = 60) -> tuple[int, str]:
+def _tell(root: Path, event: str, **more) -> None:
+    """...and on the Activity page."""
+    if root == ROOT:
+        from chronos import activity
+        activity.record("update", event=event, **more)
+
+
+def _git(*args: str, root: Path = ROOT, timeout: float = 60, env: dict | None = None) -> tuple[int, str]:
     git = shutil.which("git")
     if not git:
         return 127, "git isn't installed"
     try:
         p = subprocess.run([git, "-C", str(root), *args], capture_output=True, text=True, timeout=timeout,
+                           encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return p.returncode, (p.stdout or p.stderr or "").strip()
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -121,17 +139,134 @@ def test_result(url: str, version: str, timeout: float = 10) -> str:
     return "passed" if all(r.get("status") == "completed" for r in runs) else "waiting"
 
 
+# ---- changes of your own -----------------------------------------------------------------
+def _names(*args: str, root: Path) -> list[str]:
+    code, out = _git(*args, "-z", root=root)
+    return [n for n in out.split("\0") if n] if code == 0 else []
+
+
+def _busy(root: Path) -> bool:
+    """You're in the middle of a merge or the like."""
+    code, folder = _git("rev-parse", "--absolute-git-dir", root=root)
+    return code != 0 or any((Path(folder) / n).exists() for n in
+                            ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "index.lock"))
+
+
+def _yours(root: Path, up: str) -> dict:
+    """What this folder has that no version on GitHub had: {"commits": how
+    many, "files": [...], "clash": [those the new version changes too]}."""
+    base = _git("merge-base", "HEAD", up, root=root)[1]
+    files = _names("diff", "--name-only", base, root=root)
+    theirs = set(_names("diff", "--name-only", base, up, root=root))
+    clash = [f for f in files if f in theirs]
+    new = _names("diff", "--name-only", "--diff-filter=A", base, up, root=root)      # a file of yours git doesn't know...
+    clash += [f for f in new if f not in clash and (root / f).exists()]              # ...where a new one is to go
+    commits = _git("rev-list", "--count", f"{up}..HEAD", root=root)[1]
+    return {"commits": int(commits) if commits.isdigit() else 0, "files": files, "clash": clash}
+
+
+def _snapshot(root: Path, also: list[str] = ()) -> str | None:
+    """A commit holding this folder exactly as it is now, without touching
+    it: your commits, your edits, and `also` (files git doesn't know)."""
+    folder = Path(_git("rev-parse", "--absolute-git-dir", root=root)[1])
+    index = folder / "chronos-index"
+    env = {"GIT_INDEX_FILE": str(index)}
+    try:
+        shutil.copyfile(folder / "index", index)
+        when = _git("log", "-1", "--format=%cI", root=root)[1]                       # (the same folder gives the same commit)
+        for args in (["add", "-u"], *([["add", "-f", "--", *also]] if also else [])):
+            code, out = _git(*args, root=root, env=env)
+            if code != 0:
+                raise OSError(out[:200])
+        code, tree = _git("write-tree", root=root, env=env)
+        if code != 0:
+            raise OSError(tree[:200])
+        who = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER") for k, v in
+               (("NAME", "Chronos"), ("EMAIL", "chronos@localhost"), ("DATE", when))}
+        code, commit = _git("commit-tree", tree, "-p", "HEAD", "-m", "Your changes, kept by Chronos before an update",
+                            root=root, env=who)
+        if code != 0:
+            raise OSError(commit[:200])
+        return commit
+    except OSError as e:
+        log(f"[update] couldn't keep your changes: {e}")
+        return None
+    finally:
+        try:
+            index.unlink()
+        except OSError:
+            pass
+
+
+def _tree(what: str, root: Path) -> str:
+    return _git("rev-parse", f"{what}^{{tree}}", root=root)[1]
+
+
+def _together(root: Path, up: str, mine: str) -> str | None:
+    """The new version with your changes in it (a tree), or None if both
+    change the same lines."""
+    code, out = _git("merge-tree", "--write-tree", up, mine, root=root)
+    first = out.split("\n")[0].strip()
+    return first if code == 0 and re.fullmatch(r"[0-9a-f]{40,64}", first) else None
+
+
+def _keep_branch(root: Path, commit: str, now: float) -> str | None:
+    """kept/2026-12-24-2215, and so on."""
+    name = time.strftime("kept/%Y-%m-%d-%H%M", time.localtime(now))
+    for n in ("", *(f"-{k}" for k in range(2, 20))):
+        code, there = _git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}{n}", root=root)
+        if code == 0 and there == commit:
+            return name + n
+        if code != 0 and _git("branch", name + n, commit, root=root)[0] == 0:
+            return name + n
+    return None
+
+
+def _put(root: Path, now: str, head: str, tree: str) -> bool:
+    """From the folder as it is (kept in commit `now`) to the branch at `head`
+    and the files as in `tree`; what differs between those two is an edit of
+    yours. All or nothing: git checks every file before it changes one."""
+    was = _git("rev-parse", "HEAD", root=root)[1]
+    code, out = _git("read-tree", now, root=root)
+    if code == 0:
+        _git("update-index", "-q", "--refresh", root=root)
+        code, out = _git("read-tree", "-m", "-u", now, tree, root=root)
+        if code == 0:
+            code, out = _git("reset", "--soft", "--quiet", head, root=root)
+    if code != 0:
+        log(f"[update] couldn't put the files in place: {out[:300]}")
+        _git("read-tree", "--reset", "-u", now, root=root)         # as it was, also if a file was locked half-way
+        _git("reset", "--soft", "--quiet", was, root=root)
+        head = was
+    _git("read-tree", head, root=root)
+    _git("update-index", "-q", "--refresh", root=root)
+    return code == 0
+
+
+# ---- a new version ------------------------------------------------------------------------
 def check_and_pull(root: Path = ROOT, now: float | None = None) -> dict:
-    """Fast-forward to the latest version if there is one that may be tried.
-    Returns {"updated": bool, "from", "to", "files": [...], "why": str}."""
-    r = _check_and_pull(root, time.time() if now is None else now)
+    """Move to the latest version if there is one that may be tried.
+    Returns {"updated": bool, "from", "to", "files": [...], "why": str}, and
+    "held" if your own changes are in the way."""
+    return _look(root, now, False)
+
+
+def take(root: Path = ROOT, now: float | None = None) -> dict:
+    """You said to update, whatever you've changed here: that's kept on a
+    branch, and put back on top where it fits. As check_and_pull, with "kept"
+    (the branch) and "together" (your changes are still in)."""
+    return _look(root, now, True)
+
+
+def _look(root: Path, now: float | None, anyway: bool) -> dict:
+    r = _check_and_pull(root, time.time() if now is None else now, anyway)
     if (root / ".git").exists():
-        _note(root, checked=time.time(), why=r["why"])
+        _note(root, checked=time.time(), why=r["why"], **({} if r.get("offline") else {"held": r.get("held")}))
     return r
 
 
-def _check_and_pull(root: Path, now: float) -> dict:
-    no = lambda why: {"updated": False, "why": why}
+def _check_and_pull(root: Path, now: float, anyway: bool) -> dict:
+    no = lambda why, **more: {"updated": False, "why": why, **more}
     if not (root / ".git").exists():
         return no("not a git checkout")
     up = upstream(root)
@@ -140,18 +275,23 @@ def _check_and_pull(root: Path, now: float) -> dict:
     remote, _, branch = up.partition("/")
     code, out = _git("fetch", "--quiet", remote, branch, root=root, timeout=60)
     if code != 0:
-        return no(f"couldn't reach GitHub: {out[:200]}")
+        return no(f"couldn't reach GitHub: {out[:200]}", offline=True)
     _, head = _git("rev-parse", "HEAD", root=root)
     _, new = _git("rev-parse", up, root=root)
     if not new or head == new:
         return no("up to date")
-    if _git("merge-base", "--is-ancestor", "HEAD", up, root=root)[0] != 0:
-        return no("this folder has its own commits; leaving it alone")
-    code, dirty = _git("status", "--porcelain", "--untracked-files=no", root=root)
-    if code != 0 or dirty:
-        return no("this folder has edits of its own; leaving it alone")
+    yours = _yours(root, up)
+    behind = _git("rev-list", "--count", f"HEAD..{up}", root=root)[1]
+    if behind == "0":
+        return no("up to date, with commits of your own")
+    if _busy(root):
+        return no("you're in the middle of a merge in this folder; waiting")
+    if yours["files"] and not anyway and now - _touched(root, yours["files"]) < LEFT_ALONE_S:
+        return no("you've been changing files in this folder; waiting until you've left them alone for an hour")
+    mine = _snapshot(root, [f for f in yours["clash"] if f not in yours["files"]]) if yours["files"] or yours["clash"] or yours["commits"] else None
+    mark = f"{new}+{_tree(mine, root)[:12]}" if mine else new              # (it may be the mix that doesn't work)
     rec = record(root)
-    if new in rec.get("bad", []):
+    if mark in rec.get("bad", []) or new in rec.get("bad", []):
         return no(f"{new[:7]} didn't work here; waiting for a newer version")
     _, url = _git("remote", "get-url", remote, root=root)
     tests = test_result(url, new)
@@ -165,18 +305,116 @@ def _check_and_pull(root: Path, now: float) -> dict:
         if now - first < NO_RESULT_WAIT_S:
             return no(f"{new[:7]} has no test result yet")
         log(f"[update] {new[:7]} still has no test result; relying on the self-test")
-    _, names = _git("diff", "--name-only", head, new, root=root)
-    files = [n for n in names.splitlines() if n]
+    files = _names("diff", "--name-only", head, new, root=root)
+    done = {"updated": True, "from": head[:7], "to": new[:7], "files": files, "why": "updated"}
     # Not proven yet? Then the version before it is still the one to go back to.
     unproven = rec.get("status") == "trying"
-    _note(root, status="trying", to=new, starts=0, seen={}, **{"from": rec["from"] if unproven else head},
-          shell=any(f in SHELL_FILES for f in files) or bool(unproven and rec.get("shell")))
-    code, out = _git("merge", "--ff-only", "--quiet", up, root=root)
+    trying = dict(status="trying", to=new, mark=mark, starts=0, seen={}, kept="", left="", together=False, settled=False,
+                  shell=any(f in SHELL_FILES for f in files) or bool(unproven and rec.get("shell")))
+    before = {k: rec.get(k) for k in ("status", "to", "mark", "from", "kept", "left", "shell", "together", "settled")}
+    if unproven and rec.get("kept"):
+        return no("the last update is still being tried")       # (going back has to lead to your changes as they were)
+    if yours["commits"] or yours["clash"]:
+        if mine is None:
+            return no("couldn't keep your changes safe, so I left everything as it is")
+        both = _together(root, up, mine)
+        settled = both == _tree(up, root)                       # all of yours is in the new version already
+        if not (anyway or settled or both and not yours["commits"]):
+            return no("your own changes here are in the way", held={
+                "to": new, "commits": yours["commits"], "files": yours["clash"][:30] or yours["files"][:30],
+                "behind": int(behind or 0), "fits": both is not None, "since": (rec.get("held") or {}).get("since") or now})
+        if unproven:
+            return no("the last update is still being tried; again in a few minutes", held=rec.get("held"))
+        kept = _keep_branch(root, mine, now)
+        if not kept:
+            return no("couldn't keep your changes safe, so I left everything as it is")
+        _note(root, **{**trying, "from": head, "kept": kept, "left": both or _tree(up, root),
+                       "together": both is not None, "settled": settled})
+        if not _put(root, mine, new, both or up):
+            _note(root, **before)
+            return no("couldn't change the files; is something using them? Everything is as it was")
+        log(f"[update] {head[:7]} -> {new[:7]}; what was changed here is on the branch {kept}"
+            + (" and still in place" if both else ""))
+        _tell(root, "installed", version=new[:7], kept=kept)
+        return {**done, "kept": kept, "together": both is not None, "settled": settled}
+    _note(root, **{**trying, "from": rec["from"] if unproven else head})
+    code, out = _git("merge", "--ff-only", "--quiet", up, root=root)       # (git leaves alone what you changed elsewhere)
     if code != 0:
-        _note(root, status=rec.get("status", "good"), to=rec.get("to"), **{"from": rec.get("from")})
+        _note(root, **before)
         return no(f"couldn't update: {out[:200]}")
     log(f"[update] {head[:7]} -> {new[:7]} ({len(files)} files)")
-    return {"updated": True, "from": head[:7], "to": new[:7], "files": files, "why": "updated"}
+    _tell(root, "installed", version=new[:7])
+    return done
+
+
+# ---- asked for --------------------------------------------------------------------------
+def ask() -> bool:
+    """The engine passes on that you want the update now; the desktop app,
+    which does the updating, looks for this every second. False: there's no
+    desktop app to do it."""
+    if not os.environ.get("CHRONOS_DESKTOP"):
+        return False
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    (STATE_DIR / "update.ask").write_text(str(time.time()), encoding="utf-8")
+    return True
+
+
+def asked() -> bool:
+    """...once each time it's asked."""
+    file = STATE_DIR / "update.ask"
+    try:
+        fresh = time.time() - float(file.read_text(encoding="utf-8")) < 600     # (one from before a crash is stale)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        fresh = False
+    try:
+        file.unlink()
+    except OSError:
+        return False
+    return fresh
+
+
+def your_changes(r: dict) -> str:
+    """For the end of "Chronos updated itself.": what became of yours."""
+    if not r.get("kept") or r.get("settled"):
+        return ""
+    return (" Your own changes are still in." if r.get("together") else f" Your own changes are on the branch {r['kept']}.")
+
+
+def in_the_way(rec: dict) -> str:
+    """What holds the update up, in words: "3 files here have changes of your own"."""
+    h = rec.get("held") or {}
+    n, c = len(h.get("files") or []), int(h.get("commits") or 0)
+    files = f"{n}{' or more' if n == 30 else ''} file{'s' * (n != 1)} here {'have' if n != 1 else 'has'} changes of your own"
+    return files if n and not c else f"this folder has {c} commit{'s' * (c != 1)} of your own" if c else "" if not h else files
+
+
+def waiting(now: float) -> list:
+    """For the heads-ups: an update that has been held up for a while. Once a
+    week is enough to be told."""
+    from chronos.health import Trouble
+    rec = record()
+    h = rec.get("held") or {}
+    if not h or now - float(h.get("since") or now) < HELD_S:
+        return []
+    return [Trouble(f"update:{int(now // (7 * 86400))}", "updates",
+                    f"There's an update for me, but {in_the_way(rec)}, so I left it. If you say update anyway, I'll keep "
+                    "your changes on a branch first.", f"Update waiting: {in_the_way(rec)}", until=now + 7 * 86400)]
+
+
+def _touched(root: Path, files: list[str]) -> float:
+    """When one of these was last changed."""
+    times = []
+    for f in files:
+        try:
+            times.append((root / f).stat().st_mtime)
+        except OSError:                     # deleted: its folder knows
+            try:
+                times.append((root / f).parent.stat().st_mtime)
+            except OSError:
+                pass
+    return max(times, default=0.0)
 
 
 # ---- trying it, keeping it, going back ------------------------------------------------
@@ -198,22 +436,38 @@ def self_test(root: Path = ROOT, timeout: float = 120) -> tuple[bool, str]:
 
 
 def undo(why: str, root: Path = ROOT, blame: bool = True) -> bool:
-    """Back to the last version that worked. `--keep` refuses rather than
-    lose an edit of yours. blame=False: not the version's fault, so it may be
-    tried again."""
+    """Back to the last version that worked, and to your changes as they were
+    if they'd been set aside. `--keep` refuses rather than lose an edit of
+    yours. blame=False: not the version's fault, so it may be tried again."""
     rec = record(root)
     good = rec.get("from")
     if rec.get("status") != "trying" or not good:
         return False
-    code, out = _git("reset", "--keep", "--quiet", good, root=root)
+    if rec.get("kept"):
+        code, out = (0, "") if _unkeep(root, rec) else (1, f"see the branch {rec['kept']}")
+    else:
+        code, out = _git("reset", "--keep", "--quiet", good, root=root)
     if code != 0:
         log(f"[update] couldn't go back to {good[:7]}: {out[:300]}")
         return False
-    bad = ([*rec.get("bad", []), rec["to"]] if blame else rec.get("bad", []))[-20:]
+    bad = ([*rec.get("bad", []), rec.get("mark") or rec["to"]] if blame else rec.get("bad", []))[-20:]
     _note(root, status="undone", bad=bad, why=f"went back to {good[:7]}: {why}"[:400])
     log(f"[update] went back to {good[:7]} from {str(rec.get('to'))[:7]}: {why}")
+    _tell(root, "undone", version=str(rec.get("to"))[:7], back_to=good[:7], why=why[:200])
     ensure_requirements(root)
     return True
+
+
+def _unkeep(root: Path, rec: dict) -> bool:
+    """Everything as it was before take()."""
+    left = str(rec.get("left"))
+    added = _names("diff", "--name-only", "--diff-filter=A", "HEAD", left, root=root)      # files you'd added: git doesn't
+    now = _snapshot(root, [f for f in added if (root / f).exists()])                       # know them in the new version
+    if now is None:
+        return False
+    if _tree(now, root) != left and not _keep_branch(root, now, time.time()):       # edited since: keep that too
+        return False
+    return _put(root, now, rec["from"], _tree(rec["kept"], root))
 
 
 def keep(shell_version: str | None = None, root: Path = ROOT) -> bool:

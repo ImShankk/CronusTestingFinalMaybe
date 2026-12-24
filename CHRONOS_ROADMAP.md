@@ -36,6 +36,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 6: natural voice** (below) |
 | Dec 2026 | **A pass over everything** (below) |
 | Dec 2026 | **Phase 7: rock solid** (below) |
+| Dec 2026 | **Phase 8: updates that arrive** (below) |
 
 ### Phase 1: safety and updates
 
@@ -222,10 +223,32 @@ Each failure was traced to its cause instead of being run again.
 
 Measured with recorded speech at a simulated desk, and on GitHub's Windows machines.
 
+### Phase 8: updates that arrive
+
+| Problem | Now |
+|---|---|
+| One changed file in the folder, and no update ever came in again | It goes in around your change, or together with it; only the same lines on both sides make it wait, and then it says so |
+| Getting out of that took git commands | One button, or "update yourself"; yours is kept on a branch |
+| An update of the app's own files waited until you quit and opened it | It opens itself again when nobody would notice |
+| Nothing said what an update had changed | A short list, shown once and read out if you ask |
+| It guessed when asked how it works | It reads its own guide and settings |
+
+Checked against real git folders in every combination, and on a real Windows desktop that
+the new copy outlives the old one while the engine doesn't. Still to see on the real PC:
+the first update that opens the app again by itself.
+
 ## Next
+
+Phases 9 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
+(based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai). Its code is under the
+AGPL, so none of it is copied here: what's built is Chronos's own.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
+| **9: shows you** | "Where do I click?": a ring round it on your screen, step by step. Circle something and ask about it. A box to type in from anywhere. Cards with tables, diagrams and lists | large, low |
+| **10: sturdier hands** | Stops going round in circles, never says "sent" when it can't tell, picks the right control in a dialog, plain error messages, a report you can send | medium, low |
+| **11: your day** | Lists you can tick on the PC and the phone, timers, focus time, a short start to the day | medium, low |
+| **12: backup and how-tos** | A copy of memory and settings that can be put back; ways of doing things it learns from you | medium, low |
 | **Camera** | "What am I holding?", one picture at a time, on request | medium, low |
 
 Football was dropped as a phase: asking Chronos a football question already works, since it

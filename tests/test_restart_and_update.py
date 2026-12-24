@@ -292,6 +292,143 @@ def test_a_new_version_that_keeps_crashing_is_undone(shell):
     assert len(shell.undone) == 1
 
 
+# ---- finding, asking for and finishing an update -----------------------------------------------
+@pytest.fixture
+def updating(shell, monkeypatch):
+    """A shell that finds an update as soon as it looks."""
+    s = shell
+    s.rec.update(status="good")
+    s.asked, s.found, s.how = [False], {"updated": True, "to": "new", "files": [], "shell": False, "why": "updated"}, []
+    s.quits = []
+    monkeypatch.setattr(update, "asked", lambda: s.asked.pop(0) if s.asked else False)
+    monkeypatch.setattr(update, "check_and_pull", lambda: s.how.append("looked") or dict(s.found))
+    monkeypatch.setattr(update, "take", lambda: s.how.append("took") or dict(s.found))
+    monkeypatch.setattr(update, "apply", lambda r: r)
+    monkeypatch.setattr(update, "CHECK_EVERY_S", .05)
+    monkeypatch.setattr(desktop, "load", lambda: {"auto_update": True})
+    monkeypatch.setattr(s, "_engine_idle", lambda quiet=180: True)
+    monkeypatch.setattr(s, "quit", lambda: s.quits.append(s.opens_again) or setattr(s, "quitting", True))
+    monkeypatch.setattr(s, "_in_sight", lambda: "tray")
+    return s
+
+
+def test_an_update_found_by_itself_goes_in_quietly(updating):
+    updating.asked = []
+    updating._update_once()
+    assert updating.how == ["looked"] and updating.restarts == [True] and updating.said == ["Chronos updated itself."]
+    assert not updating.quits and not updating._reopen_due
+
+
+def test_asked_for_it_doesnt_wait_and_says_how_it_went(updating, monkeypatch):
+    monkeypatch.setattr(update, "CHECK_EVERY_S", 600)
+    monkeypatch.setattr(desktop, "load", lambda: {"auto_update": False})        # you asked, so also when it's off
+    quiet = []
+    monkeypatch.setattr(updating, "_engine_idle", lambda quiet_s=180: quiet.append(quiet_s) or len(quiet) > 2)
+    updating.asked = [True]
+    updating.found.update(kept="kept/x", together=False)
+    updating._update_once()
+    assert updating.how == ["took"] and updating.restarts == [True] and quiet == [5, 5, 5]
+    assert updating.said == ["Chronos updated itself. Your own changes are on the branch kept/x."]
+    updating.asked, updating.found = [True], {"updated": False, "why": "up to date"}
+    updating._update_once()
+    assert updating.said[-1] == "No update: up to date."
+
+
+def test_asking_while_one_is_waiting_for_a_quiet_moment(updating, monkeypatch):
+    updating.asked = [False, False, True]
+    monkeypatch.setattr(update, "CHECK_EVERY_S", .01)
+    quiet = []
+    monkeypatch.setattr(updating, "_engine_idle", lambda quiet_s=180: quiet.append(quiet_s) or quiet_s < 180)
+    updating._update_once()
+    assert quiet[0] == 180 and quiet[-1] == 5 and updating.restarts == [True]
+
+
+def test_a_change_to_the_app_itself_opens_it_again_when_nobody_would_notice(updating, monkeypatch):
+    from chronos import presence
+    s = updating
+    s.asked, s.found["shell"] = [], True
+    s._update_once()
+    assert s.restarts == [True] and s._reopen_due and "when you're not using it" in s.said[-1] and not s.quits
+    s.found = {"updated": False, "why": "up to date"}
+    seen, away = ["main"], [0]
+    monkeypatch.setattr(s, "_in_sight", lambda: seen[0])
+    monkeypatch.setattr(presence, "idle_seconds", lambda: away[0])
+    for seen[0], away[0] in (("main", 9999), ("companion", 30)):        # half a sentence may be in the window; you're there
+        s._update_once()
+        assert not s.quits
+    s._probation = 1                                                    # the engine's half isn't proven yet
+    seen[0], away[0] = "tray", 0
+    s._update_once()
+    assert not s.quits
+    s._probation = 0
+    s._update_once()
+    assert s.quits == ["tray"]
+
+
+def test_with_the_companion_open_it_waits_until_youre_away(updating, monkeypatch):
+    from chronos import presence
+    updating._reopen_due = True
+    monkeypatch.setattr(updating, "_in_sight", lambda: "companion")
+    monkeypatch.setattr(presence, "idle_seconds", lambda: 700)
+    updating._update_once()
+    assert updating.quits == ["companion"]
+
+
+def test_asked_for_a_change_to_the_app_opens_it_again_at_once(updating, monkeypatch):
+    monkeypatch.setattr(updating, "_in_sight", lambda: "main")
+    updating.asked, updating.found["shell"] = [True], True
+    updating._update_once()
+    assert updating.quits == ["main"] and not updating.restarts
+    # and when the engine's half was in already
+    updating.quitting, updating._reopen_due = False, True
+    updating.asked, updating.found = [True], {"updated": False, "why": "up to date"}
+    updating._update_once()
+    assert updating.quits == ["main", "main"]
+
+
+def test_going_back_leaves_nothing_to_open_again_for(shell):
+    shell.engine.state = lambda: {"info": {}}
+    shell._reopen_due = True
+    shell.watch_new_version()
+    _until(lambda: shell.restarts)
+    assert not shell._reopen_due
+
+
+@pytest.mark.parametrize("background,shows,args,quiet", [(False, "", [], False), (True, "", ["--background"], False),
+                                                         (False, "tray", ["--background"], True), (False, "main", [], True)])
+def test_the_app_starts_again_as_it_was(monkeypatch, background, shows, args, quiet):
+    monkeypatch.setattr(FakeProc, "made", [])
+    made = []
+
+    def popen(cmd, **k):
+        made.append(cmd)
+        p = FakeProc(env=k["env"])
+        p.exit(0)
+        return p
+    monkeypatch.setattr(desktop.subprocess, "Popen", popen)
+    assert desktop._hand_over(background, shows) == 0
+    assert made[0][3:] == ["desktop", *args]
+    env = FakeProc.made[0].env
+    assert env["CHRONOS_JUST_UPDATED"] == "1"
+    monkeypatch.setenv("CHRONOS_SHOW", env["CHRONOS_SHOW"])
+    s = desktop.Shell()
+    assert s.first == shows and bool(s.first) is quiet and "CHRONOS_SHOW" not in desktop.os.environ
+
+
+def test_an_app_that_falls_over_at_once_is_undone(monkeypatch):
+    monkeypatch.setattr(FakeProc, "made", [])
+    codes, undone = [1, 0], []
+
+    def popen(cmd, **k):
+        p = FakeProc(env=k["env"])
+        p.exit(codes.pop(0))
+        return p
+    monkeypatch.setattr(desktop.subprocess, "Popen", popen)
+    monkeypatch.setattr(update, "undo", lambda why, **k: undone.append(why) or True)
+    desktop._hand_over(False, "main")
+    assert undone == ["the app closed straight away (exit code 1)"] and len(FakeProc.made) == 2
+
+
 # ---- the self-test --------------------------------------------------------------------------
 def test_this_version_passes_its_own_self_test():
     assert selftest.problems() == []

@@ -255,6 +255,13 @@
   .held { padding: 8px 0; border-top: 1px solid var(--line); } .held:first-of-type { border-top: 0; }
   .tiers { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 14px; align-items: baseline; font-size: 13px; margin-top: 6px; }
 
+  /* what's new */
+  .news h4 { margin: 14px 0 4px; font: 600 13px/1.4 var(--ui); color: var(--ink); } .news h4:first-child { margin-top: 0; }
+  .news h4 span { display: block; font: 400 11.5px/1.4 var(--ui); color: var(--faint); }
+  #news .news { max-height: 250px; overflow: auto; margin-right: -10px; padding-right: 10px; }
+  .panel details { margin-bottom: 8px; }
+  .news ul { margin: 0; padding-left: 17px; font-size: 13px; line-height: 1.5; color: var(--ink2); } .news li { margin: 3px 0; } .news li::marker { color: var(--accent); }
+
   /* health */
   .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; }
   .kv span:nth-child(odd) { color: var(--faint); }
@@ -279,7 +286,7 @@
     <button data-v="voice"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h2M8 8v8M12 5v14M16 9v6M20 11v2"/></svg></span>Voice</button>
     <button data-v="settings"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>Settings</button>
     <button data-v="activity"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 12h4l2.5-6 4 12 2.5-6h4"/></svg></span>Activity</button>
-    <button data-v="health"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.3c0 5.3-7 9.6-7 9.6z"/></svg></span>Health</button>
+    <button data-v="health"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M12 19.5s-7-4.3-7-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.3c0 5.3-7 9.6-7 9.6z"/></svg></span>Health<span class="badge" id="healthNote"></span></button>
   </nav>
   <div class="side-foot">
     <div class="row"><span>Microphone</span><b id="fMic">-</b></div>
@@ -312,6 +319,8 @@
         <button class="btn" id="stop" title="Stop talking / cancel">Stop</button></div>
     </div>
     <div class="side">
+      <div class="panel" id="news" style="display:none"><h3>New in Chronos</h3><div class="news"></div>
+        <button class="btn" id="newsSeen" style="margin-top:12px">Got it</button></div>
       <div class="panel" id="going" style="display:none"><h3>Working on</h3><div id="goingRows"></div></div>
       <div class="panel"><h3>On screen</h3><div id="cards"><div class="faint">Things Chronos shows you appear here.</div></div></div>
       <div class="panel"><h3>Coming up</h3><div id="soon" class="faint">Nothing scheduled.</div></div>
@@ -569,6 +578,7 @@ function renderLive() {
   }
   if (p) $("permHow").textContent = p.aloud === false ? "Chronos will ask out loud when it's quiet" : "or answer out loud";
   lastPerm = p ? p.id : null;
+  $("healthNote").textContent = i.update ? "1" : "";
   // reminders that have just gone off
   const rang = (S.rang || []).filter((r) => S.ts - r.at < 3600), gk = JSON.stringify(rang);
   if (gk !== lastRang) {
@@ -616,6 +626,17 @@ function renderLive() {
 }
 $("permYes").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: true }).catch(() => {});
 $("permNo").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: false }).catch(() => {});
+
+/* ---------- what's new ---------- */
+const newsHtml = (list) => list.map((e) => `<h4>${esc(e.title)}<span>${esc(e.date)}</span></h4><ul>${e.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`).join("");
+async function loadNews() {
+  try {
+    const { unseen } = await api("/api/news");
+    $("news").style.display = unseen.length ? "" : "none";
+    $("news").querySelector(".news").innerHTML = newsHtml(unseen);
+  } catch (e) { /* next time */ }
+}
+$("newsSeen").onclick = async () => { $("news").style.display = "none"; try { await api("/api/news/seen", {}); } catch (e) { toast(e.message); } };
 
 /* ---------- conversation ---------- */
 let lastHist = "";
@@ -1240,6 +1261,9 @@ function describeEvent(e) {
       e.event === "notified" ? `${e.status ? "push service answered " + e.status : ""}` : "", `<span class="${e.event === "notified" && !e.ok ? "no" : "ok"}">${esc(words)}</span>`,
       e.event === "notified" && !e.ok];
   }
+  if (e.kind === "update")
+    return [`<span class="tier low">update</span>`, { installed: `Version ${e.version}`, undone: `Went back to version ${e.back_to}`, "asked for": "Look for the newest version" }[e.event] || e.event,
+      e.why || (e.kept ? `your own changes were kept on the branch ${e.kept}` : ""), `<span class="${e.event === "undone" ? "no" : "ok"}">${esc({ installed: "put in", undone: `${e.version} didn't work`, "asked for": "you asked" }[e.event] || "")}</span>`, e.event === "undone"];
   if (e.kind === "heads_up") {
     const via = { pc: "out loud", phone: "on the phone", notify: "as a notification", silent: "on screen, quietly" }[e.via];
     return [`<span class="tier low">heads-up</span>`, e.event === "told" ? e.what : `Heads-ups: ${e.event}`, e.event === "told" ? e.about : e.what,
@@ -1323,9 +1347,15 @@ document.querySelectorAll("#actTabs button").forEach((b) => b.onclick = () => {
 $("actFilter").oninput = renderActivity; $("actKind").onchange = renderActivity; $("actRefresh").onclick = loadActivity;
 
 /* ---------- health ---------- */
+let lastHealth = "";
+async function updateNow(b, held) {
+  if (held && !confirm(`${held}.\n\nUpdating puts in the newest version. Your changes are kept, exactly as they are now, on a branch in this folder.`)) return;
+  b.disabled = true;
+  try { await api("/api/update/now", {}); toast("On it. You'll get a notification."); } catch (e) { toast(e.message); }
+}
 async function loadHealth() {
   try {
-    const h = await api("/api/health");
+    const [h, news] = await Promise.all([api("/api/health"), api("/api/news")]);
     const up = h.uptime_s > 3600 ? `${(h.uptime_s / 3600).toFixed(1)} h` : `${Math.round(h.uptime_s / 60)} min`;
     const kv = (o) => `<div class="kv">${Object.entries(o).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v ?? "-")}</span>`).join("")}</div>`;
     const panels = [
@@ -1334,9 +1364,12 @@ async function loadHealth() {
       ["Voice", `<span class="dot ${h.voice.engine ? "ok" : "warn"}"></span>${esc(h.voice.engine || "loading")}` + kv({ voice: h.voice.voice, device: h.voice.device })],
       ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device, "talk over it": { sure: "yes", learning: "once it has talked for a few seconds", off: "switched off" }[h.ears.talk_over] || "with the talk key" })],
     ];
-    const u = h.update || {}, went = u.status === "undone";
-    panels.push(["Updates", `<span class="dot ${went ? "warn" : "ok"}"></span>${esc(!u.on ? "switched off" : went ? "went back to the last good version" : u.status === "trying" ? "trying a new version" : "automatic")}` +
-      kv({ version: u.version || "-", checked: u.checked ? when(u.checked) : "not yet", last: u.why || "-" })]);
+    const u = h.update || {}, went = u.status === "undone", held = u.held ? u.way.charAt(0).toUpperCase() + u.way.slice(1) : "";
+    const files = u.held && u.held.files.length ? `<details><summary class="faint">which files</summary><div class="logview">${u.held.files.map(esc).join("<br>")}</div></details>` : "";
+    panels.push(["Updates", `<span class="dot ${went || held ? "warn" : "ok"}"></span>${esc(held ? "a new version is waiting" : u.reopen ? "updated; the app itself follows when it opens again" : !u.on ? "switched off" : went ? "went back to the last good version" : u.status === "trying" ? "trying a new version" : "automatic")}` +
+      (held ? `<p style="margin:8px 0">${esc(held)}, so it wasn't put in.</p>` : "") + files +
+      kv({ version: u.version || "-", checked: u.checked ? when(u.checked) : "not yet", last: u.why || "-", ...(u.kept ? { "your changes": (u.together ? "still in; a copy is on the branch " : "on the branch ") + u.kept } : {}) }) +
+      (h.desktop ? `<button class="btn" id="updateNow" style="margin-top:12px">${held ? "Update, and keep my changes" : u.reopen ? "Open again now" : "Look for one now"}</button>` : "")]);
     if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
       kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
     const plan = Object.entries(h.plan || {});
@@ -1346,7 +1379,11 @@ async function loadHealth() {
     if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
       : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
     panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
-    $("healthGrid").innerHTML = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
+    if (news.all.length) panels.push(["What's new", `<div class="news">${newsHtml(news.all.slice(0, 4))}</div>`]);
+    const html = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
+    if (html === lastHealth || $("healthGrid").querySelector("details[open]")) return;     // (it's looked at every 5 seconds)
+    lastHealth = html; $("healthGrid").innerHTML = html;
+    if ($("updateNow")) $("updateNow").onclick = (e) => updateNow(e.target, held);
   } catch (e) { toast(e.message); }
 }
 
@@ -1365,7 +1402,7 @@ setInterval(() => { if (view === "chat") loadHistory(); else if (view === "healt
 setInterval(() => { if (view === "watch") loadWatch(false); }, 10000);
 let first = "chat";
 try { first = sessionStorage.getItem("view") || first; sessionStorage.removeItem("view"); } catch (e) { /* no storage */ }
-unlock().then(() => { poll(); show(TITLES[first] ? first : "chat"); });
+unlock().then(() => { poll(); loadNews(); show(TITLES[first] ? first : "chat"); });
 </script>
 </body>
 </html>

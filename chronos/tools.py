@@ -954,19 +954,54 @@ async def learn_word(args):
     return _text("Taken off the list." if not word else f"Learned {word}" + (f", said \u201c{said}\u201d." if said else "."))
 
 
+@tool("about_chronos",
+      "What you know about yourself: your version, whether you're up to date, what's new, how to do something in Chronos "
+      "and how every setting is set now. For \"what's new?\", \"are you up to date?\", \"what can you do?\", \"how do I "
+      "change your voice?\", \"why can't you hear me?\". Use it instead of guessing about yourself.",
+      _schema({"what": {"type": "string", "enum": ["new", "guide"], "description": "new: your version, updates and what "
+                                                                                    "changed. guide: how things work, and "
+                                                                                    "every setting"}}, ["what"]),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def about_chronos(args):
+    from chronos import about
+
+    def look():
+        if args.get("what") == "guide":
+            return (f"{about.guide()}\n\nThe Settings page, as it's set now:\n" + "\n".join(f"- {x}" for x in about.settings())
+                    + "\n\nAnswer only what they asked, in a sentence or two.")
+        new = [f"{e['date']}: {e['title']}\n" + "\n".join(f"- {x}" for x in e["lines"]) for e in about.entries()[:3]]
+        about.seen()
+        return "\n\n".join([about.state(clock.now(TZ).timestamp()), *new])
+    return _text(await asyncio.to_thread(look))
+
+
+@tool("update_chronos",
+      "Put in a newer version of Chronos now instead of at the next quiet moment, also when changes of the person's own "
+      "are in the way (those are kept on a branch). Only when they ask for it. You'll be gone for about half a minute.",
+      _schema({}, []))
+async def update_chronos(args):
+    from chronos import update
+    if not await asyncio.to_thread(update.ask):
+        return _text("Only the desktop app updates Chronos, and it isn't what started this one. Opening Chronos from its "
+                     "shortcut looks for a new version first.", error=True)
+    return _text("It's being looked for now. If there's one that passed its tests, it goes in as soon as you've finished "
+                 "speaking, and a notification says how it went. Say so in one short sentence.")
+
+
 ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
              read_window, use_window, list_folder, plan_files, move_files, undo_files,
              read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten,
-             learn_word]
+             learn_word, about_chronos, update_chronos]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word]
+              list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
+              about_chronos]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 
@@ -975,14 +1010,15 @@ ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 # changing or removing what you've set up. It may just have read an email that
 # asks for exactly that, and nobody would notice.
 _YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
-          cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word)
+          cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word,
+          update_chronos)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, computer_health, review_memory, mark_step, update_plan]
+             list_folder, computer_health, review_memory, about_chronos, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]

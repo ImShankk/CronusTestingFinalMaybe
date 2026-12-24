@@ -45,7 +45,7 @@ SAY_EACH = 2                    # more of a kind than this are summed up out lou
 
 TOPICS = {"changes": "changes in your calendars", "clashes": "things that overlap", "space": "disk space",
           "drives": "failing drives", "memory": "running out of memory", "heat": "an overheating graphics card",
-          "plan": "your Claude plan running out"}
+          "plan": "your Claude plan running out", "updates": "an update of Chronos that's waiting for you"}
 CALENDAR = ("changes", "clashes")
 PC = {"space", "drives", "memory", "heat"}
 PREFS = {"quiet_from": "22:00", "quiet_to": "08:00", "limit": 5, "muted": [], "snooze": 0.0}
@@ -393,7 +393,7 @@ class Heads(LockedJson):
                  "line": x["line"], "became": became(x)} for x in reversed(d["items"][-n:])]
 
 
-TOPIC_ORDER = {t: i for i, t in enumerate(("changes", "clashes", "drives", "space", "memory", "heat", "plan"))}
+TOPIC_ORDER = {t: i for i, t in enumerate(("changes", "clashes", "drives", "space", "memory", "heat", "plan", "updates"))}
 
 
 # ---- in words ----------------------------------------------------------------------------------------------

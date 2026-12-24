@@ -99,7 +99,9 @@ git log --oneline -5
 git reset --keep THE_VERSION_THAT_WORKED
 ```
 
-It would then update again, so also set `"auto_update": false` in `chronos.json` until there's a fix. If it says "this folder has edits of its own", `git status` shows which file: Chronos won't update over your changes.
+It would then update again, so also set `"auto_update": false` in `chronos.json` until there's a fix.
+
+If **Health** says a new version is waiting because files here have changes of your own, you both changed the same lines. **Update, and keep my changes** takes the new version and keeps yours on a branch; to see them again, `git diff main kept/THE_DATE` in the Chronos folder, and to throw them away, `git branch -D kept/THE_DATE`.
 
 ## A card says a file was damaged
 

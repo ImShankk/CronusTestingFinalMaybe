@@ -445,6 +445,8 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
                 "computer_health", "heads_ups",
+                # what it knows about itself: its version, its guide, its settings
+                "about_chronos",
                 # how a name is written and said (never in a question it asks you)
                 "learn_word",
                 # memory: seeing what's new or doubtful in it, and finding
@@ -516,6 +518,8 @@ def classify_chronos(name: str, ti: dict) -> Risk:
         return Risk(HIGH, "deletes things from memory")
     if name == "put_back_forgotten":
         return Risk(HIGH, "brings back something you had it forget")
+    if name == "update_chronos":
+        return Risk(HIGH, "installs a new version of Chronos")
     if name == "type_text":
         return Risk(HIGH, "types into another app", True)
     if name == "press_keys":

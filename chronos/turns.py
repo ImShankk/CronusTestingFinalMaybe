@@ -46,13 +46,11 @@ PEEK = _windows(1.2)             # still going, over Chronos: see whether it's f
 TAIL = _windows(.5)              # its voice hangs in the room this long after the last sound
 HANGS = _windows(.25)            # ...most of it no longer than this
 OVERLAP = _windows(.15)
-RINGS = _windows(.45)            # the sound card hiccuped: the echo from before that is still on its way
 LONGEST = _windows(30)
 SURE = _windows(1.0)             # talked this long without hearing itself: it can listen while talking
 LOST = _windows(6)               # talked this long and still can't: learn the room again
 MEASURE = 40                     # windows of its voice to measure the speakers' delay by
 FAINT = .11                      # a scrap of its own voice is quieter than this against the whole of it; you aren't
-LEFTOVER = .6                    # ...and right after a hiccup, than this
 LONGER_OVER = _windows(1.1)
 
 
@@ -151,20 +149,21 @@ class Voice:
         self.reset()
 
     def reset(self) -> None:
-        self._h = np.zeros((1, 1, 128), np.float32)
-        self._c = np.zeros((1, 1, 128), np.float32)
-        self._last = np.zeros(64, np.float32)
+        # what it goes by from what came before (never changed in place, so it can be put back)
+        self.mind = np.zeros((1, 1, 128), np.float32), np.zeros((1, 1, 128), np.float32), np.zeros(64, np.float32)
 
     def __call__(self, x: np.ndarray) -> list[float]:
         """One answer for each window in x."""
         x = x.reshape(-1, WINDOW)
         if self._run is None:
             return [float(self._vad.is_speech((np.clip(w[:480], -1, 1) * 32767).astype(np.int16).tobytes(), RATE)) for w in x]
+        h, c, last = self.mind
         before = np.empty((len(x), 64 + WINDOW), np.float32)        # (each goes in with the end of the one before)
         for row, w in zip(before, x):
-            row[:64], row[64:320], row[320:] = self._last, w[:256], w[256:]
-            self._last = w[-64:]
-        p, self._h, self._c = self._run(None, {"input": before, "h": self._h, "c": self._c})
+            row[:64], row[64:320], row[320:] = last, w[:256], w[256:]
+            last = w[-64:].copy()
+        p, h, c = self._run(None, {"input": before, "h": h, "c": c})
+        self.mind = h, c, last
         return [float(v) for v in np.ravel(p)]
 
 
@@ -207,7 +206,7 @@ class Listener:
         self._words: dict[tuple[int, int], str] = {}
         self._far = -10 ** 6                # when its voice was last being played
         self._recent = collections.deque(maxlen=6)
-        self._slips, self._moved_at = 0, -10 ** 6       # how often its echo has moved, and when it last did
+        self._slips = 0                     # how often its echo has moved
         self._before = collections.deque(maxlen=BEFORE)
         self._clean = self._tried = 0
         self._lined_up = self._measured = False
@@ -225,6 +224,7 @@ class Listener:
     def deaf(self, windows: int = 1) -> None:
         """Hear nothing for now (the talk key's down, or the phone's talking)."""
         self.i += windows
+        self.echo.rest()
         self.said = None
         self._recent.clear()
         self._before.clear()
@@ -241,18 +241,13 @@ class Listener:
     def _without_echo(self, mic: np.ndarray, played: np.ndarray, loud: list[bool]) -> np.ndarray:
         late = join(self._late, mic)
         mic, self._late = late[:mic.size], late[mic.size:]
-        far, quiet = self._far, 0
-        for k, on in enumerate(loud):
-            far = self.i + 1 + k if on else far
-            if quiet == k and self.i + 1 + k - far > TAIL:
-                quiet += 1                  # nothing of it in the room, up to here
-            elif not self._lined_up:
-                self._line_up(mic[k * WINDOW:][:WINDOW], played[k * WINDOW:][:WINDOW], on)
-        if quiet == len(loud):
+        if not any(loud) and self.i + 1 - self._far > TAIL:
+            self.echo.rest()                # nothing of it in the room
             return mic
-        at = quiet * WINDOW
-        clean = self.echo.clean(mic[at:], played[at:])
-        return join(mic[:at], clean) if at else clean
+        for k, on in enumerate(loud):
+            if not self._lined_up:
+                self._line_up(mic[k * WINDOW:][:WINDOW], played[k * WINDOW:][:WINDOW], on)
+        return self.echo.clean(mic, played, self._now())
 
     def _line_up(self, mic: np.ndarray, played: np.ndarray, loud: bool) -> None:
         self._pairs.append((mic, played))
@@ -281,17 +276,53 @@ class Listener:
 
     # -- you
     def feed(self, mic: np.ndarray, played: np.ndarray) -> list[tuple]:
-        loud = [loudest(played[k:k + WINDOW]) > 1e-3 for k in range(0, played.size, WINDOW)]
-        x, out = self._without_echo(mic, played, loud), []
+        loud, out = self._loud(played), []
+        x = self._without_echo(mic, played, loud)
+        if not self._again(out):
+            self._go_through(x, loud, out, self.echo.steady)
+            self._again(out)                # (what seemed to be somebody made it look again)
+        self.good = loud[-1] and self.sure and self.echo.steady
+        return out
+
+    def _again(self, out: list[tuple]) -> bool:
+        """Its echo turned out to have moved a moment ago: listen to that
+        moment again, now that it can be taken out."""
+        again, self.echo.again = self.echo.again, None
+        if again is None or not self._back_to(again[0]):
+            return False
+        self._go_through(again[1], self._loud(again[2]), out, True)
+        return True
+
+    def _go_through(self, x: np.ndarray, loud: list[bool], out: list[tuple], steady: bool) -> None:
+        levels = self.echo.levels
         for k, p in enumerate(self.voice(x)):
             self.i += 1
             if loud[k]:
                 self._far = self.i
-            out += self._window(x[k * WINDOW:][:WINDOW], p)
-        self.good = loud[-1] and self.sure and self.echo.steady
-        return out
+            step = levels.size - 2 * (len(loud) - k) + 1
+            out += self._window(x[k * WINDOW:][:WINDOW], p, steady, float(levels[step]) if step >= 0 else 0.0)
 
-    def _window(self, x: np.ndarray, p: float) -> list[tuple]:
+    @staticmethod
+    def _loud(played: np.ndarray) -> list[bool]:
+        return [loudest(played[k:k + WINDOW]) > 1e-3 for k in range(0, played.size, WINDOW)]
+
+    def _now(self) -> tuple:
+        return self._n, self.i, self._far, tuple(self._recent), tuple(self._before), getattr(self.voice, "mind", None)
+
+    def _back_to(self, then: tuple) -> bool:
+        n, i, far, recent, before, mind = then
+        if self.said is not None or n != self._n or not self.sure:
+            return False                    # somebody has been noticed since
+        self.i, self._far = i, far
+        self._recent.clear()
+        self._recent.extend(recent)
+        self._before.clear()
+        self._before.extend(before)
+        self.voice.mind = mind
+        self._slips = self.echo.slips
+        return True
+
+    def _window(self, x: np.ndarray, p: float, steady: bool, level: float) -> list[tuple]:
         self._learn(p, self._far == self.i)
         if not self.sure and (self.i - self._far <= HANGS or self.talking()):
             self.said = None                # it can't tell itself from you yet
@@ -299,17 +330,15 @@ class Listener:
             self._before.clear()
             return []
         s = self.said
-        if self._slips != self.echo.slips:
-            self._slips, self._moved_at = self.echo.slips, self.i
+        moved, self._slips = self._slips != self.echo.slips, self.echo.slips
         if s is None:
             self._before.append(x)
-            if self._moved_at == self.i:
+            if moved:
                 self._recent.clear()        # what seemed to be you just now was that
             elif not self.playing:
                 self._recent.append(p > .5)
-            elif self.echo.steady:          # (if not, there's no telling yet: neither you nor nothing)
-                faint = LEFTOVER if self.i - self._moved_at <= RINGS else FAINT
-                self._recent.append(p > .6 and loudness(x) > faint * self.echo.level)
+            elif steady:                    # (if not, there's no telling yet: neither you nor nothing)
+                self._recent.append(p > .6 and loudness(x) > FAINT * level)
             else:
                 return []
             if sum(self._recent) < 4:

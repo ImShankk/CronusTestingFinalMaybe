@@ -198,6 +198,22 @@ def listen(voice, mic, ref, words=lambda s: "Something.", talking=lambda: False,
     return L, out
 
 
+@pytest.mark.parametrize("hiccup", [-12, 7, 20])
+def test_a_short_word_just_as_the_sound_card_hiccups_is_heard(voice, hiccup):
+    """The silence between two sentences is where people say "stop". If the
+    sound card stumbles as its voice comes back, its echo is misplaced for a
+    moment, and that moment is listened to again once it's known by how much."""
+    for at, stumble in [(None, 8.5), (8.15, 8.5), (8.25, 8.5), (8.35, 8.5), (8.45, 8.5),        # (its second line begins at 8.55)
+                        (9.3, 9.4), (9.7, 9.8)]:                                                # ...and in mid-sentence
+        mic, ref = at_the_desk({at: "stop"} if at else {})
+        k, h = int(stumble * RATE), hiccup * 16
+        mic = np.concatenate([mic[:k], np.zeros(max(h, 0), np.float32), mic[k + max(-h, 0):], np.zeros(max(-h, 0), np.float32)])
+        n = 11 * RATE                                       # (not to the end: this is about that moment)
+        _, events = listen(voice, mic[:n], ref[:n])
+        starts = [t for t, kind, *_ in events if kind == "start"]
+        assert len(starts) == 1 and at < starts[0] < at + .55 if at else not events
+
+
 @pytest.mark.parametrize("echo", [.5, 1.2, 2.5])
 def test_you_are_noticed_over_it_and_it_never_hears_itself(voice, echo):
     mic, ref = at_the_desk(echo=echo)
@@ -253,7 +269,8 @@ def test_a_word_that_straddles_the_start_of_its_next_sentence():
     heard = iter([0, 0, .9, .9, .9] + [.9, .9, .9] + [.9, .1, .1])
     L = turns.Listener(lambda x: [next(heard)])
     L.sure = True
-    L.echo = types.SimpleNamespace(steady=True, slips=0, level=.1, moved=lambda: False, clean=lambda mic, played: mic)
+    L.echo = types.SimpleNamespace(steady=True, slips=0, levels=np.full(2, .1), again=None, rest=lambda: None,
+                                   moved=lambda: False, clean=lambda mic, played, note: mic)
     loud, quiet = np.full(512, .1, np.float32), np.zeros(512, np.float32)
     got = []
     for k in range(11):

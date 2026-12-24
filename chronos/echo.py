@@ -33,6 +33,7 @@ PARTS = 24                 # how long an echo it can learn: 384 ms
 _SPAN = RATE * 4           # how much of what was played is kept
 _EARLY = 640               # what's played is known at least this long before it's heard
 SLIP = 640                 # how far (40 ms) the echo can move without starting again
+AGAIN = 32                 # steps (half a second) it can go back over
 LATELY = 4096              # samples of what came back and should have, to compare
 _DRY = int(.005 * RATE)    # the speakers had nothing to play for longer than this
 _CALM = 300                # microphone reads (10 s) to judge two clocks by
@@ -177,8 +178,10 @@ class Echo:
 
     A sound card that hiccups makes the echo a few milliseconds later or
     earlier from then on, and even one is enough to spoil the subtraction. So
-    each time the voice starts, what comes back is compared with what should,
-    and the filter is moved to match (`steady` is false until that's done)."""
+    each time the voice starts, and every so often, what comes back is
+    compared with what should, and the filter is moved to match (`steady` is
+    false until that's certain). Then everything since the hiccup is done
+    again (`again`), or a word somebody said just then would be lost under it."""
 
     # what one step leaves for the next (a spectrum is F real numbers, then F imaginary)
     F = N + 1
@@ -205,6 +208,10 @@ class Echo:
         self._on = self._quiet = self._unsure = 0
         self._errs = np.zeros(3)                     # how much is left: by this filter, by the known one, by none
         self.steady = True
+        self.again: tuple | None = None              # after clean() or moved(), if it did: (the `note` given with the sound
+                                                     # where it did, everything since then done right, what was played)
+        self.levels = np.zeros(1, np.float32)        # how loud the echo was at each step of the last sums
+        self._past: list[tuple] = []                 # lately: (how things were, microphone, played, note, what was left)
         self.off = 0                                 # how far it has been moved
         self.slips = 0
 
@@ -213,26 +220,52 @@ class Echo:
         """How loud the echo is, by its own account."""
         return float(self._s["level"])
 
-    def clean(self, mic: np.ndarray, played: np.ndarray) -> np.ndarray:
+    def clean(self, mic: np.ndarray, played: np.ndarray, note=None) -> np.ndarray:
         mic, played = (np.asarray(x, np.float32).reshape(-1, N) for x in (mic, played))
-        before = self._s
+        before, n = self._s, len(mic)
+        self.again = None
         out, y, should = self._steps(mic, played)
-        for i in range(len(mic)):
-            if self._follow(mic[i], y[i], should[i], before["W"]):        # it moved: once more from here, the right way
-                self._s = {**before, "W": self._known}
-                again, y, should = self._steps(mic, played)
-                out = np.concatenate([out[:i], again[i:]])
+        self._past.append((before, mic, played, note, _left(mic, should)))
+        while sum(len(p[1]) for p in self._past[1:]) >= AGAIN:
+            del self._past[0]
+        for i in range(n):
+            if self._follow(mic[i], y[i], should[i]):
+                out, y, should = (x[-n:] for x in self._over_again())
         return out.reshape(-1)
+
+    def _over_again(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The echo has moved. Since when? Whatever leaves the least of it.
+        From there, once more, the right way."""
+        past = self._past
+        mic, played = (np.concatenate([p[k] for p in past]) for k in (1, 2))
+        self._s = {**past[0][0], "W": self._known}
+        left = _left(mic, self._steps(mic, played)[2])
+        was, starts = np.concatenate([p[4] for p in past]), np.cumsum([0] + [len(p[1]) for p in past[:-1]])
+        k = int(np.argmin([was[:s].sum() + left[s:].sum() for s in starts]))
+        s, (then, *_, note, _) = starts[k], past[k]
+        self._s = {**then, "W": self._known}
+        out, y, should = self._steps(mic[s:], played[s:])
+        self._past = [({**then, "W": self._known}, mic[s:], played[s:], note, left[s:])]
+        self.again = note, out.reshape(-1), played[s:].reshape(-1)
+        return out, y, should
+
+    def rest(self) -> None:
+        """Nothing for it to do for a while: what comes next doesn't follow on from this."""
+        self._past.clear()
 
     def _steps(self, mic: np.ndarray, played: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(cleaned, what should have come back by the filter as it is, ...and by the known one)"""
         s, knows = self._s, self._known is not None
         known = self._known if knows else s["W"]
         if self._run is not None:
-            out, y, should, _, *after = self._run(None, {"mic": mic, "played": played, "known": known, "knows": np.array(knows), **s})
+            out, y, should, self.levels, *after = self._run(None, {"mic": mic, "played": played, "known": known,
+                                                                   "knows": np.array(knows), **s})
             self._s = dict(zip(s, after))
             return out, y, should
-        rows = [self._step(m, p, known if knows else None) for m, p in zip(mic, played)]
+        rows, self.levels = [], np.zeros(len(mic), np.float32)
+        for i, (m, p) in enumerate(zip(mic, played)):
+            rows.append(self._step(m, p, known if knows else None))
+            self.levels[i] = self.level
         return tuple(np.stack(r).astype(np.float32) for r in zip(*rows))
 
     def _step(self, mic: np.ndarray, played: np.ndarray, known: np.ndarray | None) -> tuple:
@@ -277,9 +310,8 @@ class Echo:
         self._s = {k: np.asarray(v, np.float32) for k, v in after.items()}
         return done, y, should
 
-    def _follow(self, mic: np.ndarray, y: np.ndarray, should: np.ndarray, before: np.ndarray) -> bool:
-        """Has the echo moved? True if the filter was moved with it.
-        `before`: the filter as it was, untouched by what may be a hiccup."""
+    def _follow(self, mic: np.ndarray, y: np.ndarray, should: np.ndarray) -> bool:
+        """Has the echo moved? True if the filter was moved with it."""
         known = self._known
         self._came[self._at:self._at + N], self._should[self._at:self._at + N] = mic, should
         self._at = (self._at + N) % LATELY
@@ -293,7 +325,8 @@ class Echo:
         self._errs = .95 * self._errs + .05 * np.array([np.sum((mic - y) ** 2), np.sum((mic - should) ** 2), np.sum(mic * mic)])
         if known is None or self.steady and self._on % 8 == 0:
             if self._on > 30 and self._errs[0] < (.5 * self._errs[2] if known is None else self._errs[1]):
-                self._known = before                 # (never changed in place)
+                # as it was half a second ago (it may have hiccuped since), unless it knew nothing yet
+                self._known = self._past[-1 if known is None else 0][0]["W"]
         if self._known is None or self._on < 6 or self._on % (4 if self.steady else 2):
             return False
         self._unsure += not self.steady
@@ -306,11 +339,14 @@ class Echo:
 
     def moved(self) -> bool:
         """Something was just heard over the voice. Is it only the voice, a
-        little early or late? (If so the filter has been moved.)"""
-        if self._known is None or self._quiet > 4:
+        little early or late? (If so, `again` is what it should have been.)"""
+        if self._known is None or self._quiet > 4 or not self._past:
             return False
         by, sure = self._moved(2048)
-        return sure and by != 0 and self._catch_up(by)
+        if not (sure and by and self._catch_up(by)):
+            return False
+        self._over_again()
+        return True
 
     def _catch_up(self, by: int) -> bool:
         if abs(self.off + by) > SLIP:
@@ -338,6 +374,7 @@ class Echo:
         if abs(by) < SLIP // 4:
             return 0
         self._move(-by)
+        self.rest()
         return by
 
     def _moved(self, n: int) -> tuple[int, bool]:
@@ -386,6 +423,11 @@ def loudest(x: np.ndarray) -> float:
 def loudness(x: np.ndarray) -> float:
     """Its root mean square."""
     return float(np.sqrt(sum(float(np.sum(x[k:k + N] * x[k:k + N])) for k in range(0, x.size, N)) / x.size))
+
+
+def _left(mic: np.ndarray, should: np.ndarray) -> np.ndarray:
+    """How much is left in each step."""
+    return np.array([float(np.sum((m - s) ** 2)) for m, s in zip(mic, should)])
 
 
 def _power(x: np.ndarray) -> np.ndarray:

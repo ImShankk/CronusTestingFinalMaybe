@@ -55,7 +55,7 @@ NEEDS = {
 
 _FREE = {"current_time", "set_reminder", "list_reminders", "show_on_screen", "memory_search", "list_routines",
          "list_tasks", "mark_step", "update_plan", "list_folder", "computer_health", "review_memory",
-         "about_chronos"}
+         "about_chronos", "read_lists", "change_list"}
 _HANDS = {"list_windows", "window", "open_app", "open", "media", "look_at_screen", "type_text", "press_keys", "click",
           "read_window", "use_window"}
 _FILES = {"plan_files", "move_files", "undo_files"}
@@ -348,7 +348,7 @@ class Run:
         if error:
             self.failed.append(f"{what} ({error})")
         elif tool not in _LOOKS and (
-                tool.endswith("__set_reminder") or tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or
+                tool.endswith(("__set_reminder", "__change_list")) or tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") or
                 need_for(tool, r) in ("account_changes", "files", "commands", "computer")):
             if what not in self.task.did:
                 self.task.did.append(what)

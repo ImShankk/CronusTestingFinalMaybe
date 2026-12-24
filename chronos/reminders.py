@@ -180,6 +180,9 @@ def describe_repeat(repeat: str | None) -> str:
 
 
 FOLLOW_UP = "follow_up"
+TIMER = "timer"
+FOCUS = "focus"                 # quiet until then; there's one at most
+KINDS = ("reminder", FOLLOW_UP, TIMER, FOCUS)
 
 
 @dataclass
@@ -192,11 +195,14 @@ class Reminder:
     # "reminder": you asked for it; spoken on time, whatever you're doing.
     # "follow_up": Chronos set it to check in on something you said you'd
     # do; held until you're at the computer.
+    # "timer": rings to the second, and again if you say nothing.
+    # "focus": quiet time; when it's due, it's over.
     kind: str = "reminder"
     # where it was asked for: "phone" (the phone app) or "" (the PC). A
     # reminder set from the phone rings on the phone; device is which one.
     origin: str = ""
     device: int | None = None
+    length: int = 0           # a timer or quiet time: how many seconds it was set for
 
     @property
     def due_dt(self) -> datetime:
@@ -385,6 +391,11 @@ class LockedJson:
 _GRUMBLED: set = set()
 
 
+def _iso(at: datetime, kind: str) -> str:
+    """Timers to the thousandth: cut to whole seconds they'd ring early."""
+    return at.isoformat(timespec="milliseconds" if kind == TIMER else "seconds")
+
+
 class ReminderStore(LockedJson):
     def all(self) -> list[Reminder]:
         items = [self._good(Reminder.load, r) for r in self._read()["items"]]
@@ -392,7 +403,7 @@ class ReminderStore(LockedJson):
 
     def add(self, text: str, due: datetime, repeat: str | None = None,
             now: datetime | None = None, kind: str = "reminder",
-            origin: str = "", device: int | None = None) -> tuple[Reminder, bool]:
+            origin: str = "", device: int | None = None, length: int = 0) -> tuple[Reminder, bool]:
         """Returns (reminder, created). Asking twice for the same thing updates
         nothing and creates nothing: a model that wrongly thinks a call failed
         can't double-book you."""
@@ -408,14 +419,16 @@ class ReminderStore(LockedJson):
             raise ValueError("that time has already passed")
         with self._locked():
             data = self._read()
+            if kind == FOCUS:
+                data["items"] = [d for d in data["items"] if d.get("kind") != FOCUS]
             for r in (self._good(Reminder.load, d) for d in data["items"]):
-                if r and r.text.lower() == text.lower() and r.repeat == repeat \
-                        and abs((r.due_dt - due).total_seconds()) < 60:
+                if r and r.text.lower() == text.lower() and r.repeat == repeat and (r.kind == TIMER) == (kind == TIMER) \
+                        and abs((r.due_dt - due).total_seconds()) < (5 if kind == TIMER else 60):
                     return r, False
             rem = Reminder(id=data["next_id"], text=text,
-                           due=due.isoformat(timespec="seconds"), repeat=repeat,
+                           due=_iso(due, kind), repeat=repeat,
                            created=now.isoformat(timespec="seconds"),
-                           kind=FOLLOW_UP if kind == FOLLOW_UP else "reminder",
+                           kind=kind if kind in KINDS else "reminder", length=int(length),
                            origin="phone" if origin == "phone" else "",
                            device=device if origin == "phone" else None)
             data["next_id"] += 1
@@ -438,9 +451,10 @@ class ReminderStore(LockedJson):
             return gone
 
     def change(self, rid: int, *, now: datetime, text: str | None = None, due: datetime | None = None,
-               repeat: str | None = None, skip: bool = False) -> Reminder | None:
+               repeat: str | None = None, skip: bool = False, later: int = 0) -> Reminder | None:
         """Change one in place. `repeat`: None leaves it, "once" stops it
-        repeating. `skip`: leave out the next time of a repeating one."""
+        repeating. `skip`: leave out the next time of a repeating one.
+        `later`: this many seconds after what it was (or before, if less than 0)."""
         with self._locked():
             data = self._read()
             for i, d in enumerate(data["items"]):
@@ -451,6 +465,9 @@ class ReminderStore(LockedJson):
                     r.text = " ".join(text.split())
                     if not r.text:
                         raise ValueError("a reminder needs some text")
+                if later:
+                    due = (r.due_dt.astimezone(timezone.utc) + timedelta(seconds=later)).astimezone(now.tzinfo)
+                    r.length += later if r.length else 0
                 if due is not None or repeat is not None:
                     at = due or _clock_time(r.due_dt, now.tzinfo).replace(tzinfo=now.tzinfo)
                     kept = r.repeat
@@ -460,7 +477,7 @@ class ReminderStore(LockedJson):
                     at = first_time(r.repeat, at, now)
                     if at <= now - timedelta(seconds=5):
                         raise ValueError("that time has already passed")
-                    r.due = at.isoformat(timespec="seconds")
+                    r.due = _iso(at, r.kind)
                 if skip:
                     if not r.repeat:
                         raise ValueError("it only happens once, so there's no next time to skip to; cancel it instead")

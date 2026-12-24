@@ -314,5 +314,20 @@
     return E("pre", "", ...String(card.text || "").split(/(https?:\/\/[^\s<>"']+)/).flatMap((s, i) => (i % 2 ? link(s) : [s])));
   }
   function copier(card) { const b = E("button", "copycard", "Copy"); b.type = "button"; b.onclick = () => copy(b, card.text || ""); return b; }
-  window.Cards = { draw, contents, copier };
+
+  /* Timers: "9:58" on anything that carries when it ends (data-ends), by Chronos's own clock, not this screen's. */
+  let ahead = 0;
+  function left(at) {
+    const s = Math.max(0, Math.round(at - Date.now() / 1000 - ahead)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (n) => String(n).padStart(2, "0");
+    return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+  }
+  const count = () => document.querySelectorAll("[data-ends]").forEach((e) => { const t = left(+e.dataset.ends); if (e.textContent !== t) e.textContent = t; });
+  setInterval(count, 250);
+  const clock = (serverNow) => { const a = serverNow - Date.now() / 1000; if (serverNow && Math.abs(a - ahead) > 0.4) ahead = a; };
+  const ticking = (r) => r.at && (r.kind === "timer" || r.kind === "focus");         // shown as a countdown
+  /* What to call something that has just gone off, and its buttons: [when, label]. */
+  const rang = (r) => ({ says: r.kind === "timer" ? r.text.charAt(0).toUpperCase() + r.text.slice(1) + ": done" : r.text, buttons: r.kind === "timer"
+    ? [["1 minute", "+1 min"], ["5 minutes", "+5 min"], ["10 minutes", "+10 min"], ["done", "Done"]]
+    : [["10 minutes", "10 min"], ["1 hour", "1 hour"], ["tomorrow", "Tomorrow"], ["done", "Done"]] });
+  window.Cards = { draw, contents, copier, left, count, clock, ticking, rang };
 })();

@@ -29,7 +29,7 @@ _WAITS = {"BashOutput", "TaskOutput", "KillShell", "TodoWrite", "ToolSearch", "T
           "update_plan", "list_tasks", "media"}
 _SLEEPS = re.compile(r"\b(sleep|timeout /t|start-sleep|wait-process|--watch|-wait)\b", re.I)
 _LOOKS = {"read_window", "look_at_screen", "list_windows", "computer_health", "read_calendar", "list_folder", "list_reminders",
-          "list_routines", "memory_search", "review_memory", "press_keys", "point_at"}
+          "list_routines", "read_lists", "memory_search", "review_memory", "press_keys", "point_at"}
 
 AGAIN = ("You've done exactly this {n} times now with the same result, so once more won't help. Look at what's really there, "
          "try a different way, or tell the person what's in the way.")

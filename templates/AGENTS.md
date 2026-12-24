@@ -54,7 +54,7 @@ Vault conventions (frontmatter, folders, daily-note format) are spelled out in `
 
 [YOUR NAME] lives in [YOUR CITY] ([YOUR TIMEZONE], an IANA name like America/Denver). Check the real date and time before writing it anywhere permanent; a session can stay open past midnight. In voice sessions each turn arrives with a bracketed local timestamp. In typed sessions, use the `current_time` tool.
 
-Use the chronos tools for anything time-bound: `set_reminder`, `list_reminders`, `change_reminder` (another time, other words, skip one), `cancel_reminder`. Reminders are spoken aloud by the voice line when they come due; if it isn't running then, they are announced the next time it starts. Say so if that matters for the reminder being set.
+Use the chronos tools for anything time-bound: `set_reminder`, `list_reminders`, `change_reminder` (another time, other words, skip one), `cancel_reminder`. Reminders are spoken aloud by the voice line when they come due; if it isn't running then, they are announced the next time it starts. Say so if that matters for the reminder being set. Timers are `set_reminder` with `timer`; "don't disturb me" is `quiet_time`; shopping, packing and to-do lists are `read_lists` and `change_list`, not notes in the vault.
 
 `show_on_screen` puts text on the face (code, links, lists, numbers). Use it whenever something is better read than heard.
 

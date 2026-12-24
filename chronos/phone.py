@@ -231,6 +231,14 @@ class PhoneVoice:
             self._idle.clear()
             self._q.put((self._gen, spoken, on_start))
 
+    def ring(self) -> None:
+        """The bell of a timer, in turn with what's being said."""
+        from chronos.mouth import bell
+        with self._plock:
+            self._pending += 1
+            self._idle.clear()
+            self._q.put((self._gen, bell(), None))
+
     def stop(self) -> None:
         with self._plock:
             self._gen += 1
@@ -263,7 +271,9 @@ class PhoneVoice:
                 return c["mp3"]
         return None
 
-    def _render(self, text: str) -> np.ndarray | None:
+    def _render(self, text: str | np.ndarray) -> np.ndarray | None:
+        if isinstance(text, np.ndarray):
+            return text if self.wanted else None
         engine = self.engine()
         if engine is None or not self.wanted:
             return None
@@ -351,6 +361,9 @@ class VoiceRouter:
 
     def say(self, text: str, on_start=None, to: str | None = None, exact: bool = False) -> None:
         (self.phone if (to or self.target) == "phone" else self.pc).say(text, on_start=on_start, exact=exact)
+
+    def ring(self, to: str | None = None) -> None:
+        (self.phone if (to or self.target) == "phone" else self.pc).ring()
 
     def stop(self) -> None:
         self.pc.stop()
@@ -459,6 +472,8 @@ class PhoneApi:
             if mp3 is None:
                 return self._json({"error": "gone"}, 404)
             return 200, "audio/mpeg", mp3, {}
+        if path == "/phone/lists":
+            return self._json(app.lists.page(app.now()))
         if path == "/phone/history":
             n = max(1, min(int(q.get("limit", 40)), 200))
             turns = history.recent(n)
@@ -495,6 +510,13 @@ class PhoneApi:
             except ValueError as e:
                 raise PhoneError(400, str(e))
             return self._json({"when": clock.spoken_when(at, app.now()) if at else ""})
+        if path == "/phone/lists":
+            try:
+                return self._json(app.change_list(data, "phone"))
+            except LookupError as e:
+                raise PhoneError(404, str(e.args[0]))
+            except (ValueError, TypeError) as e:
+                raise PhoneError(400, str(e))
         if path == "/phone/dismiss":
             app.bus.dismiss_card(int(data.get("seq", 0)))
             return self._json({"ok": True})
@@ -562,7 +584,7 @@ class PhoneApi:
         return {
             "version": s["version"], "state": s["state"], "activity": s["activity"],
             "captions": s["captions"], "cards": s["cards"], "pending": s["pending"],
-            "coming": s["reminders"], "rang": s["rang"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
+            "coming": s["reminders"], "rang": s["rang"], "lists": s["lists"], "ts": s["ts"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
             "clips": app.phone_voice.clips_after(clip_seq),
             "phone_turn": app.mouth.target == "phone",
             "brain": app.brain_ok, "name": app.name, "pages": s["info"].get("pages", ""),

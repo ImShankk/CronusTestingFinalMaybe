@@ -100,7 +100,7 @@
   .chip i { font: 600 12px/1.2 var(--ui); font-style: normal; color: var(--brass); font-variant-numeric: tabular-nums;
             display: flex; align-items: center; gap: 5px; }
   .chip i svg { width: 12px; height: 12px; stroke-width: 2; }
-  .chip span { font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip > span { font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* ---- what it's working on in the background ---------------------------------------------- */
   .work { flex: none; margin: 0 12px 10px; padding: 2px 6px 2px 14px; border-radius: 16px; background: var(--night1); border: 1px solid var(--rule2); }
@@ -239,6 +239,24 @@
   .sheet .item > div { flex: 1; min-width: 0; font-size: 16px; }
   .sheet .item small { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 2px; }
   .sheet .foot { color: var(--faint); font-size: 13px; line-height: 1.45; padding: 0 6px; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 12px; padding: 0 16px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 14px; background: var(--night2); color: var(--ink2); font: 500 16px/1 var(--ui); white-space: nowrap; }
+  .tabs button.on { background: var(--brass-soft); color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass-line); }
+  .listadd { display: flex; gap: 8px; margin-bottom: 12px; }
+  .listadd input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 14px; background: var(--night2); border: 1px solid var(--rule2); color: var(--ink); font: 400 17px/1.2 var(--ui); outline: none; }
+  .listadd input:focus { border-color: var(--brass-line); } .listadd input::placeholder { color: var(--faint); }
+  .listadd .pill { min-height: 48px; border-radius: 14px; }
+  #listThings:empty { display: none; }
+  .thing { display: flex; align-items: center; position: relative; }
+  .thing + .thing::before { content: ""; position: absolute; top: 0; left: 50px; right: 0; height: 1px; background: var(--rule); }
+  .thing .tick { flex: 1; min-width: 0; min-height: 52px; padding: 10px 4px 10px 14px; display: flex; align-items: center; gap: 12px; text-align: left; font: 400 17px/1.35 var(--ui); overflow-wrap: anywhere; }
+  .thing .tick i { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.8px solid var(--rule3); display: grid; place-items: center; color: transparent; }
+  .thing.done .tick { color: var(--faint); text-decoration: line-through; }
+  .thing.done .tick i { background: var(--brass); border-color: var(--brass); color: var(--brass-ink); }
+  .thing .tick i svg { width: 16px; height: 16px; stroke-width: 2.6; }
+  .thing .off { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--faint); } .thing .off svg { width: 17px; height: 17px; }
+  .listacts { display: flex; gap: 8px; flex-wrap: wrap; }
   .pill { min-height: 36px; padding: 8px 15px; border-radius: 12px; background: var(--night4); color: var(--ink); font-size: 15px;
           font-weight: 500; flex: none; white-space: nowrap; }
   .pill:active { filter: brightness(1.15); }
@@ -298,6 +316,9 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5l1.5 1.5 3-3M4 18.5l1.5 1.5 3-3M12 6.5h8M12 12.5h8M12 18.5h8"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4M9.5 2.5h5M18.5 6.5l1.5-1.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-desk" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/></symbol>
 </svg>
@@ -317,6 +338,9 @@
 <header class="hidden" id="top">
   <svg class="dial"><use href="#dial"/></svg>
   <div class="title"><b id="name">Chronos</b><span id="status">connecting…</span></div>
+  <button class="iconbtn" id="listsBtn" aria-label="Lists">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5l1.5 1.5 3-3M4 18.5l1.5 1.5 3-3M12 6.5h8M12 12.5h8M12 18.5h8"/></svg>
+  </button>
   <button class="iconbtn" id="soundBtn" aria-label="Sound">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path id="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path id="mute" class="hidden" d="M16 9l5 6M21 9l-5 6"/></svg>
   </button>
@@ -367,6 +391,13 @@
     <div class="item"><div>This phone<small id="devName"></small></div><button class="pill bad" id="unpairBtn">Unpair</button></div>
   </div>
   <p class="foot">Chronos runs on your PC. When it's off or Chronos isn't running, this app can't reach it.</p>
+</div>
+<div class="sheet hidden" id="listSheet" role="dialog" aria-label="Your lists">
+  <div class="grab"></div>
+  <div class="tabs" id="listTabs" role="tablist"></div>
+  <form class="listadd" id="listAdd"><input id="listText" type="text" maxlength="300" autocomplete="off" enterkeyhint="done"><button class="pill go">Add</button></form>
+  <div class="group" id="listThings"></div>
+  <div class="listacts" id="listActs"></div>
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
 
@@ -563,14 +594,14 @@ function addCard(c) {
 }
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
-let last = null, lastWork = "[]", lastRang = "[]";
-const LATER = [["10 minutes", "10 min"], ["1 hour", "1 hour"], ["tomorrow", "Tomorrow"], ["done", "Done"]];
+let last = null, lastWork = "[]", lastRang = "[]", lastLists = 0;
 function drawRang(items) {
   $("#rang").classList.toggle("hidden", !items.length);
   $("#rang").replaceChildren(...items.slice(-2).map(r => {
     const box = document.createElement("div"), p = document.createElement("p"), row = document.createElement("div");
-    box.className = "rang"; p.append(icon(r.kind === "follow_up" ? "clock" : "bell"), Object.assign(document.createElement("span"), { textContent: r.text }));
-    row.append(...LATER.map(([when, label]) => {
+    const it = Cards.rang(r);
+    box.className = "rang"; p.append(icon(r.kind === "follow_up" ? "clock" : r.kind === "timer" ? "timer" : "bell"), Object.assign(document.createElement("span"), { textContent: it.says }));
+    row.append(...it.buttons.map(([when, label]) => {
       const b = document.createElement("button"); b.textContent = label; b.classList.toggle("done", when === "done");
       b.onclick = async () => {
         row.querySelectorAll("button").forEach(x => { x.disabled = true; });
@@ -584,7 +615,7 @@ function drawRang(items) {
   scrollDown();
 }
 function render(s) {
-  s = s || last; if (!s) return; last = s;
+  s = s || last; if (!s) return; if (s !== last) Cards.clock(s.ts); last = s;
   const empty = $("#emptyNote");
   for (const c of s.captions || []) {
     if (c.ts < histUpTo) continue;                   // already in the history above
@@ -612,11 +643,14 @@ function render(s) {
   $("#coming").classList.toggle("hidden", !coming.length);
   $("#coming").replaceChildren(...coming.map(i => {
     const c = document.createElement("div"); c.className = "chip";
-    const w = document.createElement("i"); w.append(icon(i.kind === "routine" ? "sun" : i.kind === "follow_up" ? "clock" : "bell"),
-                                                     document.createTextNode(i.when));
+    const w = document.createElement("i"); w.append(icon({ routine: "sun", follow_up: "clock", timer: "timer", focus: "moon" }[i.kind] || "bell"));
+    const at = document.createElement("span"); at.textContent = i.when; if (Cards.ticking(i)) { at.dataset.ends = i.at; at.textContent = Cards.left(i.at); }
+    w.append(at);
     const t = document.createElement("span"); t.textContent = i.text.replace(/^(Routine|Follow-up): /, "");
     c.append(w, t); return c;
   }));
+
+  if (s.lists !== lastLists) { lastLists = s.lists; if (listsOpen()) loadLists(); }
 
   const rang = JSON.stringify(s.rang || []);
   if (rang !== lastRang) { lastRang = rang; drawRang(s.rang || []); }
@@ -798,7 +832,53 @@ mic.addEventListener("contextmenu", e => e.preventDefault());
 // ---- menu, notifications, unpair ------------------------------------------------------------------
 function openSheet(on) { $("#sheet").classList.toggle("hidden", !on); $("#sheetBg").classList.toggle("hidden", !on); if (on) refreshPush(); }
 $("#menuBtn").onclick = () => openSheet(true);
-$("#sheetBg").onclick = () => openSheet(false);
+$("#sheetBg").onclick = () => { openSheet(false); $("#listSheet").classList.add("hidden"); $("#listText").blur(); };
+
+// ---- lists ---------------------------------------------------------------------------------------
+let lists = { lists: [], gone: [] }, listOpen = null;        // which one is open; 0: making a new one
+const listsOpen = () => !$("#listSheet").classList.contains("hidden");
+async function loadLists() {
+  try {
+    const r = await fetch("/phone/lists", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) throw new Error("Your lists couldn't be read just now.");
+    lists = await r.json(); drawLists();
+  } catch (e) { toast(e instanceof TypeError ? "Can't reach your PC just now." : e.message); }
+}
+async function toList(body) {
+  try { lists = await post("/phone/lists", body); drawLists(); return true; }
+  catch (e) { toast(e instanceof TypeError ? "Can't reach your PC, so that wasn't changed." : e.message); loadLists(); return false; }
+}
+function drawLists() {
+  const el = (tag, cls, ...kids) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...kids); return x; };
+  const here = lists.lists.find(x => x.id === listOpen) || (listOpen === 0 ? null : lists.lists[0]) || null;
+  if (here) listOpen = here.id;
+  $("#listTabs").replaceChildren(...lists.lists.map(x => {
+    const left = x.things.filter(t => !t.done).length, b = el("button", x === here ? "on" : "", x.name + (left ? "  " + left : ""));
+    b.setAttribute("role", "tab"); b.setAttribute("aria-selected", x === here); b.onclick = () => { listOpen = x.id; drawLists(); }; return b;
+  }), (() => { const b = el("button", here ? "" : "on", "New list"); b.onclick = () => { listOpen = 0; drawLists(); $("#listText").focus(); }; return b; })());
+  $("#listText").placeholder = here ? `Add to ${here.name}` : "Name of the new list";
+  $("#listText").setAttribute("aria-label", $("#listText").placeholder);
+  const things = here ? [...here.things.filter(t => !t.done), ...here.things.filter(t => t.done)] : [];
+  $("#listThings").replaceChildren(...things.map(t => {
+    const mark = el("i", "", icon("check")), tick = el("button", "tick", mark, el("span", "", t.text)), off = el("button", "off", icon("x"));
+    tick.setAttribute("aria-pressed", t.done); off.setAttribute("aria-label", "Take " + t.text + " off");
+    tick.onclick = () => { t.done = !t.done; drawLists(); toList({ id: here.id, [t.done ? "tick" : "untick"]: [t.id] }); };    // at once; put right if it fails
+    off.onclick = () => toList({ id: here.id, remove: [t.id] });
+    return el("div", "thing" + (t.done ? " done" : ""), tick, off);
+  }));
+  const act = (label, body, cls = "") => { const b = el("button", "pill " + cls, label); b.onclick = () => toList(body); return b; };
+  $("#listActs").replaceChildren(...(here ? [things.some(t => t.done) ? act("Take off what's ticked", { id: here.id, clear_ticked: true }) : "", act("Delete list", { id: here.id, delete: true }, "bad")]
+    : lists.gone.map(g => act("Put back " + g.name, { name: g.name, put_back: true }))));
+}
+$("#listAdd").onsubmit = async (e) => {
+  e.preventDefault();
+  const box = $("#listText"), text = box.value.trim(); if (!text) return;
+  box.value = "";
+  const was = listOpen;
+  if (!await toList(was ? { id: was, add: [text] } : { name: text })) { box.value = text; return; }
+  if (!was) { listOpen = (lists.lists.find(x => x.name.toLowerCase() === text.toLowerCase()) || lists.lists[lists.lists.length - 1] || { id: 0 }).id; drawLists(); }
+};
+$("#listsBtn").onclick = () => { listOpen = listOpen || null; $("#listSheet").classList.remove("hidden"); $("#sheetBg").classList.remove("hidden"); drawLists(); loadLists(); };
 function u8(b64) {
   const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(s, c => c.charCodeAt(0));

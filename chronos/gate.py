@@ -162,7 +162,8 @@ def refusal(tool: str, tool_input: dict) -> str:
             return (f"That call isn't put together right{f' ({where})' if where else ''}: {wrong.message[:300]}. Put it "
                     f"right and call it again.")
     checks = {"use_window": controls.check, "move_files": files.check, "undo_files": files.undo_check,
-              "forget": forget.check, "put_back_forgotten": forget.back_check}
+              "forget": forget.check, "put_back_forgotten": forget.back_check,
+              "read_calendar": lambda ti: "" if tools.HEADS.feeds() else tools.NO_CALENDARS}
     return checks[name](ti) if name in checks else ""
 
 
@@ -195,6 +196,8 @@ def describe(tool: str, tool_input: dict, after: bool = False) -> tuple[str, str
     if tool == "mcp__chronos__create_routine":
         return _routine_phrase(ti)
     if tool == "mcp__chronos__set_reminder":
+        if ti.get("timer"):
+            return f"set a timer for {_short(ti.get('when'), 30)}", repr(ti)[:1500]
         return f"set a reminder, \u201c{_short(ti.get('text'), 60)}\u201d", repr(ti)[:1500]
     if tool.startswith("mcp__chronos__"):
         said = _new_phrase(tool.split("__")[-1], ti, after) or _computer_phrase(tool.split("__")[-1], ti)
@@ -321,6 +324,16 @@ def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
         return f"show you where to click in {win}, and read what comes up", str(ti.get("window") or "the window in front")
     if name == "read_calendar":
         return "read the calendars I watch for you", "What's coming up in the calendars added under Heads-ups"
+    if name == "change_list":
+        did = [f"{verb} {_short(', '.join(map(str, ti[k])) if isinstance(ti[k], list) else ti[k], 60)}" for k, verb in
+               (("add", "add"), ("tick", "tick off"), ("untick", "untick"), ("remove", "take off"), ("rename", "rename it to"))
+               if ti.get(k)] + [say for k, say in (("clear_ticked", "clear what's ticked"), ("delete", "delete it"),
+                                                   ("put_back", "put it back")) if ti.get(k)]
+        return f"{' and '.join(did) or 'open it'} on the list {_short(ti.get('list'), 40)}", repr(ti)[:1500]
+    if name == "read_lists":
+        return f"look at {_short(ti.get('list'), 40) + ' in ' if ti.get('list') else ''}your lists", str(ti.get("list") or "")
+    if name == "quiet_time":
+        return ("end quiet time" if ti.get("on") is False else "keep quiet until it's over"), repr(ti)[:300]
     if name in ("list_folder", "plan_files"):
         return f"look through {_name(ti.get('folder') or '')}", str(ti.get("folder") or "")
     return None

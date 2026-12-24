@@ -26,7 +26,8 @@ STATE_FILE = STATE_DIR / "checkpoint.json"
 MIN_TURNS = 3                 # fewer than this waits for more...
 STALE_HOURS = 6               # ...unless they've been waiting this long
 MAX_CHARS = 14000             # transcript budget per checkpoint
-RANG = ("reminder", "follow-up")      # sources of history entries that are only a reminder going off
+# sources of history entries that are only a reminder or a timer, set or going off
+RANG = ("reminder", "follow-up", "timer", "quiet time")
 TURN_CHARS = 900              # per side of one turn
 
 PROMPT = """[BACKGROUND MEMORY CHECKPOINT. Nobody is listening and nothing you write is spoken. \

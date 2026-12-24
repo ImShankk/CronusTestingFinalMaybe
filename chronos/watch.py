@@ -312,10 +312,12 @@ class Heads(LockedJson):
         return self._change(change)
 
     # ---- telling ------------------------------------------------------------------------------------
-    def ready(self, now: datetime, *, where: str, can_notify: bool, busy: bool = False) -> tuple[list[dict], str]:
+    def ready(self, now: datetime, *, where: str, can_notify: bool, busy: bool = False,
+              quiet: datetime | None = None) -> tuple[list[dict], str]:
         """What to bring up right now, and how: "pc" or "phone" (out loud),
         "notify" (a notification) or "silent" (quiet hours: a notification and
-        on the screen, never out loud). Usually nothing."""
+        on the screen, never out loud). Usually nothing. `quiet`: you've asked
+        not to be disturbed until then."""
         d = self.data()
         t = now.timestamp()
         waiting = [n for n in d["items"] if n.get("state") == "waiting" and n.get("expires", 0) > t]
@@ -329,7 +331,7 @@ class Heads(LockedJson):
             return [], ""
         tomorrow_ends = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=2)).timestamp()
         soon = lambda n: n["urgent"] or t < n["starts"] < tomorrow_ends
-        until = quiet_until(prefs, now)
+        until = max((x for x in (quiet_until(prefs, now), quiet) if x), default=None)
         if until and where == "away" and not can_notify:
             return [], ""
         if until:

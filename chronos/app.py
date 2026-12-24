@@ -36,8 +36,8 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone, pointing, shown,
-                     plan, presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
+from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, lists, meaning, memory, phone, plan,
+                     pointing, presence, quick, review, risk, routines, shown, sound, tasks, today, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
 from chronos.brain import Brain, one_turn, saved_session, trouble
@@ -45,7 +45,7 @@ from chronos.bus import Bus
 from chronos.config import STATE_DIR, WORKER_DISCIPLINE, save_key
 from chronos.log import log, say
 from chronos.mouth import SYNTH_LOCK, Mouth
-from chronos.reminders import FOLLOW_UP, ReminderStore
+from chronos.reminders import FOCUS, FOLLOW_UP, TIMER, ReminderStore
 from chronos.server import FaceServer
 from chronos.speech import normalize, plain
 
@@ -58,6 +58,8 @@ TICK_S = 3                  # how often it looks for a routine to run or a resul
 WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
 RANG_S = 3 * 3600           # for this long after a reminder went off, the phone offers to put it off (the PC for less)
 TWICE_S = 0.6           # two taps of the talk key this close together open the box to type in
+RINGS, RING_AGAIN_S = 3, 45     # a timer nobody answers rings this often, this far apart
+HELLO_S = 15 * 60           # Chronos said hello when it started: not again this soon
 AGAIN_S = 15 * 60           # ...and "snooze" means that one
 HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
 HEADS_UP_AFTER_S = 120      # not in the first moments after starting
@@ -120,6 +122,9 @@ TOOL_LABELS = {
     "mcp__chronos__list_reminders": "checking reminders",
     "mcp__chronos__change_reminder": "changing a reminder",
     "mcp__chronos__cancel_reminder": "cancelling a reminder",
+    "mcp__chronos__quiet_time": "setting quiet time",
+    "mcp__chronos__read_lists": "looking at your lists",
+    "mcp__chronos__change_list": "updating a list",
     "mcp__chronos__show_on_screen": "putting it on screen",
     "mcp__chronos__current_time": "checking the time",
     "mcp__chronos__memory_search": "searching memory",
@@ -196,6 +201,8 @@ def claude_logged_in() -> bool | None:
 
 
 class Chronos:
+    _nap = 2.0                           # seconds until reminders are next looked at (_look_ahead)
+
     def __init__(self, cfg: dict, *, text_only: bool = False, mute: bool = False,
                  open_browser: bool | None = None, app_window: bool = False):
         self.cfg = cfg
@@ -250,6 +257,9 @@ class Chronos:
         self.saying = ""                 # your words in the turn that's running
         self.said_last = ""              # the last sentence Chronos said
         self.rang: list[dict] = []       # reminders that have just gone off, newest last
+        self.lists = lists.Lists(STATE_DIR / "lists.json")
+        self.quiet_till: datetime | None = None          # you've asked not to be disturbed until then
+        self.full = False                # a game, a film or a presentation fills the screen
         self._rang_lock = threading.Lock()
         self.told: list[str] = []        # said to you since the last turn, unknown to its session
         self.forgot: list[forget.Done] = []              # forgotten, but this conversation may still have it in mind
@@ -588,11 +598,11 @@ class Chronos:
                     if not sent and await asyncio.to_thread(self._can_notify):
                         sent = True
                         self.notify("ask", f"{self.name} needs a yes", f"{t.title}: okay to {what}?", tag="ask")
-                elif self.pending is None and q["asks"] < 3 and self._settled() \
+                elif self.pending is None and q["asks"] < 3 and not self._hushed() and self._settled() \
                         and (not q["asks"] or self.moves > q["moves"]):
                     self._ask_aloud(q, where)
                 await asyncio.wait({q["fut"]}, timeout=1)
-                waited += 1
+                waited += not self._hushed()         # it's on screen, but you've asked not to be asked
         finally:
             self.questions.pop(q["id"], None)
             run.asking = ""
@@ -1221,7 +1231,7 @@ class Chronos:
         the next run of each timed routine."""
         items = [{"id": r.id, "text": ("Follow-up: " if r.kind == FOLLOW_UP else "") + r.text,
                   "when": clock.spoken_when(r.due_dt.astimezone(self.tz), now), "due": r.due,
-                  "kind": r.kind} for r in self.store.all()[:5]]
+                  "kind": r.kind, "at": r.due_dt.timestamp()} for r in self.store.all()[:5]]
         if self.cfg.get("routines", True):
             for r in self.routines.all():
                 if r.enabled and r.trigger == "time" and r.at_dt:
@@ -1277,7 +1287,8 @@ class Chronos:
                     self._queue.remove(job)
                     continue
                 if r.attended:
-                    if not self._quiet() or mono - self.last_activity < 15 or not self._present():
+                    if not self._quiet() or mono - self.last_activity < 15 or not self._present() \
+                            or self.full or self._hushed():
                         continue
                     self.mouth.target = "pc"
                     self.turn = asyncio.create_task(self.run_routine(r, job))
@@ -1301,8 +1312,9 @@ class Chronos:
         where = self._where()
         if where == "away" and not await asyncio.to_thread(self._can_notify):
             return
-        waiting = await asyncio.to_thread(self.routines.notices)
-        done = min(self.tasks.untold, key=lambda t: t.finished, default=None)
+        hushed = self._hushed()                  # then everything waits, but for what would be too late afterwards
+        waiting = [] if hushed or self.full else await asyncio.to_thread(self.routines.notices)
+        done = None if hushed else min(self.tasks.untold, key=lambda t: t.finished, default=None)
         if not self._settled():
             return
         if waiting and (done is None or float(waiting[0].get("t") or 0) <= done.finished):
@@ -1312,10 +1324,35 @@ class Chronos:
         elif done:
             await self.tasks.told(done)
             self.deliver_task(done, to=self._where_for(done))
+        elif not hushed and await self._day_starts(where):
+            pass
         elif self.cfg.get("heads_ups", True) and time.monotonic() - max(
                 self._heads_at + HEADS_UP_S, self.up_since + HEADS_UP_AFTER_S) > 0:
             self._heads_at = time.monotonic()
             await self._heads_up(where)
+
+    async def _day_starts(self, where: str) -> bool:
+        """The first time you're here in the morning: what's on today (today.py)."""
+        now = self.now()
+        if where == "away" or self.full or not self.cfg.get("day_start", True) or not today.due(now) \
+                or watch.quiet_until(self.heads.prefs(), now):
+            return False
+
+        def look():
+            if any(r.enabled and r.template == "morning_briefing" for r in self.routines.all()):
+                return None
+            hello = "" if time.monotonic() - self.up_since < HELLO_S else \
+                f"Good morning{', ' + self.cfg['user_name'] if self.cfg.get('user_name') else ''}."
+            return today.compose(now, events=[(f.get("name"), e) for f, e in self.heads.events(self.tz)],
+                                 reminders=self.store.all(), lists=self.lists.all(), hello=hello)
+        said = await asyncio.to_thread(look)
+        if not self._settled():
+            return False
+        await asyncio.to_thread(today.done, now)
+        if said:
+            self._tell("start of the day", said[1]["title"], said[0], [said[1]], where, tag="day")
+            activity.record("day", event="told", what=said[0][:400], via=self._VIA[where])
+        return bool(said)
 
     # ---- heads-ups: what Chronos notices by itself (watch.py) --------------------------------------
     def _calendar_changed_here(self) -> bool:
@@ -1343,7 +1380,8 @@ class Chronos:
     async def _heads_up(self, where: str) -> None:
         notify = await asyncio.to_thread(self._can_notify)
         busy = where == "pc" and await asyncio.to_thread(presence.full_screen, self.name)
-        batch, via = await asyncio.to_thread(partial(self.heads.ready, self.now(), where=where, can_notify=notify, busy=busy))
+        batch, via = await asyncio.to_thread(partial(self.heads.ready, self.now(), where=where, can_notify=notify, busy=busy,
+                                                     quiet=self.quiet_till if self._hushed() else None))
         if not batch or not self._settled():
             return
         batch = await asyncio.to_thread(self.heads.told, [n["id"] for n in batch], via, self.now())
@@ -1583,6 +1621,18 @@ class Chronos:
         if when and self.rang and time.time() - self.rang[-1]["at"] < AGAIN_S:
             self.speak(await asyncio.to_thread(self._snooze, when))
             return True
+        q = quick.match(text, self.now())
+        if q:
+            try:
+                reply = await asyncio.to_thread(self._quick, q, via)
+            except (OSError, ValueError, LookupError) as e:           # Claude can try, and say what's wrong
+                log(f"[reminder] couldn't do {q.do!r} by itself: {e!r}")
+                reply = ""
+            if reply:
+                self.speak(reply)
+                history.record(text, reply, [], source="quiet time" if q.do.startswith("focus") else "timer")
+                self.told.append(f"They said \u201c{text}\u201d and it was done: \u201c{reply}\u201d")
+                return True
         await self.cancel_turn()
         await self.after_forgetting()
         if hasattr(self.brain, "trail"):
@@ -1595,6 +1645,7 @@ class Chronos:
         now = self.now()
         log(f"[console] {verb}")
         if verb == "stop":
+            self._rung_enough()
             idle = self._quiet() and time.monotonic() - self._cut_at > 10
             await self.cancel_turn()
             pointing.clear()
@@ -1678,7 +1729,7 @@ class Chronos:
         self.speak("Compacted." if not err else "I couldn't do that just now. The details are in my log.")
 
     async def reminder_loop(self) -> None:
-        for store in (self.store, self.routines, self.tasks.store, self.devices, files.LOG, self.heads):
+        for store in (self.store, self.lists, self.routines, self.tasks.store, self.devices, files.LOG, self.heads):
             await asyncio.to_thread(store.back_up)
         first = True
         while not self.stopping.is_set():
@@ -1688,7 +1739,7 @@ class Chronos:
             except Exception as e:           # one bad moment must never stop every later reminder
                 log(f"[reminder] tick failed: {e!r}")
                 await asyncio.sleep(10)
-            await asyncio.sleep(2)
+            await asyncio.sleep(self._nap)
 
     async def _reminder_tick(self, first: bool) -> None:
         now = self.now()
@@ -1699,11 +1750,16 @@ class Chronos:
             log(f"[reminder] can't tell which phones to notify: {e!r}")
             phone_push = False
         notify = where == "away" and phone_push
-        # follow-ups wait until you're back, and until no other question is
-        # open: a "yes" must have only one thing it could mean
-        hold = where == "away" and not notify or self.pending is not None
+        self.full = where == "pc" and await asyncio.to_thread(presence.full_screen, self.name)
+        if first:
+            await asyncio.to_thread(self._look_ahead)
+        # follow-ups wait until you're back and not in the middle of something,
+        # and until no other question is open: a "yes" must have only one thing
+        # it could mean
+        hold = where == "away" and not notify or self.pending is not None or self.full or self._hushed()
         fired = await asyncio.get_running_loop().run_in_executor(None, self.store.pop_due, now, hold)
-        plain = [f for f in fired if f[0].kind != FOLLOW_UP]
+        fired.sort(key=lambda f: f[0].kind != FOCUS)         # quiet time is over, then what waited for that
+        plain = [f for f in fired if f[0].kind in ("reminder", TIMER)]
         to = "phone" if where == "phone" else "pc"
         if first and plain:
             head = ("phone" if self._on_phone() and all(r.origin == "phone" for r, _ in plain) else to)
@@ -1714,6 +1770,9 @@ class Chronos:
             except Exception as e:           # it's been taken off the list, so it has to be said somehow
                 log(f"[reminder] #{rem.id} couldn't go the usual way ({e!r}); saying it here")
                 self.speak(f"Reminder: {_sentence(rem.text)}", to="pc")
+        self._ring_again()
+        await asyncio.to_thread(self._look_ahead)
+        self.bus.set_lists(await asyncio.to_thread(self.lists.stamp))
         try:
             if self.rang:
                 await asyncio.to_thread(self._tidy_rang)
@@ -1722,8 +1781,25 @@ class Chronos:
             pass
         await self._mention_restored()
 
+    def change_list(self, data: dict, by: str) -> dict:
+        """A change to a list from a page or the phone. Called from any thread."""
+        out = self.lists.asked(data, self.now(), by)
+        self.bus.set_lists(out["stamp"])
+        return out
+
+    def _look_ahead(self) -> None:
+        """How long quiet time lasts, and when to look next: timers go off to the second."""
+        items = self.store.all()
+        self.quiet_till = next((r.due_dt for r in items if r.kind == FOCUS), None)
+        soonest = min((r.due_dt for r in items if r.kind in (TIMER, FOCUS)), default=None)
+        self._nap = 2.0 if soonest is None else min(2.0, max(0.05, (soonest - self.now()).total_seconds()))
+
+    def _hushed(self) -> bool:
+        """You've asked not to be disturbed: what you didn't ask for right now waits."""
+        return self.quiet_till is not None and self.quiet_till > self.now()
+
     async def _mention_restored(self) -> None:
-        for store, what in ((self.store, "reminders"), (self.routines, "routines"), (self.tasks.store, "tasks"),
+        for store, what in ((self.store, "reminders"), (self.lists, "lists"), (self.routines, "routines"), (self.tasks.store, "tasks"),
                             (self.devices, "paired phones"), (files.LOG, "record of moved files"),
                             (self.heads, "watched calendars and heads-ups")):
             note = await asyncio.to_thread(store.restored)
@@ -1735,21 +1811,36 @@ class Chronos:
 
     def _remind(self, rem, due, *, now, to: str, where: str, notify: bool, phone_push: bool) -> None:
         late = (now - due).total_seconds() > 600
+        if rem.kind == FOCUS:
+            if not late and where != "away":                 # what waited is handed over next, by itself
+                self.speak(f"That's your {clock.spoken_span(rem.length)} of quiet time.", to=to)
+            log(f"[reminder] quiet time #{rem.id} is over")
+            return
         if rem.kind == FOLLOW_UP:
             line = f"Following up: {_sentence(rem.text)}"
+        elif rem.kind == TIMER:
+            line = (f"Your {rem.text} is done." if (now - due).total_seconds() < 60 else
+                    f"Your {rem.text} finished at {clock.spoken_time(due.astimezone(self.tz))}.")
         else:
             line = (f"Reminder from {clock.spoken_when(due.astimezone(self.tz), now)}: {_sentence(rem.text)}"
                     if late else f"Reminder: {_sentence(rem.text)}")
         self._has_rung(rem, due)
         self.told.append(line)
-        kind = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
+        kind = {FOLLOW_UP: "follow-up", TIMER: "timer"}.get(rem.kind, "reminder")
         how = to
+        say_it = self.speak
+
+        def speak(text, to=None, **k):
+            if rem.kind == TIMER and (now - due).total_seconds() < 60:
+                self.mouth.ring(to)
+                self.rang[-1]["rings"] = to or self.mouth.target         # and there again, if nobody answers
+            say_it(text, to=to, **k)
         if rem.origin == "phone" and rem.kind != FOLLOW_UP:
             # set on the phone: it rings on the phone, as a real
             # notification (banner, sound, lock screen) even with the
             # app open, and spoken there too if it is
             if self._on_phone():
-                self.speak(line, to="phone")
+                speak(line, to="phone")
                 if phone_push:
                     self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
                                 only=self._push_target(rem.device))
@@ -1759,12 +1850,12 @@ class Chronos:
                 self.notify(kind, self.name, line, tag=f"reminder-{rem.id}",
                             only=self._push_target(rem.device), fallback="" if at_pc else line)
                 if at_pc:
-                    self.speak(line, to="pc")       # you're here too: say it here as well
+                    speak(line, to="pc")            # you're here too: say it here as well
                 else:
                     self.bus.caption("chronos", line)
                 how = "notified"
             else:
-                self.speak(line, to="pc")
+                speak(line, to="pc")
                 how = "pc (phone notifications off)"
         elif notify:
             # away: a notification on the phone; a reminder is also said
@@ -1774,9 +1865,9 @@ class Chronos:
             if rem.kind == FOLLOW_UP:
                 self.bus.caption("chronos", line)
             else:
-                self.speak(line)
+                speak(line)
         else:
-            self.speak(line, to=to)
+            speak(line, to=to)
             if to == "phone" and phone_push and rem.kind != FOLLOW_UP:
                 # the app's open, but it may have its sound off, or just have been put away
                 self.notify(kind, self.name, line, tag=f"reminder-{rem.id}", only=self._push_target(self.phone_device))
@@ -1785,11 +1876,28 @@ class Chronos:
         log(f"[reminder] fired #{rem.id} {rem.kind} {rem.text!r} ({how})")
 
     def _has_rung(self, rem, due) -> None:
+        """It can be put off now."""
         with self._rang_lock:
             self.rang = [r for r in self.rang if r["id"] != rem.id][-3:] + [
                 {"id": rem.id, "text": rem.text, "kind": rem.kind, "at": time.time(), "due": due,
-                 "origin": rem.origin, "device": rem.device}]
+                 "origin": rem.origin, "device": rem.device, "rings": "", "times": 1, "rung": time.time(), "moves": self.moves}]
             self.bus.set_rang(self.rang)
+
+    def _ring_again(self) -> None:
+        """A timer nobody has answered rings twice more, here. Anything you say or press since is an answer."""
+        for r in list(self.rang):
+            if r["rings"] and r["times"] < RINGS and r["moves"] == self.moves and time.time() - r["rung"] >= RING_AGAIN_S \
+                    and self._quiet() and (r["rings"] == "pc" or self._on_phone()):
+                r["times"], r["rung"] = r["times"] + 1, time.time()
+                self.mouth.ring(r["rings"])
+                self.speak(f"Your {r['text']} is done.", caption=False, to=r["rings"])
+
+    def _rung_enough(self) -> None:
+        """You've heard the timer."""
+        with self._rang_lock:
+            if any(r["kind"] == TIMER for r in self.rang):
+                self.rang = [r for r in self.rang if r["kind"] != TIMER]
+                self.bus.set_rang(self.rang)
 
     def _tidy_rang(self) -> None:
         """Drop the old ones, and any you've had set again."""
@@ -1821,12 +1929,66 @@ class Chronos:
             elif when != "done":
                 at = clock.parse_when(when, now)
             if at is not None:
-                self.store.add(it["text"], at, now=now, kind=it["kind"], origin=it["origin"], device=it["device"])
+                self.store.add(it["text"], at, now=now, kind=it["kind"], origin=it["origin"], device=it["device"],
+                               length=round((at - now).total_seconds()) if it["kind"] == TIMER else 0)
                 self.told.append(f"They put \u201c{it['text']}\u201d off until {clock.spoken_when(at, now)}.")
             self.rang = [r for r in self.rang if r is not it]
             self.bus.set_rang(self.rang)
         log(f"[reminder] #{rid} " + (f"put off until {at:%Y-%m-%d %H:%M}" if at else "done") + f" ({by})")
         return at
+
+    def _quick(self, q: quick.Quick, via: str) -> str:
+        """A timer or quiet time, asked for in so many words. What to answer,
+        or "" if it takes Claude after all (which timer do you mean?)."""
+        now, items = self.now(), self.store.all()
+        focus = next((r for r in items if r.kind == FOCUS), None)
+        left = lambda r: clock.spoken_span((r.due_dt - now).total_seconds())
+        if q.do == "focus":
+            at = now + timedelta(seconds=q.seconds)
+            self.store.add("Quiet time", at, now=now, kind=FOCUS, length=q.seconds)
+            self._look_ahead()
+            return f"Okay, quiet until {clock.spoken_time(at)}. Reminders and timers still ring."
+        if q.do == "focus over":
+            if not focus:
+                return ""
+            self.store.cancel(focus.id)
+            self._look_ahead()
+            return "Okay, quiet time's over."
+        if q.do == "timer":
+            at = now + timedelta(seconds=q.seconds)
+            on_phone = via == "phone"
+            r, _ = self.store.add(quick.timer_name(q.seconds, q.label), at, now=now, kind=TIMER, length=q.seconds,
+                                  origin="phone" if on_phone else "", device=self.phone_device if on_phone else None)
+            self._look_ahead()
+            until = f", until {clock.spoken_time(at)}" if q.seconds >= 3600 else ""
+            return f"{r.text[0].upper() + r.text[1:]}, starting now{until}." if not q.label else \
+                f"{r.text[0].upper() + r.text[1:]}: {clock.spoken_span(q.seconds)}{until}, starting now."
+        named = lambda text: not q.label or q.label in text.lower()
+        timers = [r for r in items if r.kind == TIMER and named(r.text)]
+        ringing = [r for r in self.rang if r["kind"] == TIMER and named(r["text"])]
+        if q.do == "left":
+            if len(timers) == 1:
+                return f"{left(timers[0])} left" + (f" on the {timers[0].text}." if q.label or len(items) > 1 else ".")
+            if timers:
+                return " ".join(f"The {r.text} has {left(r)} left." for r in timers[:5])
+            return f"Quiet time has {left(focus)} left." if focus and not q.label else ""
+        if q.do == "cancel":
+            if ringing and not (timers and q.all):
+                self._rung_enough()
+                return "Okay."
+            if not timers or len(timers) > 1 and not q.all:
+                return ""
+            for r in timers:
+                self.store.cancel(r.id)
+            return "Cancelled both timers." if len(timers) == 2 else f"Cancelled all {len(timers)} timers." if timers[1:] \
+                else f"Cancelled the {timers[0].text}."
+        if q.do == "more" and not timers and ringing:
+            self.put_off(ringing[-1]["id"], f"{q.seconds} seconds", "voice")
+            return f"{clock.spoken_span(q.seconds)} more on the {ringing[-1]['text']}."
+        if q.do == "more" and len(timers) == 1:
+            r = self.store.change(timers[0].id, now=now, later=q.seconds)
+            return f"Added. {left(r)} left on the {r.text}." if r else ""
+        return ""
 
     def _snooze(self, when: str) -> str:
         try:

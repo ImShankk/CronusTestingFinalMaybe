@@ -432,6 +432,9 @@ def changes_account(tool: str) -> bool:
 
 _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_reminder", "cancel_reminder",
                 "show_on_screen",
+                # your lists (a deleted one can be put back for a week), and
+                # being left alone for a while
+                "read_lists", "change_list", "quiet_time",
                 "memory_search", "list_windows",
                 # routines: looking at them, pausing, deleting, or running one now
                 # (its steps are then judged one by one like any other turn's)

@@ -77,6 +77,7 @@ SETTINGS = {
     "routines": ("bool", None, "Run routines (off pauses all of them)", "live"),
     "follow_ups": ("bool", None, "Let Chronos set follow-ups on things you said you'd do", "live"),
     "heads_ups": ("bool", None, "Let Chronos bring things up by itself (more on the Heads-ups page)", "live"),
+    "day_start": ("bool", None, "Say what's on today, the first time you're here in the morning", "live"),
     "away_detection": ("bool", None, "Hold routine results and follow-ups until you're at the computer", "live"),
 }
 TIERS = [
@@ -184,6 +185,8 @@ class DesktopApi:
             return {"turns": history.recent(min(int(q.get("limit", 200)), 1000))}
         if path == "/api/reminders":
             return {"reminders": [self._reminder(r) for r in self.app.store.all()]}
+        if path == "/api/lists":
+            return self.app.lists.page(self.app.now())
         if path == "/api/routines":
             return {"routines": [self._routine(r) for r in self.app.routines.all()],
                     "held": [{k: n.get(k) for k in ("id", "t", "name", "text")} for n in self.app.routines.notices()],
@@ -228,7 +231,7 @@ class DesktopApi:
         if path == "/api/memory/find":
             try:
                 f = forget.find(self.index, str(q.get("about", "")), tasks=self.app.tasks.store,
-                                others=forget.mentions(self.app.store.all(), self.app.routines.all()))
+                                others=forget.mentions(self.app.store.all(), self.app.routines.all(), self.app.lists.all()))
             except forget.ForgetError as e:
                 raise ApiError(400, str(e))
             return {"find": f.id, "also": f.also, "more": f.more, "about": f.about,
@@ -297,12 +300,20 @@ class DesktopApi:
             except ValueError as e:
                 raise ApiError(400, str(e))
             return {"when": clock.spoken_when(at, app.now()) if at else ""}
+        if path == "/api/lists":
+            try:
+                return app.change_list(data, "app")
+            except LookupError as e:
+                raise ApiError(404, str(e.args[0]))
+            except (ValueError, TypeError) as e:
+                raise ApiError(400, str(e))
         if path == "/api/reminders/change":
             now = app.now()
             when = str(data.get("when") or "").strip()
             try:
                 r = app.store.change(int(data.get("id", 0)), now=now,
-                                     text=str(data["text"]) if data.get("text") is not None else None, due=clock.parse_when(when, now) if when else None, skip=bool(data.get("skip")))
+                                     text=str(data["text"]) if data.get("text") is not None else None, due=clock.parse_when(when, now) if when else None, skip=bool(data.get("skip")),
+                                     later=0 if when else int(data.get("later") or 0))
             except ValueError as e:
                 raise ApiError(400, str(e))
             if r is None:
@@ -564,7 +575,7 @@ class DesktopApi:
             due = r.due_dt.astimezone(self.app.tz)
             d["due_local"] = due.strftime("%a %d %b, %H:%M")
             d["due_edit"] = due.strftime("%Y-%m-%dT%H:%M")
-            d["when"] = clock.spoken_when(due, self.app.now())
+            d["when"], d["at"] = clock.spoken_when(due, self.app.now()), due.timestamp()
             d["repeats"] = routines.describe_repeat(r.repeat) if r.repeat else ""
         except Exception:
             pass

@@ -223,6 +223,17 @@ def _output_paths(sd):
     return paths
 
 
+def bell() -> np.ndarray:
+    t = np.arange(int(RATE * 0.62)) / RATE
+    def note(hz):
+        return sum(a * np.sin(2 * np.pi * hz * k * t) * np.exp(-t * d) for k, a, d in ((1, 1.0, 6), (2, .35, 9), (3.01, .15, 14)))
+    pair = note(784.0)
+    later = int(RATE * 0.16)
+    pair[later:] += note(1046.5)[:-later]
+    pair *= np.minimum(1, t / 0.004) * np.minimum(1, (t[-1] - t) / 0.05)          # no clicks at either end
+    return np.concatenate([pair, np.zeros(int(RATE * 0.1))] * 3).astype(np.float32) * 0.16
+
+
 class Mouth:
     def __init__(self, cfg: dict, bus, mute: bool = False):
         self.cfg = cfg
@@ -302,6 +313,14 @@ class Mouth:
             self.bus.set_voice(True)
             self._text_q.put((self._gen, text, begin))
 
+    def ring(self) -> None:
+        """Two soft bell notes, three times, in turn with what's being said. For a timer."""
+        with self._plock:
+            self._pending += 1
+            self._idle.clear()
+            self.bus.set_voice(True)
+            self._text_q.put((self._gen, bell(), None))
+
     @property
     def held(self) -> bool:
         return time.monotonic() < self._held_until
@@ -378,6 +397,10 @@ class Mouth:
             except queue.Empty:
                 continue
             if gen != self._gen:
+                continue
+            if isinstance(text, np.ndarray):           # a sound, not words: it needs no voice
+                self._audio_q.put((gen, text, on_start))
+                self._audio_q.put((gen, None, None))
                 continue
             engine = self.warm()
             try:

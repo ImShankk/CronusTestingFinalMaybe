@@ -70,6 +70,7 @@ class Bus:
         self.pending: dict | None = None
         self.reminders: list[dict] = []
         self.tasks: list[dict] = []   # work going on beside the conversation (tasks.Manager.brief)
+        self.lists = 0
         self.rang: list[dict] = []    # reminders that have just gone off, until they're dealt with
         self.shown: dict | None = None    # what's going along with your next question
         self.screen_at = 0.0          # when Chronos last took a picture of the screen
@@ -217,6 +218,13 @@ class Bus:
                 self._bump()
             self.shown = what
 
+    def set_lists(self, stamp: int) -> None:
+        """When your lists last changed, so the pages know to look again."""
+        with self._lock:
+            if stamp != self.lists:
+                self._bump()
+            self.lists = stamp
+
     def set_rang(self, items: list[dict]) -> None:
         with self._lock:
             self._bump()
@@ -255,6 +263,7 @@ class Bus:
                 "reminders": list(self.reminders),
                 "tasks": list(self.tasks),
                 "rang": list(self.rang),
+                "lists": self.lists,
                 "shown": self.shown,
                 "screen_at": self.screen_at,
                 "info": dict(self.info),

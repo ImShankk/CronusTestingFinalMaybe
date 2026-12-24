@@ -151,6 +151,9 @@
   body.companion #work { margin-top: 5px; max-width: calc(100vw - 90px); font-size: 12px; }
   body.companion #work div { padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.companion #work div:not(:first-child) { display: none; } body.companion #work b { display: inline; } body.companion #work b::after { content: " · "; }
+  #ticks { display: none; }                                    /* timers: in the full view they're with what's coming up */
+  body.companion #ticks { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); }
+  body.companion #ticks div:nth-child(n+3) { display: none; } #ticks b { font-weight: 500; color: var(--gold); font-variant-numeric: tabular-nums; }
   body.companion #cards { top: 66px; bottom: auto; left: 10px; right: 10px; width: auto; max-height: calc(100vh - 178px); }
   body.companion #cards .card:not(:first-child) { display: none; }
   body.companion .card pre { max-height: 32vh; font-size: 11.5px; }
@@ -195,6 +198,7 @@
   <div class="state"><span class="dot"></span><span id="stateLabel">WAKING</span></div>
   <div class="activity" id="activity"></div>
   <div id="work" aria-live="off"></div>
+  <div id="ticks" aria-live="off"></div>
 </div>
 
 <div class="hud" id="clock">
@@ -299,7 +303,7 @@ async function poll() {
     const now = (j.info || {}).pages;
     if (now && pages && now !== pages && !$("ask").value) return location.reload();      // Chronos was updated
     pages = pages || now || "";
-    Object.assign(S, j);
+    Object.assign(S, j); Cards.clock(S.ts);
     lastOk = performance.now();
     got = everOnline = true;
   } catch (e) { /* the loop below notices */ }
@@ -397,9 +401,10 @@ function render() {
     lastRangKey = gk;
     $("rang").replaceChildren(...rang.slice(-3).map(r => {
       const d = document.createElement("div"), t = document.createElement("p"), row = document.createElement("div");
-      t.textContent = r.text; row.className = "row";
-      row.append(...[["10 minutes", "10 MIN"], ["1 hour", "1 HOUR"], ["tomorrow", "TOMORROW"], ["done", "DONE"]].map(([when, label]) => {
-        const b = document.createElement("button"); b.textContent = label; b.classList.toggle("done", when === "done");
+      const it = Cards.rang(r);
+      t.textContent = it.says; row.className = "row";
+      row.append(...it.buttons.map(([when, label]) => {
+        const b = document.createElement("button"); b.textContent = label.toUpperCase(); b.classList.toggle("done", when === "done");
         b.onclick = () => { row.querySelectorAll("button").forEach(x => { x.disabled = true; });
           post("/api/reminders/again", { id: r.id, when }).then(a => { if (!a || !a.ok) lastRangKey = ""; }); };
         return b;
@@ -427,9 +432,15 @@ function render() {
       const h = document.createElement("h4"); h.textContent = "UPCOMING"; n.append(h);
       for (const r of S.reminders.slice(0, 4)) {
         const d = document.createElement("div"); d.className = "r"; d.textContent = r.text;
-        const em = document.createElement("em"); em.textContent = r.when; d.append(em); n.append(d);
+        const em = document.createElement("em"); em.textContent = r.when;
+        if (Cards.ticking(r)) { em.dataset.ends = r.at; em.textContent = Cards.left(r.at); }
+        d.append(em); n.append(d);
       }
     }
+    $("ticks").replaceChildren(...(S.reminders || []).filter(Cards.ticking).map(r => {
+      const d = document.createElement("div"), b = document.createElement("b"); b.dataset.ends = r.at; b.textContent = Cards.left(r.at);
+      d.append(b, " " + r.text); return d;
+    }));
   }
   // chips
   const i = S.info || {};

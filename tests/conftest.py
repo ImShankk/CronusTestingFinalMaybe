@@ -45,7 +45,7 @@ def private_log(tmp_path, monkeypatch):
     """Tests log to a temp file, never into Chronos's real state/chronos.log
     (Chronos reads that log to diagnose itself)."""
     from chronos import (activity, brain, calendars, checkpoint, computer, config, controls, earlier, files, forget, health, history,
-                         log, meaning, memory, plan, review, tools, watch, words)
+                         lists, log, meaning, memory, plan, review, today, tools, watch, words)
     monkeypatch.setattr(plan, "USED", {})
     # settings come from (and are saved to) a temp file, never your chronos.json
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "private" / "chronos.json")
@@ -70,6 +70,10 @@ def private_log(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "drives", lambda: None)
     monkeypatch.setattr(tools, "HEADS", watch.Heads(tmp_path / "private" / "watch.json"))
     monkeypatch.setattr(tools, "WATCHER", None)
+    monkeypatch.setattr(tools, "LISTS", lists.Lists(tmp_path / "private" / "lists.json"))
+    # what's on today is only said in the tests about it, whatever time it is when these are run
+    monkeypatch.setattr(today, "FILE", tmp_path / "private" / "today.json")
+    monkeypatch.setattr(today, "FROM", 24)
 
     def no_claude(*a, **k):
         raise AssertionError("a test tried to start a real Claude session")

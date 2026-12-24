@@ -4,6 +4,12 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Your day
+- Timers: "ten minutes for the pasta", "how long is left?", "five more minutes". They ring on the PC and your phone, and work without the internet.
+- Lists: "put milk and eggs on the shopping list". Tick things off by voice, on the new Lists page, or on your phone with the list button at the top.
+- Quiet time: "focus for 45 minutes" or "don't disturb me until four". Your reminders and timers still ring; everything else waits.
+- The first time you're here in the morning I say what's on today, in a sentence or two. Settings has a switch for it.
+
 ## 24 December 2026: Sturdier hands
 - When something isn't working I stop after three tries and say so, instead of doing the same thing again and again.
 - After you say no to something, I don't ask for exactly that again until you've said something new.

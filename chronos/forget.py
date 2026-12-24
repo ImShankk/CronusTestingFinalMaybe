@@ -224,13 +224,14 @@ def _task_text(d: dict) -> str:
     return "\n".join(str(b) for b in bits if b)
 
 
-def mentions(reminders, routines) -> list[tuple[str, str]]:
+def mentions(reminders, routines, lists=()) -> list[tuple[str, str]]:
     """Your plans aren't what Chronos remembers, so forgetting only points
     them out: (what to call it, its words)."""
     from chronos import words
     return ([(f"\u201c{w}\u201d in the list of words I know, in Settings", w) for w, _ in map(words.split, words.lines())]
             + [(f"the reminder \u201c{r.text}\u201d", r.text) for r in reminders]
-            + [(f"the routine \u201c{r.name}\u201d", f"{r.name} {r.instruction}") for r in routines])
+            + [(f"the routine \u201c{r.name}\u201d", f"{r.name} {r.instruction}") for r in routines]
+            + [(f"\u201c{t['text']}\u201d on your list {x['name']}", f"{x['name']} {t['text']}") for x in lists for t in x["things"]])
 
 
 def find(index: memory.MemoryIndex, about: str = "", *, since: float = 0, until: float = 0, tasks=None,

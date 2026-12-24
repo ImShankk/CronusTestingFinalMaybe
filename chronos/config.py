@@ -71,6 +71,9 @@ DEFAULTS: dict = {
     # never act. Quiet hours, the daily limit and what it watches are on the
     # Heads-ups page. False: it watches nothing.
     "heads_ups": True,
+    # The first time you're here in the morning, say what's in your watched
+    # calendars and reminders today (today.py). Nothing on an empty day.
+    "day_start": True,
     # Search memory by what things mean, not only by the words: a small model
     # that runs on this PC's processor (an 80 MB download, once; nothing you
     # say or write is sent anywhere). False: words alone.
@@ -233,6 +236,12 @@ VOICE_DISCIPLINE = (
     "words they've selected in an app ('translate this'), read_window says "
     "what's selected. "
     + FILES_NOTE +
+    "LISTS: the person's lists (shopping, packing, to do) are yours to keep, "
+    "with change_list and read_lists; only write one in the notes if they "
+    "ask for that. After a change say it in a few words, never the whole "
+    "list. Reading one out: only what's open, and past seven things say how "
+    "many and put it on screen. A timer is set_reminder with timer; to be "
+    "left alone for a while, quiet_time. "
     "ROUTINES: for anything to be done on a schedule or when a file lands "
     "(a morning briefing, a weekly review, handling new downloads), use "
     "create_routine; the person approves it when asked. Use run_routine to "

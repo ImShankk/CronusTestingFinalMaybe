@@ -38,6 +38,8 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 7: rock solid** (below) |
 | Dec 2026 | **Phase 8: updates that arrive** (below) |
 | Dec 2026 | **Phase 9: shows you** (below) |
+| Dec 2026 | **Phase 10: sturdier hands** (below) |
+| Dec 2026 | **Phase 11: your day** (below) |
 
 ### Phase 1: safety and updates
 
@@ -270,15 +272,28 @@ Tested on a real Windows desktop at GitHub (a dialog in front of its window, and
 page), and with the real Claude program told to repeat itself. Still to confirm on the real PC:
 boxes in the apps you use every day.
 
+### Phase 11: your day
+
+| Problem | Now |
+|---|---|
+| "Set a timer" became a reminder on the minute, after asking Claude | Rings to the second, up to three times, without Claude or the internet |
+| Nowhere for a shopping or packing list but a note | Lists by voice, in the app and on the phone, always the same |
+| No way to say "not now" but pausing heads-ups | Quiet time holds back everything except your own reminders and timers |
+| What's on today only if you'd set up a briefing | One or two sentences the first time you're here, on days with something in them |
+| "What's coming up?" asked to read a calendar that wasn't there | It doesn't ask for what can't work |
+
+Tested in a browser on the window, the companion, the face and an emulated iPhone, and with the
+real Claude program. Still to confirm on the real PC and iPhone: how the bell sounds, and the
+lists button in the home-screen app.
+
 ## Next
 
-Phases 11 and 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
+Phases 10 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
 (based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai). Its code is under the
 AGPL, so none of it is copied here: what's built is Chronos's own.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **11: your day** | Lists you can tick on the PC and the phone, timers, focus time, a short start to the day | medium, low |
 | **12: backup and how-tos** | A copy of memory and settings that can be put back; ways of doing things it learns from you | medium, low |
 
 The camera ("what am I holding?") is left out for now, by choice.

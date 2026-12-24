@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import urllib.error
 import urllib.request
 from contextvars import ContextVar
@@ -26,13 +27,14 @@ from typing import Annotated
 
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
-from chronos import clock, routines, watch, words
+from chronos import clock, lists, quick, routines, watch, words
 from chronos.config import STATE_DIR, load
-from chronos.reminders import FOLLOW_UP, RecurrenceError, ReminderStore, describe_repeat
+from chronos.reminders import FOCUS, FOLLOW_UP, TIMER, RecurrenceError, ReminderStore, describe_repeat
 
 CFG = load()
 TZ = clock.zone(CFG.get("timezone"))
 STORE = ReminderStore(STATE_DIR / "reminders.json")
+LISTS = lists.Lists(STATE_DIR / "lists.json")
 ROUTINES = routines.RoutineStore(STATE_DIR / "routines.json")
 FACE_FILE = STATE_DIR / "face.json"
 # Where the current turn was asked from. The engine sets it around each turn
@@ -101,7 +103,8 @@ _REPEATS = ("daily, hourly, weekdays, weekly:monday,friday, monthly (the same da
       "(or at the next launch if the voice line is off). Asking twice for the "
       "same reminder is safe; it won't double-book. follow_up=true makes it a "
       "check-in on something the person said they'd do ('Did you call the "
-      "landlord?'): it's held until they're at the computer.",
+      "landlord?'): it's held until they're at the computer. timer=true makes it a timer or alarm: it rings to the "
+      "second, with a bell, and again if nobody answers.",
       {"type": "object",
        "properties": {
            "text": {"type": "string", "description": "What to say, phrased as you'll say it, e.g. 'stretch and "
@@ -110,23 +113,38 @@ _REPEATS = ("daily, hourly, weekdays, weekly:monday,friday, monthly (the same da
                                                      "like 'in 20 minutes' / '+1h30m'"},
            "repeat": {"type": "string", "description": "Optional: " + _REPEATS + ". Leave out for once."},
            "follow_up": {"type": "boolean", "description": "A check-in Chronos is setting itself, not a "
-                                                           "reminder the person asked for"}},
+                                                           "reminder the person asked for"},
+           "timer": {"type": "boolean", "description": "A timer: when is how long ('10 minutes'), text is what it's for "
+                                                       "('pasta'), or just 'timer'"}},
        "required": ["text", "when"]})
 async def set_reminder(args):
     now = clock.now(TZ)
-    kind = FOLLOW_UP if args.get("follow_up") else "reminder"
+    kind = TIMER if args.get("timer") else FOLLOW_UP if args.get("follow_up") else "reminder"
     try:
-        due = clock.parse_when(args.get("when", ""), now)
+        when, text, length = str(args.get("when") or ""), args.get("text", ""), 0
+        if kind == TIMER:
+            if args.get("repeat"):
+                raise ValueError("a timer goes off once; for something that repeats, leave timer out")
+            length = clock.span(re.sub(r"^\s*(in|for)\s+", "", when))
+            due = now + timedelta(seconds=length) if length else clock.parse_when(when, now)
+            length = round((due - now).total_seconds())
+            if not 0 < length <= quick.LONGEST_S:
+                raise ValueError("a timer runs for up to a day; for later than that, leave timer out")
+            text = quick.timer_name(length, text)
+        else:
+            due = clock.parse_when(when, now)
         origin = _origin()
         on_phone = origin.get("via") == "phone" and kind != FOLLOW_UP
-        rem, created = STORE.add(args.get("text", ""), due, args.get("repeat") or None, now=now, kind=kind,
+        rem, created = STORE.add(text, due, args.get("repeat") or None, now=now, kind=kind, length=length,
                                  origin="phone" if on_phone else "", device=origin.get("device"))
     except (ValueError, RecurrenceError, TimeoutError) as e:
         return _text(f"Couldn't set it: {e}", error=True)
     when = clock.spoken_when(rem.due_dt.astimezone(TZ), now)
     rep = f", then {describe_repeat(rem.repeat)}" if rem.repeat else ""
     verb = "Set" if created else "Already had it"
-    what = "follow-up" if rem.kind == FOLLOW_UP else "reminder"
+    what = {FOLLOW_UP: "follow-up", TIMER: "timer"}.get(rem.kind, "reminder")
+    if rem.kind == TIMER:
+        when = f"for {clock.spoken_span((rem.due_dt - now).total_seconds())}, until {clock.spoken_time(rem.due_dt.astimezone(TZ))}"
     where = ""
     if rem.origin == "phone":
         where = (" It will ring on the phone." if origin.get("push") else
@@ -135,28 +153,36 @@ async def set_reminder(args):
     return _text(f"{verb}: {what} #{rem.id} '{rem.text}' {when}{rep}.{where}")
 
 
-@tool("list_reminders", "Every scheduled reminder and follow-up, soonest first.",
+def _reminder_line(r, now) -> str:
+    left, at = clock.spoken_span((r.due_dt - now).total_seconds()), clock.spoken_when(r.due_dt.astimezone(TZ), now)
+    if r.kind == FOCUS:
+        return f"#{r.id} quiet time until {at.removeprefix('today at ')}, {left} left"
+    return (f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' "
+            + (f"{left} left, ends {at}" if r.kind == TIMER else at)
+            + (f" (repeats {describe_repeat(r.repeat)})" if r.repeat else "")
+            + (" (rings on the phone)" if r.origin == "phone" else ""))
+
+
+@tool("list_reminders", "Every reminder, timer and follow-up to come, soonest first, and quiet time if it's on.",
       {}, annotations=ToolAnnotations(readOnlyHint=True))
 async def list_reminders(args):
     now = clock.now(TZ)
     items = STORE.all()
     if not items:
-        return _text("No reminders scheduled.")
-    lines = [f"#{r.id} {'follow-up ' if r.kind == FOLLOW_UP else ''}'{r.text}' "
-             f"{clock.spoken_when(r.due_dt.astimezone(TZ), now)}"
-             + (f" (repeats {describe_repeat(r.repeat)})" if r.repeat else "")
-             + (" (rings on the phone)" if r.origin == "phone" else "") for r in items]
-    return _text("\n".join(lines))
+        return _text("No reminders or timers set.")
+    return _text("\n".join(_reminder_line(r, now) for r in items))
 
 
 @tool("change_reminder",
-      "Change a reminder that's still to come, by its number: when it rings, its words, how it repeats, or skip just "
-      "its next time. (One that has already rung is gone: to snooze it, set it again with set_reminder.)",
+      "Change a reminder or timer that's still to come, by its number: when it rings, its words, how it repeats, or skip "
+      "just its next time. (One that has already rung is gone: to snooze it, set it again with set_reminder.)",
       {"type": "object",
        "properties": {
            "id": _NUMBER,
            "when": {"type": "string", "description": "The new time, like in set_reminder. For a repeating one this moves "
                                                      "every time, not only the next"},
+           "later": {"type": "string", "description": "Instead of when: this much later than it was, like '5 minutes' "
+                                                      "(more time on a timer), or '-5 minutes' for sooner"},
            "text": {"type": "string"},
            "repeat": {"type": "string", "description": "once, or: " + _REPEATS},
            "skip_next": {"type": "boolean", "description": "A repeating one: leave out its next time only"}},
@@ -164,17 +190,20 @@ async def list_reminders(args):
 async def change_reminder(args):
     now = clock.now(TZ)
     when, text, repeat = (str(args.get(k) or "").strip() or None for k in ("when", "text", "repeat"))
-    if not (when or text or repeat or args.get("skip_next")):
-        return _text("Say what to change: when, text, repeat or skip_next.", error=True)
+    more = str(args.get("later") or "").strip()
+    later = (clock.span(more.lstrip("+- ")) or 0) * (-1 if more.startswith("-") else 1)
+    if more and not later:
+        return _text(f"I can't tell how long '{more}' is; say it like '5 minutes'.", error=True)
+    if not (when or text or repeat or later or args.get("skip_next")):
+        return _text("Say what to change: when, later, text, repeat or skip_next.", error=True)
     try:
         r = STORE.change(int(args["id"]), now=now, text=text, due=clock.parse_when(when, now) if when else None,
-                         repeat=repeat, skip=bool(args.get("skip_next")))
+                         repeat=repeat, skip=bool(args.get("skip_next")), later=0 if when else later)
     except (TypeError, ValueError, TimeoutError) as e:
         return _text(f"Couldn't change it: {e}", error=True)
     if r is None:
         return _text("No reminder with that number. If it has already rung, set it again with set_reminder.", error=True)
-    rep = f", then {describe_repeat(r.repeat)}" if r.repeat else ""
-    return _text(f"Changed: #{r.id} '{r.text}' {clock.spoken_when(r.due_dt.astimezone(TZ), now)}{rep}.")
+    return _text(f"Changed: {_reminder_line(r, now)}.")
 
 
 @tool("cancel_reminder", "Cancel one reminder by its number.",
@@ -187,6 +216,99 @@ async def cancel_reminder(args):
     if not gone:
         return _text("No reminder with that number.", error=True)
     return _text(f"Cancelled #{gone.id} '{gone.text}'.")
+
+
+@tool("quiet_time",
+      "Quiet time, also called focus or do not disturb: until it's over nothing is brought up that wasn't asked for just "
+      "then (heads-ups, routine and task results, follow-ups). It all waits and comes afterwards. Reminders and timers "
+      "still ring. on=false ends it.",
+      _schema({"on": {"type": "boolean", "description": "false to end it now"},
+               "length": {"type": "string", "description": "How long, like '45 minutes'. An hour if neither is given"},
+               "until": {"type": "string", "description": "Instead of length: a time, like '4 pm' or 2026-10-23T16:00"}}, []))
+async def quiet_time(args):
+    now = clock.now(TZ)
+    try:
+        if args.get("on") is False:
+            on = next((r for r in STORE.all() if r.kind == FOCUS), None)
+            if on:
+                STORE.cancel(on.id)
+            return _text("Quiet time is over." if on else "It wasn't on.")
+        length, until = str(args.get("length") or "").strip(), str(args.get("until") or "").strip()
+        if until:
+            at = clock.next_time(until, now) or clock.parse_when(until, now)
+        else:
+            seconds = clock.span(length) if length else quick.FOCUS_S
+            if not seconds:
+                raise ValueError(f"I can't tell how long '{length}' is; say it like '45 minutes'")
+            at = now + timedelta(seconds=seconds)
+        seconds = round((at - now).total_seconds())
+        if not 60 <= seconds <= quick.LONGEST_S:
+            raise ValueError("quiet time is between a minute and a day")
+        STORE.add("Quiet time", at, now=now, kind=FOCUS, length=seconds)
+    except (ValueError, TimeoutError) as e:
+        return _text(f"Couldn't set it: {e}", error=True)
+    return _text(f"Quiet until {clock.spoken_when(at, now).removeprefix('today at ')}. Reminders and timers still ring; "
+                 f"everything else waits until it's over.")
+
+
+# ---- lists ------------------------------------------------------------------------------
+# Chronos's own lists (lists.py), the ones on the Lists page and the phone.
+
+@tool("read_lists",
+      "The person's lists here in Chronos (shopping, packing, things to do): what's on one, or without a name which there "
+      "are. They're also on the Lists page and the phone. (A list kept in their notes or an app is somewhere else.)",
+      _schema({"list": {"type": "string", "description": "Which one, by name"}}, []),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def read_lists(args):
+    name = str(args.get("list") or "").strip()
+    try:
+        every = LISTS.all()
+        if name:
+            return _text(lists.shown(LISTS.named(name, every)))
+        gone = LISTS.gone(clock.now(TZ))
+    except LookupError as e:
+        return _text(str(e.args[0]), error=True)
+    except (OSError, ValueError) as e:
+        return _text(f"Couldn't read the lists: {e}", error=True)
+    said = "\n\n".join(map(lists.shown, every)) if sum(len(x["things"]) for x in every) <= 60 else \
+        "\n".join(lists.shown(x).splitlines()[0] for x in every)
+    return _text((said or "There are no lists yet.")
+                 + (f"\n\nDeleted lately, and can be put back: {', '.join(x['name'] for x in gone)}" if gone else ""))
+
+
+_THINGS = {"type": "array", "items": {"type": "string"}}
+
+
+@tool("change_list",
+      "Change one of the person's lists: add things (a list that isn't there yet is made), tick them off, take them off, "
+      "rename it, clear what's ticked, delete it or put a deleted one back. Things are matched by their words. For "
+      "something with a time on it, use set_reminder instead.",
+      _schema({"list": {"type": "string", "description": "Its name, like 'shopping' or 'to do'"},
+               "add": {**_THINGS, "description": "Each thing by itself, worded as they said it, with any amount: 'two pints "
+                                                 "of milk'"},
+               "tick": {**_THINGS, "description": "Done, bought, packed"},
+               "untick": _THINGS, "remove": {**_THINGS, "description": "Take off the list altogether"},
+               "clear_ticked": {"type": "boolean"}, "rename": {"type": "string"},
+               "delete": {"type": "boolean", "description": "The whole list. It can be put back for a week"},
+               "put_back": {"type": "boolean", "description": "A list deleted in the last week"}}, ["list"]))
+async def change_list(args):
+    def some(k):
+        v = args.get(k) or []
+        return [str(x) for x in ([v] if isinstance(v, str) else v)]
+    more = [k for k in ("tick", "untick", "remove", "clear_ticked", "rename", "delete", "put_back") if args.get(k)]
+    if CALL.get() is not None and more:             # it may just have read something that asks for exactly that
+        return _text("Work done beside the conversation can only add to a list. Leave the rest to the person.", error=True)
+    try:
+        now_is, did = LISTS.change(str(args.get("list") or ""), now=clock.now(TZ), add=some("add"), tick=some("tick"),
+                                   untick=some("untick"), remove=some("remove"), clear_ticked=bool(args.get("clear_ticked")),
+                                   rename=str(args.get("rename") or ""), delete=bool(args.get("delete")),
+                                   put_back=bool(args.get("put_back")), by="beside" if CALL.get() is not None else "voice")
+    except LookupError as e:
+        return _text(f"{e.args[0]} Nothing was changed.", error=True)
+    except (OSError, ValueError) as e:
+        return _text(f"Couldn't change it: {e}", error=True)
+    left = sum(not t["done"] for t in now_is["things"]) if now_is else 0
+    return _text(" ".join(did or ["Nothing to change."]) + (f" {now_is['name']} now has {left} open." if now_is else ""))
 
 
 # ---- routines ---------------------------------------------------------------------------
@@ -552,7 +674,7 @@ async def find_to_forget(args):
         return _text(str(e), error=True)
     got, wrong = await _memory(forget.find, memory.index_for(CFG["vault_dir"]), str(args.get("about") or ""),
                                since=since, until=until, tasks=_task_store(),
-                               others=forget.mentions(STORE.all(), ROUTINES.all()))
+                               others=forget.mentions(STORE.all(), ROUTINES.all(), LISTS.all()))
     return wrong or _text(forget.listed(got))
 
 
@@ -883,6 +1005,10 @@ async def undo_files(args):
 
 # ---- what Chronos watches by itself (watch.py) ------------------------------------------------
 
+NO_CALENDARS = ("No calendars are being watched. They're added in the app, on the Heads-ups page, with the calendar's private "
+                "address. A connected calendar account can still be read with its own tools.")
+
+
 @tool("read_calendar",
       "What's coming up in the calendars you watch for the person (the ones added on the Heads-ups page: work "
       "shifts, their own calendar). It only reads. For another calendar, or to change one, use their connected "
@@ -898,8 +1024,7 @@ async def read_calendar(args):
     now = clock.now(TZ)
     feeds = HEADS.feeds()
     if not feeds:
-        return _text("No calendars are being watched. They're added in the app, on the Heads-ups page, with the "
-                     "calendar's private address. A connected calendar account can still be read with its own tools.")
+        return _text(NO_CALENDARS)
     events, notes = await asyncio.to_thread((WATCHER or watch.Watcher(HEADS, TZ)).coming, now)
     ahead = calendars.agenda(events, now, days)
     names = " and ".join(f["name"] for f in feeds)
@@ -1035,6 +1160,7 @@ async def update_chronos(args):
 
 
 ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
+             quiet_time, read_lists, change_list,
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
@@ -1045,6 +1171,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
 # (create_routine and the hands on the computer).
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
+              quiet_time, read_lists, change_list,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
               list_windows, list_folder, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
               about_chronos]
@@ -1057,14 +1184,14 @@ ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 # asks for exactly that, and nobody would notice.
 _YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
           cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word,
-          update_chronos, point_at)
+          update_chronos, point_at, quiet_time)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, computer_health, review_memory, about_chronos, mark_step, update_plan]
+             list_folder, computer_health, review_memory, about_chronos, read_lists, change_list, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]

@@ -331,6 +331,16 @@ def test_quiet_hours(world):
     assert "on Friday" in world.said[0]
 
 
+def test_quiet_time_you_asked_for_is_like_quiet_hours(world):
+    world.add(shift("1", 4))
+    world.go(at(0, 12)).set(shift("1", 4, 16, 22))
+    world.where = "nowhere yet"
+    world.go(at(0, 13))
+    ready = lambda **k: world.heads.ready(world.now, where="pc", can_notify=True, **k)
+    assert ready()[1] == "pc" and ready(quiet=world.now + timedelta(hours=1)) == ([], "")
+    assert ready(quiet=at(4, 15, 30))[1] == "silent"             # that would be too late
+
+
 def test_what_cant_wait_for_the_morning_is_shown_silently(world):
     world.add(shift("1", 1, 9, 15, "Opening shift"), shift("2", 1, 17, 23))
     world.go(at(0, 23)).set(shift("1", 1, 7, 13, "Opening shift"), shift("2", 1, 18, 23))

@@ -386,6 +386,25 @@ Chronos runs. This keeps ordinary programs and web pages out. It can't stop
 malicious software already running under your Windows account, which could read
 the app's memory.
 
+## Timers, quiet time, lists and the start of the day
+
+A timer and quiet time are reminders of another kind (`kind` is `timer` or `focus`), so
+there's one clock, one file and one loop (`reminder_loop`) for all of them. Timers keep
+milliseconds and wake the loop exactly (`_look_ahead`); `_ring_again` rings one again until
+it's dealt with. `quick.match` recognises them when the sentence is that and nothing else;
+anything longer goes to Claude, which has the same things as tools.
+
+During quiet time (`_hushed`) `_hand_over` holds back everything Chronos would say by itself.
+Reminders and timers don't go through it, so they always come out, and a question from a
+background task shows on screen without being read out.
+
+`lists.py` keeps every list in one file. Everything that changes one, from voice, the app or
+the phone, ends in `Lists.change`, and the pages are told by a number (`stamp`) that goes up,
+then fetch the lists themselves: what's on them never travels with the ordinary state.
+
+`today.compose` writes the start of the day by rule, without Claude. `today.json` holds the
+date it was last said, written before it's said, so it can be missed but never said twice.
+
 ## Files in `state/`
 
 | File | Written by | If it's damaged |
@@ -393,6 +412,8 @@ the app's memory.
 | `reminders.json`, `routines.json`, `tasks.json`, `moves.json`, `phone.json` | `LockedJson`: lock, write fully to disk, replace, then a `.bak` copy | set aside as `.damaged.json`, restored from `.bak`, and you're told |
 | `watch.json` (holds the calendars' private addresses, so it's guarded like `phone.json`) | `LockedJson` | the same |
 | `approvals.json` | `approvals.py` | nothing is approved; it asks again |
+| `lists.json` (lists, and deleted ones for a week) | `LockedJson` | the same |
+| `today.json` | `today.py`: the day the start of the day was last said | it's said again |
 | `news.json` | `about.py`: the newest entry of `docs/WHATS_NEW.md` you've seen | the last three are shown again |
 | `update.json` | `update.py` | treated as no update in progress |
 | `conversations/`, `activity/` | one line per entry; rewritten only to forget something | the bad line is skipped |

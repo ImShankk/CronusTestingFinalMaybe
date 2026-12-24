@@ -97,6 +97,25 @@
   #perm .row .btn { padding: 9px 18px; font-size: 14px; }
   #perm .yes { background: var(--warn); border-color: var(--warn); color: var(--accent-ink); font-weight: 600; }
   #perm .yes:hover { filter: brightness(1.08); background: var(--warn); }
+  /* lists */
+  .lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; align-items: start; margin-top: 18px; }
+  .list { padding: 14px 16px 12px; }
+  .list .name { width: 100%; padding: 3px 7px; margin: 0 0 6px -8px; border-color: transparent; background: transparent; font: 500 19px/1.3 var(--voice); }
+  .list .name:hover { border-color: var(--line2); } .list .name:focus { border-color: var(--accent-line); }
+  .list ul { list-style: none; margin: 0 0 10px; padding: 0; }
+  .list li { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--line); }
+  .list li:first-child { border-top: 0; }
+  .list label { flex: 1; min-width: 0; display: flex; gap: 10px; padding: 7px 0; cursor: pointer; overflow-wrap: anywhere; }
+  .list input[type=checkbox] { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+  .list li.done label { color: var(--faint); text-decoration: line-through; }
+  .list li button { all: unset; cursor: pointer; padding: 6px 7px; color: var(--faint); font-size: 17px; line-height: 1.2; opacity: 0; border-radius: 7px; }
+  .list li:hover button, .list li button:focus-visible { opacity: 1; } .list li button:hover { color: var(--bad); }
+  .list li button:focus-visible { outline: 2px solid var(--accent); }
+  .list .add { width: 100%; }
+  .list .foot { display: flex; gap: 8px; margin-top: 10px; } .list .foot .btn { padding: 4px 10px; font-size: 12px; }
+  [data-ends] { font-variant-numeric: tabular-nums; }
+  .ends { font: 500 17px/1.2 var(--ui); color: var(--accent); }
+
   /* a reminder that has just gone off */
   .rang { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 28px 0; padding: 10px 12px 10px 16px; border: 1px solid var(--line);
           border-left: 3px solid var(--accent); background: var(--bg2); border-radius: 12px; }
@@ -286,6 +305,7 @@
   <nav id="nav">
     <button data-v="chat" class="on"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5H4.5z"/></svg></span>Conversation</button>
     <button data-v="reminders"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></span>Reminders<span class="badge" id="remCount"></span></button>
+    <button data-v="lists"><span class="ico"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.2l2.8 2.8L16 9.5"/></svg></span>Lists</button>
     <button data-v="tasks"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4 6.5l1.5 1.5L8.5 5M4 12.5l1.5 1.5 3-3M4 18.5l1.5 1.5 3-3M12 6.5h8M12 12.5h8M12 18.5h8"/></svg></span>Tasks<span class="badge" id="taskCount"></span></button>
     <button data-v="routines"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4h-4"/></svg></span>Routines</button>
     <button data-v="watch"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg></span>Heads-ups</button>
@@ -337,9 +357,17 @@
   </section>
 
   <section class="view" id="v-reminders">
-    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts. When one goes off, you can put it off with the buttons that appear, or say "snooze" or "remind me again in an hour".</p>
+    <p class="muted" style="margin-top:0">Ask Chronos to set reminders ("remind me at four to call Sam"). They're spoken when due; if Chronos isn't running then, they're announced the next time it starts. When one goes off, you can put it off with the buttons that appear, or say "snooze" or "remind me again in an hour". Timers ("ten minutes for the pasta") ring to the second, and quiet time ("don't disturb me until four") keeps everything else back until it's over.</p>
     <table><thead><tr><th>Reminder</th><th>When</th><th>Repeats</th><th></th></tr></thead><tbody id="remRows"></tbody></table>
     <div class="empty" id="remEmpty">No reminders.</div>
+  </section>
+
+  <section class="view" id="v-lists">
+    <p class="muted" style="margin-top:0">Shopping, packing, things to do. Say "put milk and eggs on the shopping list", "tick off the eggs" or "what's left on my packing list?", or change them here or on your phone. Things open on a list called To do or Today are part of the start of your day.</p>
+    <div style="display:flex;gap:8px"><input type="text" id="listNew" maxlength="60" placeholder="A new list, like Shopping" aria-label="Name of a new list" style="width:260px"><button class="btn" id="listMake">Make it</button></div>
+    <div class="lists" id="listRows"></div>
+    <div class="empty" id="listEmpty" style="display:none">No lists yet.</div>
+    <div id="listGone" class="muted" style="margin-top:22px"></div>
   </section>
 
   <section class="view" id="v-tasks">
@@ -545,14 +573,14 @@ const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric",
 const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 
 /* ---------- navigation ---------- */
-const TITLES = { chat: "Conversation", reminders: "Reminders", tasks: "Tasks", routines: "Routines", watch: "Heads-ups", phone: "Phone", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
+const TITLES = { chat: "Conversation", reminders: "Reminders", lists: "Lists", tasks: "Tasks", routines: "Routines", watch: "Heads-ups", phone: "Phone", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
 let view = "chat";
 function show(v) {
   view = v;
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
   $("title").textContent = TITLES[v]; $("subtitle").textContent = "";
-  ({ chat: loadHistory, reminders: loadReminders, tasks: loadTasks, routines: loadRoutines, watch: loadWatch, phone: loadPhone, memory: loadNotes, voice: loadVoices, settings: loadSettings, activity: loadActivity, health: loadHealth }[v] || (() => {}))();
+  ({ chat: loadHistory, reminders: loadReminders, lists: loadLists, tasks: loadTasks, routines: loadRoutines, watch: loadWatch, phone: loadPhone, memory: loadNotes, voice: loadVoices, settings: loadSettings, activity: loadActivity, health: loadHealth }[v] || (() => {}))();
 }
 document.querySelectorAll("#nav button").forEach((b) => b.onclick = () => show(b.dataset.v));
 
@@ -567,7 +595,7 @@ function updated() {   // Chronos was updated: load the new page, unless you're 
   location.reload();
   return true;
 }
-let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "", lastRang = "[]", lastShown = 0;
+let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "", lastRang = "[]", lastShown = 0, lastLists = 0;
 const seen = new Set();
 function oops(e) {                          // a mistake in this page: it goes in Chronos's log, once
   const text = String((e && e.stack) || e).slice(0, 600);
@@ -580,6 +608,7 @@ async function poll() {
   try {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
     if (S.locked) { const had = TOKEN; await askApp(); if (TOKEN !== had) show(view); }     // now load for real
+    Cards.clock(S.ts);
     if (updated()) return;
   } catch (e) { $("live").textContent = "Chronos is restarting…"; return setTimeout(poll, 250); }
   try { renderLive(); } catch (e) { oops(e); }
@@ -619,8 +648,8 @@ function renderLive() {
   if (gk !== lastRang) {
     lastRang = gk;
     if (view === "chat") setTimeout(loadHistory, 400);
-    $("rang").innerHTML = rang.map((r) => `<div class="rang"><p>${esc(r.text)}</p>` +
-      [["10 minutes", "10 min"], ["1 hour", "1 hour"], ["tomorrow", "Tomorrow"], ["done", "Done"]].map(([w, l]) =>
+    $("rang").innerHTML = rang.map((r) => `<div class="rang"><p>${esc(Cards.rang(r).says)}</p>` +
+      Cards.rang(r).buttons.map(([w, l]) =>
         `<button class="btn" data-again="${r.id}" data-when="${w}">${l}</button>`).join("") + "</div>").join("");
     $("rang").querySelectorAll("[data-again]").forEach((b) => b.onclick = async () => {
       try { const a = await api("/api/reminders/again", { id: +b.dataset.again, when: b.dataset.when }); if (a.when) toast("Again " + a.when); } catch (e) { toast(e.message); }
@@ -652,10 +681,11 @@ function renderLive() {
     lastRem = rk;
     const rs = S.reminders || [];
     $("remCount").textContent = rs.filter((r) => r.kind !== "routine").length || "";
-    $("soon").innerHTML = rs.length ? rs.map((r) => `<div style="padding:4px 0;border-top:1px solid var(--line)"><div>${esc(r.text)}</div><div class="faint" style="font-size:12px">${esc(r.when)}</div></div>`).join("") : "Nothing scheduled.";
+    $("soon").innerHTML = rs.length ? rs.map((r) => `<div style="padding:4px 0;border-top:1px solid var(--line)"><div>${esc(r.text)}</div><div class="faint" style="font-size:12px">${Cards.ticking(r) ? `<span data-ends="${r.at}">${Cards.left(r.at)}</span> left` : esc(r.when)}</div></div>`).join("") : "Nothing scheduled.";
     if (view === "reminders") loadReminders();
     if (view === "routines") loadRoutines();
   }
+  if (S.lists !== lastLists) { lastLists = S.lists; if (view === "lists") loadLists(); }
 }
 $("permYes").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: true }).catch(() => {});
 $("permNo").onclick = () => lastPerm && api("/permit", { id: lastPerm, allow: false }).catch(() => {});
@@ -714,9 +744,11 @@ async function loadReminders() {
   try {
     const { reminders } = await api("/api/reminders");
     $("remEmpty").style.display = reminders.length ? "none" : "block";
-    $("remRows").innerHTML = reminders.map((r) => `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
+    $("remRows").innerHTML = reminders.map((r) => Cards.ticking(r) ? `<tr><td>${esc(r.text)}</td><td><span class="ends" data-ends="${r.at}">${Cards.left(r.at)}</span><div class="faint" style="font-size:12px">until ${esc(r.when.replace(/^today at /, ""))}</div></td>
+      <td class="muted">${r.kind === "focus" ? "only reminders and timers come through" : ""}</td><td style="text-align:right;white-space:nowrap">${[[-300, "-5 min"], [300, "+5 min"]].map(([s, l]) => s > 0 || r.at - S.ts > 360 ? `<button class="btn" data-later="${s}" data-of="${r.id}">${l}</button> ` : "").join("")}<button class="btn danger" data-id="${r.id}">${r.kind === "focus" ? "End" : "Cancel"}</button></td></tr>` : `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
       <td class="muted">${esc(r.repeats ?? r.repeat ?? "")}</td><td style="text-align:right;white-space:nowrap">${r.repeat ? `<button class="btn" data-skip="${r.id}" title="Leave out the next one; the ones after it stay">Skip next</button> ` : ""}<button class="btn" data-edit="${r.id}">Change</button> <button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
     const change = async (body, said) => { try { const r = await api("/api/reminders/change", body); remEdit = 0; toast(said + " " + r.when); loadReminders(); } catch (e) { toast(e.message); } };
+    $("remRows").querySelectorAll("[data-later]").forEach((b) => b.onclick = () => change({ id: +b.dataset.of, later: +b.dataset.later }, "Changed. It ends"));
     $("remRows").querySelectorAll("[data-skip]").forEach((b) => b.onclick = () => change({ id: +b.dataset.skip, skip: true }, "Skipped. The next one is"));
     $("remRows").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
       const r = reminders.find((x) => x.id === +b.dataset.edit), row = b.closest("tr");
@@ -731,11 +763,56 @@ async function loadReminders() {
       $("remText").focus();
     });
     $("remRows").querySelectorAll("[data-id]").forEach((b) => b.onclick = async () => {
-      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Cancel"; }, 3000); return; }
-      try { await api("/api/reminders/cancel", { id: +b.dataset.id }); toast("Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }
+      const was = b.textContent, r = reminders.find((x) => x.id === +b.dataset.id);
+      if (b.dataset.armed !== "1" && !Cards.ticking(r)) { b.dataset.armed = "1"; b.textContent = "Confirm cancel"; setTimeout(() => { b.dataset.armed = ""; b.textContent = was; }, 3000); return; }
+      try { await api("/api/reminders/cancel", { id: r.id }); toast(r.kind === "focus" ? "Quiet time is over" : r.kind === "timer" ? "Timer cancelled" : "Reminder cancelled"); loadReminders(); } catch (e) { toast(e.message); }
     });
   } catch (e) { toast(e.message); }
 }
+
+/* ---------- lists ---------- */
+let listsShown = "", listNote = {};                  // what's being typed under each list, so drawing it again doesn't lose it
+async function loadLists() { try { drawLists(await api("/api/lists")); } catch (e) { toast(e.message); } }
+async function toList(body) {
+  try { const a = await api("/api/lists", body); drawLists(a); return a; } catch (e) { toast(e.message); listsShown = ""; loadLists(); return null; }
+}
+function drawLists(d) {
+  const key = JSON.stringify([d.lists, d.gone]);
+  if (key === listsShown) return;
+  listsShown = key;
+  const at = document.activeElement, held = at && at.closest && at.closest("#listRows") ? [at.closest(".list").dataset.id, at.className, at.value, at.selectionStart] : null;
+  $("listEmpty").style.display = d.lists.length ? "none" : "";
+  $("listRows").innerHTML = d.lists.map((x) => {
+    const row = (t) => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-tick="${t.id}" ${t.done ? "checked" : ""}><span>${esc(t.text)}</span></label><button data-off="${t.id}" title="Take it off" aria-label="Take ${esc(t.text)} off">×</button></li>`;
+    return `<div class="panel list" data-id="${x.id}"><input type="text" class="name" maxlength="60" value="${esc(x.name)}" aria-label="Name of this list">
+      <ul>${x.things.filter((t) => !t.done).map(row).join("")}${x.things.filter((t) => t.done).map(row).join("")}</ul>
+      <input type="text" class="add" maxlength="300" placeholder="Add to it" aria-label="Add to ${esc(x.name)}" value="${esc(listNote[x.id] || "")}">
+      <div class="foot">${x.things.some((t) => t.done) ? `<button class="btn" data-clear="1">Take off what's ticked</button>` : ""}<button class="btn danger" data-del="1">Delete list</button></div></div>`;
+  }).join("");
+  $("listGone").innerHTML = d.gone.length ? "Deleted in the last week: " + d.gone.map((g) => `<button class="btn" data-back="${esc(g.name)}">Put back ${esc(g.name)}</button>`).join(" ") : "";
+  $("listGone").querySelectorAll("[data-back]").forEach((b) => b.onclick = () => toList({ name: b.dataset.back, put_back: true }));
+  $("listRows").querySelectorAll(".list").forEach((el) => {
+    const id = +el.dataset.id, x = d.lists.find((l) => l.id === id), name = el.querySelector(".name"), add = el.querySelector(".add");
+    el.querySelectorAll("[data-tick]").forEach((b) => b.onchange = () => toList({ id, [b.checked ? "tick" : "untick"]: [+b.dataset.tick] }));
+    el.querySelectorAll("[data-off]").forEach((b) => b.onclick = () => toList({ id, remove: [+b.dataset.off] }));
+    name.onchange = () => { if (name.value.trim() && name.value.trim() !== x.name) toList({ id, rename: name.value }); else name.value = x.name; };
+    name.onkeydown = (e) => { if (e.key === "Enter") name.blur(); if (e.key === "Escape") { name.value = x.name; name.blur(); } };
+    add.oninput = () => { listNote[id] = add.value; };
+    add.onkeydown = (e) => { if (e.key !== "Enter" || !add.value.trim()) return; const text = add.value; add.value = listNote[id] = ""; toList({ id, add: [text] }).then((ok) => { if (!ok) listNote[id] = text; }); };
+    const clear = el.querySelector("[data-clear]"); if (clear) clear.onclick = () => toList({ id, clear_ticked: true });
+    el.querySelector("[data-del]").onclick = () => toList({ id, delete: true }).then((ok) => ok && toast("Deleted. You can put it back for a week."));
+  });
+  if (held) {
+    const el = $("listRows").querySelector(`.list[data-id="${held[0]}"] .${held[1] || "none"}`);
+    if (el) { if (held[1] === "name") el.value = held[2]; el.focus(); try { el.setSelectionRange(held[3], held[3]); } catch (e) {} }
+  }
+}
+async function makeList() {
+  const name = $("listNew").value.trim(); if (!name) return $("listNew").focus();
+  const a = await toList({ name }); if (!a) return;
+  $("listNew").value = ""; const box = $("listRows").querySelector(".list:last-child .add"); if (box) box.focus();
+}
+$("listMake").onclick = makeList; $("listNew").onkeydown = (e) => { if (e.key === "Enter") makeList(); };
 
 /* ---------- tasks ---------- */
 function workLine(w) {

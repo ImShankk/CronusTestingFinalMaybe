@@ -34,6 +34,7 @@ from chronos.reminders import LockedJson
 
 EVERY_S = 30 * 60
 SURE_S = 2 * 60
+LEARN_S = 15 * 60
 RETRY_S = (10 * 60, 30 * 60, 60 * 60, 3 * 3600)
 SLOWEST_S = 40                   # for the whole page, once it's begun to arrive
 UNREAD_S = 24 * 3600             # a page that can't be read for this long is worth mentioning
@@ -42,14 +43,11 @@ GIVE_UP_S = 90 * 86400
 MAX_PAGES = 12
 MAX_BYTES = 3_000_000
 MAX_LINES = 1500
+SAID = 40                        # more of a page's own words than this is for the card, not to be said out loud
 
 
 class PageError(Exception):
-    """Why it can't be read. `lasting`: trying again won't help."""
-
-    def __init__(self, msg: str, lasting: bool = False):
-        super().__init__(msg)
-        self.lasting = lasting
+    """Why it can't be read, or watched for that."""
 
 
 # ---- fetching --------------------------------------------------------------------------
@@ -63,9 +61,9 @@ def address(url: str) -> str:
         u = urlsplit(url)
         port, host = u.port, u.hostname
     except ValueError:
-        raise PageError("That isn't a web address I can use.", True) from None
+        raise PageError("That isn't a web address I can use.") from None
     if u.scheme.lower() not in ("http", "https") or not host or "." not in host or u.username or port not in (None, 80, 443):
-        raise PageError("That isn't a web address I can use.", True)
+        raise PageError("That isn't a web address I can use.")
     return urlunsplit(("https", host, u.path or "/", u.query, ""))
 
 
@@ -76,7 +74,7 @@ def _public(host: str) -> None:
     except OSError:
         raise PageError("I can't find that website. Either the address is wrong, or there's no internet.") from None
     if not found or not all(ipaddress.ip_address(a).is_global for a in found):
-        raise PageError("That address is inside your own network. I only watch pages on the web.", True)
+        raise PageError("That address is inside your own network. I only watch pages on the web.")
 
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
@@ -109,9 +107,9 @@ def fetch(url: str, timeout: float = 20) -> str:
             packed = r.headers.get("Content-Encoding") or ""
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
-            raise PageError("That page isn't there.", True) from None
+            raise PageError("That page isn't there.") from None
         if e.code in (401, 402, 403, 429, 451, 503):
-            raise PageError(f"That website doesn't let programs read this page (it answered {e.code}).", e.code not in (429, 503)) from None
+            raise PageError(f"That website doesn't let programs read this page (it answered {e.code}).") from None
         raise PageError(f"That website isn't working right now (it answered {e.code}).") from None
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise PageError(f"I couldn't reach that website ({type(getattr(e, 'reason', e)).__name__}).") from None
@@ -121,9 +119,9 @@ def fetch(url: str, timeout: float = 20) -> str:
         except zlib.error:
             raise PageError("That website sent something I can't read.") from None
     if len(raw) > MAX_BYTES:
-        raise PageError("That page is too big for me to watch.", True)
+        raise PageError("That page is too big for me to watch.")
     if not re.match(r"\s*(text/|application/(xhtml|json))", kind, re.I):
-        raise PageError("That's a file, not a page.", True)
+        raise PageError("That's a file, not a page.")
     m = re.search(r"charset=[\"']?([\w-]+)", kind) or re.search(r"<meta[^>]{0,200}charset=[\"']?([\w-]+)", raw[:4096].decode("latin-1"), re.I)
     try:
         return raw.decode(m[1] if m else "utf-8", errors="replace")
@@ -253,9 +251,9 @@ def read(text: str) -> Page:
             continue
     page = Page(" ".join("".join(r.title).split())[:200], lines[:MAX_LINES])
     if len(lines) < 40 and _GUARD.search(_flat(page.title + " " + " ".join(lines[:12]))):
-        raise PageError("That website wants to be sure a person is looking, so I can't watch it.", True)
+        raise PageError("That website wants to be sure a person is looking, so I can't watch it.")
     if sum(map(len, lines)) < 80:
-        raise PageError("There's hardly anything on that page until its own scripts have run, so I can't see what it says this way.", True)
+        raise PageError("There's hardly anything on that page until its own scripts have run, so I can't see what it says this way.")
     return page
 
 
@@ -376,7 +374,11 @@ def _is_so(p: dict, page: Page) -> tuple[str, str]:
         there = beside(page, p["near"])
         if there is None:
             raise PageError(f"I can't find \u201c{p['near']}\u201d on that page any more.")
-        return (f"{name} has changed: it was \u201c{p['was']}\u201d, and now it's \u201c{there}\u201d.", "") if _flat(there) != _flat(p["was"]) else ("", "")
+        if _flat(there) == _flat(p["was"]):
+            return "", ""
+        if there and len(there) <= SAID and len(p["was"]) <= SAID:
+            return f"{name} has changed: it was \u201c{p['was']}\u201d, and now it's \u201c{there}\u201d.", ""
+        return f"What comes after \u201c{p['near']}\u201d on {p['name']} has changed.", there or "nothing there now"
     got = amount(page, p.get("near") or "", bool(p.get("before")))
     if got is None:
         raise PageError("I can't find the number I was to watch on that page any more.")
@@ -412,24 +414,24 @@ class Pages(LockedJson):
         """Start watching. `page` is how it is now; PageError if it can't be watched for that, or it's so already."""
         says, gone, near = (" ".join(str(x or "").split())[:120] for x in (says, gone, near))
         if sum((bool(says), bool(gone), below is not None or above is not None)) > 1 or None not in (below, above):
-            raise PageError("One thing at a time: what it should say, what it should stop saying, or one number to pass.", True)
+            raise PageError("One thing at a time: what it should say, what it should stop saying, or one number to pass.")
         name = " ".join(str(name or "").split())[:60] or page.title[:60] or urlsplit(url).hostname
         p = {"url": address(url), "name": name, "says": says, "gone": gone, "near": near, "before": before, "below": below, "above": above,
              "made": now.timestamp(), "ok": now.timestamp(), "base": _marks(page), "noisy": [], "new": None, "was": near and beside(page, near)}
         if p["was"] is None:
-            raise PageError(f"I can't see \u201c{near}\u201d on it. Its words are below.", True)
+            raise PageError(f"I can't see \u201c{near}\u201d on it. Its words are below.")
         if waits_for(p) != "it changes":
             try:
                 so, _ = _is_so(p, page)
             except PageError:
-                raise PageError("I can't see a price or number there" + (f" beside \u201c{near}\u201d" if near else "") + ". Its words are below.", True) from None
+                raise PageError("I can't see a price or number there" + (f" beside \u201c{near}\u201d" if near else "") + ". Its words are below.") from None
             if so:
-                raise PageError(("It doesn't say \u201c" + gone + "\u201d now, as far as I can read it." if gone else "That's so already: " + so), True)
+                raise PageError(("It doesn't say \u201c" + gone + "\u201d now, as far as I can read it." if gone else "That's so already: " + so))
         with self._locked():
             d = self._read()
             d["items"] = [x for x in d["items"] if not (x.get("url") == p["url"] and waits_for(x) == waits_for(p))]
             if len(d["items"]) >= MAX_PAGES:
-                raise PageError(f"I'm watching {MAX_PAGES} pages already. Stop one first.", True)
+                raise PageError(f"I'm watching {MAX_PAGES} pages already. Stop one first.")
             p["id"] = d["next_id"]
             d["next_id"] += 1
             d["items"].append(p)
@@ -452,21 +454,24 @@ class Pages(LockedJson):
     def looked(self, p: dict, page: Page, now: datetime) -> tuple[dict | None, float]:
         """It's been read. (What there is to tell: {"text", "line"}, or None; when to look again)."""
         t, on, base, noisy = now.timestamp(), dict(_marks(page)), dict(p["base"]), set(p.get("noisy") or [])
-        if base and len(base.keys() & on.keys()) < .25 * len(base):
+        kinds = set(base.values())
+        if kinds and len(kinds & set(on.values())) < .25 * len(kinds):      # (whatever its numbers: a list of prices is still that list)
             # another page altogether: an apology, a queue, a sign-in. It isn't an answer
             return self.failed(p, PageError("That page looks quite different now, so I can't tell. It may be worth a look."), now)
         any_change, first, so, shows, diff = waits_for(p) == "it changes", p.get("new"), "", "", {}
         stays = any_change or waits_for(p).startswith("what comes after")          # tells you each time, not once
+        # two minutes after the first look, what's different already is what changes by itself. Any later (the PC was off), it may be the news
+        learning = not p.get("learned") and t - max(p["made"], p.get("told", 0)) < LEARN_S
         restless = False
         if not any_change:
             try:
                 so, shows = _is_so(p, page)
             except PageError as e:
                 return self.failed(p, e, now)
-            restless = bool(so and stays and not p.get("learned"))              # two minutes later it's already different
+            restless = bool(so and stays and learning)
         else:
             diff = {a: b for a, b in [*on.items(), *base.items()] if (a in on) != (a in base) and b not in noisy}
-            if not p.get("learned"):                      # two minutes after the first look: a clock, an advert, a counter
+            if learning:                                  # a clock, an advert, a counter
                 noisy |= set(diff.values())
                 diff = {}
             elif first is not None:                       # what isn't the same both times comes and goes by itself
@@ -492,6 +497,8 @@ class Pages(LockedJson):
                 q["new"] = dict(list(diff.items())[:400])
                 return None, SURE_S
             q["new"] = None
+            if not any_change:
+                q["base"] = _marks(page)                  # it's still that page; over the weeks the rest of it may change
             if so:
                 if any_change:                            # from here on, that's how it is; what flickers is learned afresh
                     q.update(base=_marks(page), learned=False, told=t)
@@ -501,19 +508,25 @@ class Pages(LockedJson):
                     d["items"].remove(q)                  # that's what you were waiting for
                 return {"text": so, "line": so + (f" ({shows[:200]})" if shows else "")}, SURE_S
             if t - q["made"] > GIVE_UP_S:
-                d["items"].remove(q)
-                return {"text": f"I've watched {q['name']} for three months, and I've stopped now. Ask again if it still matters.",
-                        "line": f"Stopped watching {q['name']} after three months"}, EVERY_S
+                return self._enough(q, d), EVERY_S
             return None, EVERY_S
         # nothing to write down, as nearly always
         if p.get("learned") and not so and not diff and not twice and not p.get("error") and t - p["made"] <= GIVE_UP_S and t - p["ok"] < 6 * 3600:
             return None, EVERY_S
         return self._change(p["id"], change) or (None, EVERY_S)
 
+    @staticmethod
+    def _enough(q: dict, d: dict) -> dict:
+        d["items"].remove(q)
+        return {"text": f"I've watched {q['name']} for three months, and I've stopped now. Ask again if it still matters.",
+                "line": f"Stopped watching {q['name']} after three months"}
+
     def failed(self, p: dict, e: PageError, now: datetime) -> tuple[dict | None, float]:
         t = now.timestamp()
 
         def change(q, d):
+            if t - q["made"] > GIVE_UP_S:
+                return self._enough(q, d), EVERY_S
             q["tries"] = int(q.get("tries") or 0) + 1
             q["error"], q["down"], q["new"] = str(e), q.get("down") or t, None
             wait = RETRY_S[min(q["tries"], len(RETRY_S)) - 1]

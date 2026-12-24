@@ -4,7 +4,7 @@ import asyncio
 import os
 import socket
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -557,9 +557,10 @@ def test_the_gate_during_a_routine(tmp_path, monkeypatch):
 def test_coming_up_shows_the_next_routine(tmp_path, monkeypatch):
     a = _app(tmp_path, monkeypatch)
     now = a.now()
-    a.store.add("call Sam", now + timedelta(hours=2))
-    a.store.add("did you send it?", now + timedelta(hours=3), kind=FOLLOW_UP)
-    _routine(a, when=now + timedelta(hours=1))
+    hence = lambda h: (now.astimezone(timezone.utc) + timedelta(hours=h)).astimezone(now.tzinfo)    # also when the clocks change
+    a.store.add("call Sam", hence(2))
+    a.store.add("did you send it?", hence(3), kind=FOLLOW_UP)
+    _routine(a, when=hence(1))
     items = a.upcoming(now)
     assert [i["text"] for i in items] == ["Routine: Morning briefing", "call Sam", "Follow-up: did you send it?"]
     a.cfg["routines"] = False

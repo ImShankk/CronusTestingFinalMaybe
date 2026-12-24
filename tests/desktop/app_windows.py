@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import webview  # noqa: E402
 
-from chronos import desktop, log, update  # noqa: E402
+from chronos import desktop, log, shown, update  # noqa: E402
 
 private = Path(sys.argv[1])
 log.STATE_DIR = private
@@ -83,6 +83,12 @@ def go(shell):
         time.sleep(.3)
         out["found_again"] = rect(comp)
 
+        # the talk key was tapped twice: the companion comes to the front, to type in
+        comp.hide()
+        until(lambda: not u.IsWindowVisible(ch))
+        out["asked"] = shown.open_box()
+        out["ask_box"] = until(lambda: u.IsWindowVisible(ch) and u.GetForegroundWindow() == comp.native.Handle.ToInt64())
+
         out["may_shut_down"] = u.SendMessageW(hwnd, 0x11, 0, -0x80000000)      # Windows: may I log you off?
         until(lambda: out.get("closed_normally"))
         out["alive_if_called_off"] = bool(u.IsWindow(hwnd))
@@ -93,6 +99,8 @@ def go(shell):
 
 
 shell = desktop.Shell()
+inst = desktop.SingleInstance()
+inst.on_ask(shell.ask_here)
 shell.make_windows()
 webview.start(go, (shell,), gui="edgechromium", private_mode=True)
 print("RESULT " + json.dumps(out), flush=True)

@@ -378,7 +378,7 @@ def test_a_frozen_app_is_called_that_and_not_touched(pc):
     pc.frozen.add(7)
     for go in (lambda: controls.read("form"), lambda: controls.act("form", [step(n, "Save")]),
                lambda: computer._target("form"), lambda: computer.window_action("form", "maximize")):
-        with pytest.raises(ComputerError, match="the app has frozen"):
+        with pytest.raises(ComputerError, match="or it has frozen"):
             go()
     assert not pc.log
     assert "not responding" in computer.describe_windows([Win(7, "Form", "form", 1, frozen=True)])

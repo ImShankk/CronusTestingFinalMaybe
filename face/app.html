@@ -117,6 +117,12 @@
   .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
   .live { color: var(--accent); font: italic 400 16px var(--voice); min-height: 22px; padding: 0 36px; width: 100%; max-width: 792px; margin: 0 auto; }
   .compose { display: flex; gap: 10px; padding: 10px 36px 22px; width: 100%; max-width: 792px; margin: 0 auto; }
+  /* what goes along with your next question: a box you drew, or words you'd selected */
+  #shown { display: none; align-items: center; gap: 8px; max-width: min(720px, calc(100% - 72px)); width: fit-content; margin: 4px auto; padding: 5px 6px 5px 13px;
+    border: 1px solid var(--accent-line); border-radius: 999px; font-size: 13.5px; }
+  #shown.on { display: flex; } #shown span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shown button { all: unset; cursor: pointer; flex: none; width: 20px; height: 20px; border-radius: 50%; text-align: center; font-size: 16px; line-height: 19px; color: var(--muted); }
+  #shown button:hover, #shown button:focus-visible { color: var(--ink); background: var(--bg3, rgba(127,127,127,.18)); }
   .compose input { flex: 1; padding: 12px 18px; border-radius: 22px; background: var(--bg2); font-size: 15px; }
   .compose input:focus { border-color: var(--accent-line); }
   .compose .btn { border-radius: 22px; padding: 0 18px; }
@@ -315,6 +321,7 @@
     <div class="chat">
       <div class="log" id="log"></div>
       <div class="live" id="live"></div>
+      <div id="shown" role="status"><span id="shownWhat"></span><button id="unshow" title="Ask without it" aria-label="Ask without it">&times;</button></div>
       <div class="compose"><input type="text" id="ask" placeholder="Type to Chronos…" autocomplete="off">
         <button class="btn" id="stop" title="Stop talking / cancel">Stop</button></div>
     </div>
@@ -579,6 +586,14 @@ function renderLive() {
   if (p) $("permHow").textContent = p.aloud === false ? "Chronos will ask out loud when it's quiet" : "or answer out loud";
   lastPerm = p ? p.id : null;
   $("healthNote").textContent = i.update ? "1" : "";
+  // what goes along with your next question
+  const sh = S.shown;
+  if ((sh ? sh.seq : 0) !== lastShown) {
+    lastShown = sh ? sh.seq : 0;
+    $("shown").classList.toggle("on", !!sh);
+    $("shownWhat").textContent = $("shown").title = sh ? sh.label : "";
+    $("ask").placeholder = sh ? "What about it?" : "Type to Chronos…";
+  }
   // reminders that have just gone off
   const rang = (S.rang || []).filter((r) => S.ts - r.at < 3600), gk = JSON.stringify(rang);
   if (gk !== lastRang) {
@@ -671,6 +686,7 @@ async function loadHistory() {
 $("ask").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && $("ask").value.trim()) { api("/ask", { text: $("ask").value.trim() }).catch(() => {}); $("ask").value = ""; }
 });
+$("unshow").onclick = () => { api("/unshow", {}).catch(() => {}); $("ask").focus(); };
 $("stop").onclick = () => api("/interrupt", {}).catch(() => {});
 
 /* ---------- reminders ---------- */

@@ -402,7 +402,8 @@ if computer.WINDOWS:
         _fields_ = [("op", ctypes.c_byte), ("flags", ctypes.c_byte), ("alpha", ctypes.c_ubyte), ("format", ctypes.c_byte)]
 
 _ready = threading.Lock()
-_CLASS = "ChronosMark"
+_CLASS, _BOX = "ChronosMark", "ChronosBox"
+_EX = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000       # layered, see-through to clicks, on top, tool window, never active
 _made = False
 
 
@@ -426,14 +427,17 @@ def _w32() -> None:
                                          wintypes.HDC, ctypes.POINTER(wintypes.POINT), wintypes.DWORD,
                                          ctypes.POINTER(_BLEND), wintypes.DWORD], wintypes.BOOL),
                 (u.MonitorFromPoint, [wintypes.POINT, wintypes.DWORD], ctypes.c_void_p),
+                (u.SetLayeredWindowAttributes, [H, wintypes.DWORD, wintypes.BYTE, wintypes.DWORD], wintypes.BOOL),
+                (g.CreateSolidBrush, [wintypes.DWORD], wintypes.HANDLE),
                 (g.CreateDIBSection, [wintypes.HDC, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p),
                                       wintypes.HANDLE, wintypes.DWORD], wintypes.HBITMAP),
                 (k.GetModuleHandleW, [wintypes.LPCWSTR], wintypes.HMODULE)):
             fn.argtypes, fn.restype = args, res
-        c = _WNDCLASS(lpfnWndProc=ctypes.cast(u.DefWindowProcW, ctypes.c_void_p).value,
-                      hInstance=k.GetModuleHandleW(None), lpszClassName=_CLASS)
-        if not u.RegisterClassW(ctypes.byref(c)) and ctypes.get_last_error() != 1410:      # there already
-            raise ComputerError("Windows wouldn't let me draw on the screen.")
+        for name, brush in ((_CLASS, None), (_BOX, g.CreateSolidBrush(PINK[0] | PINK[1] << 8 | PINK[2] << 16))):
+            c = _WNDCLASS(lpfnWndProc=ctypes.cast(u.DefWindowProcW, ctypes.c_void_p).value, hbrBackground=brush,
+                          hInstance=k.GetModuleHandleW(None), lpszClassName=name)
+            if not u.RegisterClassW(ctypes.byref(c)) and ctypes.get_last_error() != 1410:      # there already
+                raise ComputerError("Windows wouldn't let me draw on the screen.")
         _made = True
 
 
@@ -458,8 +462,7 @@ def _pane(img, x: int, y: int, alpha: int) -> int:
     comes to the front, into the taskbar or into Alt+Tab."""
     import numpy as np
     u, g = computer.user32, computer.gdi32
-    ex = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000        # layered, see-through to clicks, on top, tool window, never active
-    h = u.CreateWindowExW(ex, _CLASS, "", 0x80000000, x, y, img.width, img.height, None, None,
+    h = u.CreateWindowExW(_EX, _CLASS, "", 0x80000000, x, y, img.width, img.height, None, None,
                           computer.kernel32.GetModuleHandleW(None), None)
     if not h:
         raise ComputerError("Windows wouldn't let me draw on the screen.")
@@ -493,6 +496,42 @@ def _pane(img, x: int, y: int, alpha: int) -> int:
 
 def _fade(h: int, alpha: int) -> None:
     computer.user32.UpdateLayeredWindow(h, None, None, None, None, None, 0, ctypes.byref(_BLEND(0, 0, alpha, 1)), 2)
+
+
+class Box:
+    """The box you draw with the talk key held (shown.py): a faint tint with
+    a pink edge. One thread's."""
+
+    def __init__(self):
+        self.panes: list = []
+        self.rect: tuple | None = None
+
+    def show(self, rect: tuple | None) -> None:
+        u = computer.user32
+        if rect == self.rect:
+            return
+        self.rect = rect
+        if rect is None:
+            for h in self.panes:
+                u.ShowWindow(h, 0)
+            return
+        if not self.panes:
+            _w32()
+            for alpha in (38, 255, 255, 255, 255):
+                h = u.CreateWindowExW(_EX, _BOX, "", 0x80000000, 0, 0, 1, 1, None, None,
+                                      computer.kernel32.GetModuleHandleW(None), None)
+                u.SetLayeredWindowAttributes(h, 0, alpha, 2)
+                self.panes.append(h)
+        l, t, r, b = rect
+        e = 3
+        for h, (x, y, w, hh) in zip(self.panes, ((l, t, r - l, b - t), (l - e, t - e, r - l + 2 * e, e), (l - e, b, r - l + 2 * e, e),
+                                                 (l - e, t, e, b - t), (r, t, e, b - t))):
+            u.SetWindowPos(h, wintypes.HWND(-1), x, y, max(1, w), max(1, hh), 0x10 | 0x40)      # on top, shown, not active
+
+    def close(self) -> None:
+        for h in self.panes:
+            computer.user32.DestroyWindow(h)
+        self.panes = []
 
 
 # ---- what the tool does ----------------------------------------------------------------------------------

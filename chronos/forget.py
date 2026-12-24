@@ -599,6 +599,87 @@ def remove_copies(look: Look, record: str = "") -> int:
     return n
 
 
+PICTURE_S = 15 * 60             # a picture stays in Claude Code's record this long, for what you ask next
+NO_PICTURE = "[There was a picture here. Chronos doesn't keep them; look again if you need to.]"
+_looked: dict[Path, tuple] = {}                          # copies without pictures: (size, when it was changed)
+
+
+def _without_pictures(x, n: list):
+    """The same record, with a line of words where each picture was."""
+    if isinstance(x, list):
+        return [_without_pictures(v, n) for v in x]
+    if not isinstance(x, dict):
+        return x
+    if x.get("type") == "image" and (isinstance(x.get("source"), dict) or isinstance(x.get("data"), str)):
+        n.append(1)
+        return {"type": "text", "text": NO_PICTURE}
+    if isinstance(x.get("base64"), str) and x["base64"]:
+        n.append(1)
+        x = dict(x, base64="")
+    return {k: _without_pictures(v, n) for k, v in x.items()}
+
+
+def drop_pictures(older_than: float = PICTURE_S) -> int:
+    """Claude Code writes every picture it's shown into its own record of the
+    session. They're taken out again when they're this old: until then, a
+    follow-up question still works if the session has to reconnect. Returns
+    how many went. Sessions you ran yourself aren't touched."""
+    gone = 0
+    for top in _copies():
+        for p in [top, *(top.with_suffix("").rglob("*.jsonl") if top.with_suffix("").is_dir() else ())]:
+            try:
+                st = p.stat()
+                if _looked.get(p) == (st.st_size, st.st_mtime_ns):
+                    continue
+                if p == top and not _ours(p):
+                    _looked[p] = (st.st_size, st.st_mtime_ns)
+                    break
+                n, waiting = _drop(p, st, time.time() - older_than)
+                gone += n
+                if not n and not waiting:                    # (changed ones are looked at once more)
+                    _looked[p] = (st.st_size, st.st_mtime_ns)
+            except OSError as e:                             # in use: next time
+                log(f"[memory] couldn't take the pictures out of one of Claude Code's copies yet: {type(e).__name__}")
+    return gone
+
+
+def _ours(p: Path) -> bool:
+    with open(p, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"entrypoint":"' in line:
+                return '"entrypoint":"sdk-py"' in line
+    return False
+
+
+def _drop(p: Path, st: os.stat_result, before: float) -> tuple[int, bool]:
+    """(how many pictures went from this file, whether some have to stay for now)."""
+    out, n, waiting = p.with_suffix(".chronos-tmp"), 0, False
+    try:
+        with open(p, encoding="utf-8", errors="surrogateescape", newline="") as f, \
+                open(out, "w", encoding="utf-8", errors="surrogateescape", newline="") as to:
+            for line in f:
+                if len(line) > 400 and ('"image"' in line or '"base64"' in line):
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        d = None
+                    if isinstance(d, dict):
+                        mine: list = []
+                        new = _without_pictures(d, mine)
+                        if mine and _when(str(d.get("timestamp") or "")) > before:
+                            waiting = True
+                        elif mine:
+                            n += len(mine)
+                            line = json.dumps(new, ensure_ascii=False, separators=(",", ":")) + "\n"
+                to.write(line)
+        if n and p.stat().st_size == st.st_size:             # (it has grown meanwhile: next time)
+            os.replace(out, p)
+            return n, waiting
+        return 0, waiting or n > 0
+    finally:
+        out.unlink(missing_ok=True)
+
+
 # ---- putting it back, and letting it go -------------------------------------------------------------
 
 def _records() -> list[tuple[Path, dict]]:

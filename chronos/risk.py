@@ -625,7 +625,7 @@ def outside(tool: str, tool_input: dict | None, vault_dir: str) -> bool:
         path = str(ti.get("file_path") or ti.get("notebook_path") or ti.get("path") or "")
         return not (path and inside(Path(os.path.expanduser(path)), vault_dir))
     if tool.startswith("mcp__chronos__"):
-        return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window",
+        return tool.split("__")[-1] in ("look_at_screen", "list_windows", "read_window", "use_window", "point_at",
                                         "list_folder", "plan_files",       # a downloaded file's name is anyone's words
                                         "read_calendar", "computer_health")
     return tool.startswith("mcp__") or tool in _SHELL_TOOLS or tool in (

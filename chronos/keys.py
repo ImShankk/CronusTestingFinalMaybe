@@ -2,6 +2,7 @@
 whatever window has focus."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 
@@ -21,12 +22,20 @@ def resolve(name: str):
     raise ValueError(f"unknown talk key {name!r}; try right_ctrl, f9, home, scroll_lock")
 
 
+def _really_down(vk: int) -> bool:
+    import ctypes
+    return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+
 class TalkKey:
     def __init__(self, name: str):
         from pynput import keyboard
         self.key = resolve(name)
         self._held = False
         self._pressed_at = 0.0
+        self._seen = False              # Windows agrees that it's down (another program may keep the key from it)
+        k = getattr(self.key, "value", self.key)
+        self._vk = getattr(k, "vk", None) if sys.platform == "win32" else None
         self._event = threading.Event()
         self._listener = keyboard.Listener(on_press=self._down, on_release=self._up)
         self._listener.daemon = True
@@ -37,6 +46,7 @@ class TalkKey:
 
     def _down(self, k):
         if self._match(k) and not self._held:      # ignore auto-repeat
+            self._seen = False
             self._held = True
             self._pressed_at = time.monotonic()
             self._event.set()
@@ -53,6 +63,14 @@ class TalkKey:
         return self._pressed_at
 
     def is_held(self) -> bool:
+        """Down, as far as Windows is concerned too. Its coming up isn't
+        always reported: the lock screen or an "allow this app" question can
+        take the keyboard away in between."""
+        if self._held and self._vk:
+            if _really_down(self._vk):
+                self._seen = True
+            elif self._seen:
+                self._held = False
         return self._held
 
     def stop(self):

@@ -79,6 +79,12 @@
     border-radius: 999px; padding: 11px 18px; font: 16px var(--serif); outline: none; transition: border-color .3s, background .3s; }
   #ask::placeholder { color: var(--faint); font-style: italic; }
   #ask:focus { border-color: rgba(240,139,198,.5); background: rgba(19,18,16,.92); }
+  /* what goes along with your next question */
+  #shown { display: none; align-items: center; gap: 8px; margin: 12px auto -6px; max-width: 100%; width: fit-content; padding: 5px 6px 5px 13px;
+    border-radius: 999px; background: var(--gold-soft); border: 1px solid var(--edge); font-size: 14px; color: var(--ink); }
+  #shown.on { display: flex; } #shown span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shown button { all: unset; cursor: pointer; flex: none; width: 20px; height: 20px; border-radius: 50%; text-align: center; font-size: 16px; line-height: 19px; color: var(--muted); }
+  #shown button:hover, #shown button:focus-visible { color: var(--ink); background: rgba(255,255,255,.08); }
   .chips { margin-top: 10px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;
     font-family: var(--display); font-size: 9.5px; letter-spacing: .26em; color: var(--faint); }
   .chips b { color: var(--muted); font-weight: 400; }
@@ -149,7 +155,7 @@
   body.companion #lower { bottom: 10px; width: calc(100vw - 20px); }
   body.companion #you { font-size: 13px; min-height: 16px; }
   body.companion #said { font-size: 16px; max-height: 3.96em; }
-  body.companion #bar { margin-top: 8px; }
+  body.companion #bar { margin-top: 8px; } body.companion #shown { margin: 7px auto -3px; font-size: 12.5px; padding: 2px 4px 2px 10px; }
   body.companion #ask { padding: 7px 12px; font-size: 14px; }
   body.companion #perm { bottom: 96px; padding: 12px 14px; }
   body.companion #perm .what { font-size: 16px; } body.companion #perm .hint { display: none; }
@@ -213,6 +219,7 @@
 <div class="hud" id="lower">
   <div id="you"></div>
   <div id="said" aria-live="polite"><div></div></div>
+  <div id="shown" role="status"><span id="shownWhat"></span><button id="unshow" title="Ask without it" aria-label="Ask without it">&times;</button></div>
   <div id="bar"><input id="ask" autocomplete="off" placeholder="Type to Chronos, or hold the talk key and speak…"></div>
   <div class="chips" id="chips"></div>
 </div>
@@ -301,6 +308,7 @@ function post(path, body) {
 
 /* ---------------- DOM side ---------------- */
 const LABELS = { idle: "AT REST", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" };
+let ASK = $("ask").placeholder, lastShown = 0;
 let lastCaptionKey = "", lastCardsKey = "", lastPermId = null, lastRemKey = "", lastWorkKey = "[]", lastRangKey = "[]", lastChips = "", fadeTimer = null;
 
 function render() {
@@ -348,6 +356,14 @@ function render() {
       const pre = document.createElement("pre"); pre.append(...linkify(c.text || ""));
       el.append(h, pre); box.append(el);
     }
+  }
+  // what goes along with your next question: a box you drew, or words you'd selected
+  const sh = S.shown;
+  if ((sh ? sh.seq : 0) !== lastShown) {
+    lastShown = sh ? sh.seq : 0;
+    $("shown").classList.toggle("on", !!sh);
+    if (sh) { $("shownWhat").textContent = sh.label; $("shown").title = sh.label; }
+    $("ask").placeholder = sh ? "What about it?" : ASK;
   }
   // permission
   const p = S.pending;
@@ -428,8 +444,10 @@ function linkify(text) {
 
 $("ask").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.value.trim()) { post("/ask", { text: e.target.value.trim() }); e.target.value = ""; }
-  if (e.key === "Escape") { if (e.target.value) e.target.value = ""; else post("/interrupt"); }
+  if (e.key === "Escape") { if (e.target.value) e.target.value = ""; else if (lastShown) post("/unshow"); else post("/interrupt"); }
 });
+$("unshow").onclick = () => { post("/unshow"); $("ask").focus(); };
+function askHere() { $("ask").focus(); $("ask").select(); }         // the talk key was tapped twice
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.activeElement !== $("ask")) post("/interrupt");
   if (e.key === "/" && document.activeElement !== $("ask")) { e.preventDefault(); $("ask").focus(); }

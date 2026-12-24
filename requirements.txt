@@ -21,7 +21,7 @@ num2words>=0.5
 # The desktop app: Edge WebView2 windows and the tray icon
 pywebview>=6.0; sys_platform == "win32"
 pystray>=0.19; sys_platform == "win32"
-pillow>=10.0; sys_platform == "win32"
+pillow>=10.0
 # Reading and using windows by name (Windows' own accessibility and text recognition)
 comtypes>=1.4; sys_platform == "win32"
 winrt-runtime>=3.0; sys_platform == "win32"

@@ -36,7 +36,7 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone, pointing,
+from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone, pointing, shown,
                      plan, presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
@@ -57,6 +57,7 @@ ROUTINE_LIMIT_S = 20 * 60
 TICK_S = 3                  # how often it looks for a routine to run or a result to hand over
 WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
 RANG_S = 3 * 3600           # for this long after a reminder went off, the phone offers to put it off (the PC for less)
+TWICE_S = 0.6           # two taps of the talk key this close together open the box to type in
 AGAIN_S = 15 * 60           # ...and "snooze" means that one
 HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
 HEADS_UP_AFTER_S = 120      # not in the first moments after starting
@@ -286,10 +287,13 @@ class Chronos:
         self.stopping = threading.Event()
         self._mic_gen = 0
         self.key = None
+        self._cant_draw = False         # Windows wouldn't let the talk key draw boxes
         self.app_window = app_window
         self.attentive_until = 0.0      # wake mode: follow-ups need no name until then
         self.hands_free: turns.HandsFree | None = None       # the always-on microphone, while it's on
         self._voice = None              # its speech detector
+        self.shown: shown.Shown | None = None                # what goes along with your next question
+        self.along: shown.Shown | None = None                # what went along with this turn's
         self.waits = False              # it's your turn: something's marked for you to click
         self.answering = False          # what's being said is an answer to you, not Chronos speaking up by itself
         self.cap: SpokenCaption | None = None                # what you've heard of the latest reply
@@ -704,12 +708,14 @@ class Chronos:
         if self.brain_ok:
             await self._rebuild(self.brain.reset())
 
-    async def run_turn(self, text: str, shown: str | None = None, source: str = "") -> bool:
+    async def run_turn(self, text: str, shown: str | None = None, source: str = "",
+                       along: "shown.Shown | None" = None) -> bool:
         """One spoken turn. `shown` is what the history records as the
-        person's side (a routine's name instead of its whole prompt)."""
+        person's side (a routine's name instead of its whole prompt).
+        `along`: a picture or words they showed with it."""
         self.bus.set_state("thinking", activity="")
         self.mouth.set_ticking(True)
-        stamped = f"{clock.stamp(self.now())} {self._meanwhile()}{self._cut_off()}{text}"
+        stamped = f"{clock.stamp(self.now())} {self._meanwhile()}{self._cut_off()}{along.note() if along else ''}{text}"
         self.saying = "" if source == "routine" else text
         spoken: list[str] = []
         tools: list[str] = []
@@ -723,7 +729,10 @@ class Chronos:
         chronos_tools.ORIGIN = ({"via": "phone", "device": dev, "push": self._can_notify()}
                                 if source == "phone" else {"via": "pc"})
         try:
-            async for kind, val in self.brain.ask(stamped):
+            self.along = along
+            if along:
+                activity.record("shown", what=along.label, kind_of="text" if along.text else "picture", where=along.where)
+            async for kind, val in (self.brain.ask(stamped, along) if along else self.brain.ask(stamped)):
                 if kind == "say":
                     if not spoken:
                         log(f"[turn] first sentence after {time.time() - t0:.1f}s")
@@ -757,7 +766,7 @@ class Chronos:
                 history.record(*FORGOT, source=source)
                 self._from_thread("forgot")
             elif not self.joining:               # (if so, the whole sentence gets a turn of its own)
-                history.record(shown or text, plain(" ".join(spoken)), tools, interrupted=not finished, source=source)
+                history.record((shown or text) + (f" [with: {along.label}]" if along else ""), plain(" ".join(spoken)), tools, interrupted=not finished, source=source)
             self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
@@ -818,7 +827,19 @@ class Chronos:
             if await self._wake_brain():
                 self.bus.caption("chronos", "I'm connected again.")
 
-    async def _answer(self, text: str, source: str) -> None:
+    # ---- what you show it along with a question (shown.py) ----------------------------------
+    def show_it(self, what: shown.Shown | None) -> None:
+        """Keep this for your next question, or (None) let go of it."""
+        self.shown = what
+        self.bus.set_shown({"label": what.label, "kind": "text" if what.text else "picture", "seq": int(what.at * 1000)}
+                           if what else None)
+
+    def _take_shown(self) -> shown.Shown | None:
+        what = self.shown
+        self.show_it(None)
+        return what if what and what.fresh else None
+
+    async def _answer(self, text: str, source: str, along: shown.Shown | None = None) -> None:
         """A turn, once there's a brain to have it."""
         if not self.brain_ok:
             self.bus.set_state("thinking", activity="connecting")
@@ -828,7 +849,7 @@ class Chronos:
                            "I can't connect to my brain, so right now I can only tell the time and announce "
                            "reminders you've already set. Ask me again and I'll try once more.")
                 return
-        await self.run_turn(text, source=source)
+        await self.run_turn(text, source=source, along=along)
 
     async def _start_afresh(self) -> None:
         """A new session. What's still being said out loud isn't its reply, so
@@ -894,6 +915,9 @@ class Chronos:
     def _memory_tick(self) -> None:
         now = time.monotonic()
         self._know_names()
+        gone = forget.drop_pictures()
+        if gone:
+            log(f"[memory] took {gone} picture{'s' if gone != 1 else ''} out of Claude Code's record")
         if not self._tidied or now - self._tidied > 86400 / 2:
             self._tidied = now
             keep = float(self.cfg.get("keep_history_days") or 0)
@@ -1555,7 +1579,8 @@ class Chronos:
         await self.after_forgetting()
         if hasattr(self.brain, "trail"):
             self.brain.trail.heard(text)            # sites you name can be opened without asking
-        self.turn = asyncio.create_task(self._answer(text, "phone" if via == "phone" else ""))
+        along = self._take_shown() if via != "phone" else None       # it's the PC's screen you drew on
+        self.turn = asyncio.create_task(self._answer(text, "phone" if via == "phone" else "", along))
         return True
 
     async def run_console(self, verb: str) -> bool:
@@ -1824,20 +1849,43 @@ class Chronos:
             self.bus.card("Talk key", "The talk key isn't working, so typing or hands-free is the way to talk to me for "
                                       "now. Restarting Chronos usually brings it back.")
 
+    def _may_draw(self) -> bool:
+        from chronos import computer
+        return computer.WINDOWS and not self._cant_draw and self.cfg.get("draw_to_ask", True) and self.cfg.get("screen_access", True)
+
+    def _ask_box(self) -> None:
+        """The talk key was tapped twice: somewhere to type, with what you'd
+        selected. On the talk key's thread; what's selected is looked up
+        before the companion comes to the front."""
+        what = shown.selected() if self.cfg.get("screen_access", True) else None
+        if what:
+            self._from_thread("shown", what)
+        self._from_thread("ask_box")
+
     def _key_thread(self) -> None:
+        tapped = 0.0
         while not self.stopping.is_set():
             pressed = self.key.wait_press(timeout=0.5)
             if pressed is None:
                 continue
             self._from_thread("press")
+            lasso = shown.Lasso(self.key.is_held) if self._may_draw() else None
             try:
                 audio = self.ears.record_held(self.key.is_held)
             except Exception as e:
                 log(f"[ears] recording failed: {e!r}")
                 self._from_thread("mic_error", str(e))
                 continue
+            drawn = lasso.finish() if lasso else None
+            self._cant_draw = self._cant_draw or bool(lasso and lasso.off)
+            if drawn:
+                self._from_thread("shown", drawn)
             if audio is None:
                 log("[ears] talk key tapped too briefly to record")
+                if not drawn and 0 < pressed - tapped < TWICE_S and self.cfg.get("tap_to_type", True):
+                    self._ask_box()
+                    pressed = 0.0
+                tapped = pressed
             self._from_thread("heard_start")
             dur = 0.0 if audio is None else audio.size / 16000
             try:
@@ -1927,6 +1975,8 @@ class Chronos:
             # you'd only paused for breath, and nothing's been said or done about the first half
             text = f"{last[0].rstrip(' .…')} {text}"
             self.joining = True
+            if self.along and not self.shown:
+                self.show_it(self.along)        # what you showed with the first half still goes with it
         elif over:
             self._cut_at = time.monotonic()
             await self.cancel_turn()
@@ -2078,6 +2128,10 @@ class Chronos:
                 self.alone[1].cancel()
                 await asyncio.wait({self.alone[1]}, timeout=2)
             await self.brain.stop()
+            try:                                     # nothing you showed it stays on the disk while it's off
+                await asyncio.wait_for(asyncio.to_thread(forget.drop_pictures, 0), 5)
+            except Exception as e:
+                log(f"[memory] couldn't take the pictures out of Claude Code's record: {e!r}")
             if self.key:
                 self.key.stop()
             self.mouth.shutdown()
@@ -2106,7 +2160,9 @@ class Chronos:
             _, text, started, dur = item
             self.bus.set_activity("")
             if not text:
-                if dur >= 1.0 and not self.pending:
+                if self.shown and dur and time.monotonic() - self.shown.at < 5 and not self.pending:
+                    self.speak("What about it?")     # you drew a box, and said nothing (yet)
+                elif dur >= 1.0 and not self.pending:
                     # a real attempt to talk came back empty: say so,
                     # never leave the person wondering if they were heard
                     self.speak("Sorry, I didn't catch that.")
@@ -2130,6 +2186,11 @@ class Chronos:
             self.mouth.pc.release()
             if not go:
                 return False
+        elif kind == "shown":            # a box you drew, or words you'd selected (None: you've changed your mind)
+            self.show_it(item[1])
+        elif kind == "ask_box":
+            if not shown.open_box():
+                window.open_face(self.server.window_url(), True)
         elif kind == "show":
             window.open_face(self.server.window_url(), True)
         elif kind == "quit":

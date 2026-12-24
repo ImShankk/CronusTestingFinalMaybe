@@ -42,7 +42,8 @@ DEFAULTS: dict = {
     # clicking. Each action still goes through the permission tiers.
     "computer_control": True,
     # Looking at the screen when asked (one picture per request, shown on the
-    # face every time, never saved). Asked first unless you've said "stop
+    # face every time; Claude Code's own record of the conversation is the one
+    # place it's written down, and it's taken out of there within the hour). Asked first unless you've said "stop
     # asking for permission".
     "screen_access": True,
     # Your real Chrome, through the Claude in Chrome extension (signed in as
@@ -90,6 +91,12 @@ DEFAULTS: dict = {
     # can't hear you until it has finished (the talk key always cuts in).
     "talk_over": True,
     "ptt_key": "right_ctrl",
+    # With the talk key held, draw a box round something with the mouse: a
+    # picture of that part goes along with what you ask (shown.py).
+    "draw_to_ask": True,
+    # Two taps of the talk key open the companion to type in, with whatever
+    # you had selected.
+    "tap_to_type": True,
     # Microphone by NAME ("" = system default). Names survive replugging;
     # indices don't.
     "mic_device": "",

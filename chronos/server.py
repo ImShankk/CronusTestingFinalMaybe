@@ -291,6 +291,8 @@ class FaceServer:
                             server.on_input("ask", text)
                     elif path == "/permit":
                         server.on_input("permit", str(data.get("id", "")), bool(data.get("allow")))
+                    elif path == "/unshow":
+                        server.on_input("shown", None)
                     elif path == "/interrupt":
                         server.on_input("interrupt")
                     elif path == "/show":

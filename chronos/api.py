@@ -55,6 +55,8 @@ SETTINGS = {
     "mic_mode": ("choice", ["ptt", "wake", "open"], "Microphone", "live"),
     "talk_over": ("bool", None, "Hands-free: stop and listen when I talk over it", "live"),
     "ptt_key": ("text", None, "Talk key", "restart"),
+    "draw_to_ask": ("bool", None, "Hold the talk key and draw a box with the mouse to ask about that part of the screen", "live"),
+    "tap_to_type": ("bool", None, "Tap the talk key twice to type, along with whatever you've selected", "live"),
     "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
     "thinking_tick": ("bool", None, "Tick while thinking", "live"),
     "model": ("text", None, "Claude model", "restart"),
@@ -79,7 +81,7 @@ SETTINGS = {
 }
 TIERS = [
     {"tier": "low", "asks": "never",
-     "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, "
+     "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, showing you where to click, "
              "media and volume keys, looking through a folder and planning how to tidy it, seeing how this PC is doing, pausing or deleting a routine, starting or stopping a background task (the task "
              "still asks for whatever it does). A web page only if a search found it, you named "
              "the site, or it's a well-known reference site."},
@@ -540,7 +542,7 @@ class DesktopApi:
             app._tidied = 0.0            # at the next quiet moment, not half a day from now
             return True
         if key in ("talk_over", "search_by_meaning", "thinking_tick", "checkpoint_idle_minutes", "tasks", "routines", "follow_ups", "away_detection",
-                   "computer_control", "screen_access", "heads_ups"):
+                   "computer_control", "screen_access", "heads_ups", "draw_to_ask", "tap_to_type"):
             return True                  # read fresh from cfg each time
         return False
 

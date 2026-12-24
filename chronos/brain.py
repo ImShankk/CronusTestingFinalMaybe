@@ -278,8 +278,8 @@ class Brain:
         except (TypeError, ValueError):
             pass
 
-    async def ask(self, text: str) -> AsyncIterator[tuple[str, object]]:
-        """One turn. Yields ("say", sentence), ("tool", name), ("error", msg),
+    async def ask(self, text: str, along=None) -> AsyncIterator[tuple[str, object]]:
+        """One turn. `along`: what you showed with it (shown.Shown). Yields ("say", sentence), ("tool", name), ("error", msg),
         ("retry", (why, how many times)) while Claude can't be reached, and
         finally ("done", ResultMessage).
 
@@ -290,7 +290,7 @@ class Brain:
         for again in (False, True):
             began = False
             try:
-                async for item in self._ask(text):
+                async for item in self._ask(text, along):
                     began = began or item[0] in ("say", "tool", "done")
                     yield item
                 return
@@ -300,11 +300,19 @@ class Brain:
                 log(f"[brain] the session had died ({str(e)[:120]!r}); starting it again")
                 await self.restart()
 
-    async def _ask(self, text: str) -> AsyncIterator[tuple[str, object]]:
+    async def _ask(self, text: str, along=None) -> AsyncIterator[tuple[str, object]]:
         if self._client is None:
             raise SessionEnded("not connected")
         self._dirty, self._outside = True, ""
-        await self._client.query(text)
+        if along is None:
+            await self._client.query(text)
+        else:                                    # it may hold a page's or an email's words
+            self._outside = "what you showed it"
+            self.trail.outside = self.trail.outside or self._outside
+
+            async def message():
+                yield along.message(text)
+            await self._client.query(message())
         stream = SentenceStream()
         saw_delta = False
         errored = False

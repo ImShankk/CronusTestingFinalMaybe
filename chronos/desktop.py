@@ -160,6 +160,7 @@ class SingleInstance:
         self._mutex = k.CreateMutexW(None, False, f"Local\\{name}")
         self.first = ctypes.GetLastError() != 183            # ERROR_ALREADY_EXISTS
         self._event = k.CreateEventW(None, False, False, f"Local\\{name}Show")
+        self._ask = k.CreateEventW(None, False, False, f"Local\\{name}Ask")       # the talk key was tapped twice (shown.py)
         self._released = False
 
     def release(self) -> None:
@@ -171,12 +172,22 @@ class SingleInstance:
         self._k.SetEvent(ctypes.c_void_p(self._event))
 
     def on_show(self, callback) -> None:
+        self._when(self._event, "desktop-show", callback)
+
+    def on_ask(self, callback) -> None:
+        self._when(self._ask, "desktop-ask", callback)
+
+    def _when(self, event, name: str, callback) -> None:
         def wait():
-            while self._k.WaitForSingleObject(ctypes.c_void_p(self._event), 0xFFFFFFFF) == 0:
-                if self._released:
-                    return self.signal_show()                # meant for the copy that took over
-                callback()
-        threading.Thread(target=wait, name="desktop-show", daemon=True).start()
+            while self._k.WaitForSingleObject(ctypes.c_void_p(event), 0xFFFFFFFF) == 0:
+                if self._released:                           # meant for the copy that took over
+                    self._k.SetEvent(ctypes.c_void_p(event))
+                    return
+                try:
+                    callback()
+                except Exception as e:
+                    log(f"[desktop] {name}: {e!r}")
+        threading.Thread(target=wait, name=name, daemon=True).start()
 
 
 def join_kill_on_close_job():
@@ -528,6 +539,19 @@ class Shell:
     def show_companion(self) -> None:
         self._show(self.companion)
 
+    def ask_here(self) -> None:
+        """Somewhere to type, from wherever you are: the companion, in front,
+        with the cursor in its box."""
+        win = self.companion
+        self._show(win)
+        try:
+            from chronos import computer
+            if not computer.focus(int(win.native.Handle.ToInt64())):
+                log("[desktop] Windows wouldn't bring the companion to the front")
+            win.evaluate_js("window.askHere && askHere()")
+        except Exception as e:
+            log(f"[desktop] opening the box: {e!r}")
+
     def show_main(self) -> None:
         if self.main and not self._main_seen:        # the first time: as big as you left it
             self._main_seen = True
@@ -843,6 +867,7 @@ def run(background: bool = False) -> int:
     shell = Shell(background=background)
     shell.version = update.version()
     inst.on_show(lambda: (shell.show_companion(), shell.show_main()))
+    inst.on_ask(shell.ask_here)
     shell.watch_new_version()
     code = shell.run()
     if shell.opens_again:

@@ -31,6 +31,16 @@ def wait(found, seconds=30):
     raise AssertionError("waited too long")
 
 
+def busy(go):
+    """A program that has only just opened may not answer yet."""
+    try:
+        return go()
+    except ComputerError as e:
+        if "isn't responding" not in str(e):
+            raise
+        print(e)
+
+
 def titled(words):
     return next((w for w in computer.list_windows() if words in w.title), None)
 
@@ -236,7 +246,7 @@ def test_file_explorer(tmp_path):
     subprocess.Popen(["explorer.exe", str(folder)])
     try:
         wait(lambda: titled("Chronos explorer test"), 60)
-        said = wait(lambda: (s := controls.read("Chronos explorer test")) and "alpha" in s and s, 20)
+        said = wait(lambda: (s := busy(lambda: controls.read("Chronos explorer test"))) and "alpha" in s and s, 40)
         print(said)
         line = next(l for l in said.splitlines() if "list item" in l and "beta" in l)
         beta = next(e for e in _parts(controls._tree(titled("Chronos explorer test").hwnd)) if e.type == "ListItem" and "beta" in e.name)
@@ -309,9 +319,8 @@ def pinkish(img, rect):
 
 
 def test_a_ring_on_the_real_screen(form):
-    from PIL import ImageGrab
-
     from chronos import pointing
+    before = snap("before")
     said = controls.read(TITLE)
     front = computer.user32.GetForegroundWindow
     out = pointing.show(TITLE, [{"item": number(said, "Save"), "name": "Save", "label": "Click Save"}])
@@ -320,9 +329,11 @@ def test_a_ring_on_the_real_screen(form):
     l, t, r, b = place("Save")
     around = (l - 8, t - 8, r + 8, b + 8)
     assert len(rings()) == 1 and rings()[0][0] < l and rings()[0][3] > b
-    seen, plain = snap("ring"), ImageGrab.grab(all_screens=True)
-    print("pink with it", pinkish(seen, around), "without", pinkish(plain, around))
-    assert pinkish(seen, around) > 200 and pinkish(plain, around) < 20      # you see it; other pictures don't have it
+    seen = snap("ring")
+    print("pink with it", pinkish(seen, around), "without", pinkish(before, around))
+    assert pinkish(seen, around) > 200 and pinkish(before, around) < 20
+    inside = (l + 6, t + 6, r - 6, b - 6)
+    assert seen.crop(inside).tobytes() == before.crop(inside).tobytes()     # what it's round isn't covered
     assert front() == titled(TITLE).hwnd                       # and it didn't take the keyboard
     # it goes with its window
     computer.user32.SetWindowPos(titled(TITLE).hwnd, 0, 300, 150, 0, 0, 0x1 | 0x4)
@@ -391,3 +402,108 @@ def test_a_place_in_a_picture_is_marked_and_fits_the_button(form):
     assert pointing.up()                                       # nothing changed there, so it stays
     pointing.clear()
     wait(lambda: not rings(), 5)
+
+
+# ---- a box drawn with the talk key held, and what's selected (shown.py) ------------------------------------
+
+def mouse(x, y, what=0):
+    """The person's mouse: goes there, and presses (2) or lets go of (4) the button."""
+    from chronos import shown
+    u = computer.user32
+    l, t, w, h = (u.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+    computer._send([computer.INPUT(type=0, u=computer._INPUTUNION(mi=computer.MOUSEINPUT(
+        round((x - l) * 65535 / max(1, w - 1)), round((y - t) * 65535 / max(1, h - 1)), 0, 0x1 | 0x8000 | 0x4000 | what, 0,
+        shown.TEST_MARK)))])
+    time.sleep(0.03)
+
+
+def held_down():
+    from chronos import shown
+    held = [True]
+    lasso = shown.Lasso(lambda: held[0])
+    time.sleep(0.5)
+    return held, lasso
+
+
+def test_a_box_is_drawn_and_only_that_part_is_taken(form):
+    from io import BytesIO
+
+    from PIL import Image
+    controls.read(TITLE)
+    l, t, r, b = place("Save")
+    box = (l - 30, t - 20, r + 40, b + 20)
+    mouse(5, 5)
+    before = snap("before the box")
+    held, lasso = held_down()
+    mouse(box[0], box[1])
+    mouse(box[0], box[1], 2)
+    for i in range(1, 11):
+        mouse(box[0] + (box[2] - box[0]) * i // 10, box[1] + (box[3] - box[1]) * i // 10)
+    time.sleep(0.2)
+    during = snap("drawing a box")
+    edge = (box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6)
+    print("pink", pinkish(during, edge))
+    assert pinkish(during, edge) > 300
+    mouse(box[2], box[3], 4)
+    mouse(5, 5)
+    time.sleep(0.4)
+    assert pinkish(snap("after the box"), edge) < 20                   # it's gone as soon as it's drawn
+    held[0] = False
+    got = lasso.finish()
+    assert got and not lasso.off and TITLE in got.where, got
+    w, h = got.size
+    assert abs(w - (box[2] - box[0])) <= 2 and abs(h - (box[3] - box[1])) <= 2
+    img = Image.open(BytesIO(got.data)).convert("RGB").resize((w, h))
+    want = before.crop((box[0], box[1], box[0] + w, box[1] + h)).convert("RGB")
+    off = sum(max(abs(a - c) for a, c in zip(p, q)) > 60 for p, q in zip(img.getdata(), want.getdata())) / (w * h)
+    print("different", round(off, 3))
+    assert off < 0.05
+    assert "Saved" not in form() and "DELETED" not in form()             # the window underneath noticed nothing
+
+
+def test_a_plain_click_with_the_key_held_still_clicks(form):
+    controls.read(TITLE)
+    l, t, r, b = place("Save")
+    held, lasso = held_down()
+    mouse((l + r) // 2, (t + b) // 2)
+    mouse((l + r) // 2, (t + b) // 2, 2)
+    mouse((l + r) // 2 + 2, (t + b) // 2, 4)
+    assert wait(lambda: "Saved" in form(), 5)
+    held[0] = False
+    assert lasso.finish() is None and form().count("Saved") == 1
+    mouse((l + r) // 2, (t + b) // 2, 2)                                # and the mouse is the program's again
+    mouse((l + r) // 2, (t + b) // 2, 4)
+    assert wait(lambda: form().count("Saved") == 2, 5)
+
+
+def test_letting_go_of_the_key_first_is_fine_too(form):
+    controls.read(TITLE)
+    l, t, r, b = place("Delete everything")
+    held, lasso = held_down()
+    mouse(l - 20, t - 10)
+    mouse(l - 20, t - 10, 2)
+    mouse((l + r) // 2, (t + b) // 2)
+    held[0] = False
+    time.sleep(0.4)
+    mouse((l + r) // 2, (t + b) // 2, 4)
+    got = lasso.finish()
+    time.sleep(0.3)
+    assert got and got.data and "DELETED" not in form()
+
+
+def test_the_selected_words_and_never_a_password(form):
+    said = controls.read(TITLE)
+    controls.act(TITLE, [step(said, "Full name", "fill", text="Ada Lovelace")])
+    l, t, r, b = place("Full name")
+    computer.click_point(titled(TITLE), l + 20, (t + b) // 2)
+    assert controls.selection() == ("", "")                               # the cursor is there, and nothing's selected
+    computer.press_keys(TITLE, "ctrl+a")
+    time.sleep(0.3)
+    words, where = controls.selection()
+    assert words == "Ada Lovelace" and TITLE in where
+    assert "have this selected in it: \u201cAda Lovelace\u201d" in controls.read(TITLE)
+    l, t, r, b = place("Password")
+    computer.click_point(titled(TITLE), l + 20, (t + b) // 2)
+    computer.press_keys(TITLE, "ctrl+a")
+    time.sleep(0.3)
+    assert controls.selection() == ("", "") and "hunter2" not in controls.read(TITLE)

@@ -40,6 +40,7 @@ def test_the_windows(tmp_path):
     assert out["prefs_maximised"]["main_max"] is True
     assert out["prefs_maximised"].get("main_size") in (None, [920, 640])
     assert out["dragged_to"] == [159, 179] and not out["tmp_left"]
+    assert out["asked"] and out["ask_box"]                          # two taps of the talk key: somewhere to type, in front
     assert out["may_shut_down"] == 1 and out["alive_if_called_off"]
 
 

@@ -343,8 +343,8 @@ def _responds(hwnd, ms: int = 3000) -> bool:
 
 def _alive(w: Win) -> None:
     if not _responds(w.hwnd):
-        raise ComputerError(f"{w.label()} isn't responding: the app has frozen. Closing it, or waiting, is up to the "
-                            f"person.")
+        raise ComputerError(f"{w.label()} isn't responding: it's busy (some are for a while, when they've just been "
+                            f"opened), or it has frozen. Try again in a moment; closing it is up to the person.")
 
 
 def _front(hwnd) -> bool:
@@ -719,9 +719,9 @@ def _grab_window(hwnd, rect, frame):
     return img.crop((fl - l, ft - t, fr - l, fb - t))
 
 
-def _copy(rect: tuple, size: tuple[int, int]) -> bytes:
-    """What the screen shows inside rect, at this size, as BGRX. Marks drawn
-    by pointing.py aren't in it."""
+def _copy(rect: tuple, size: tuple[int, int], all_of_it: bool = False) -> bytes:
+    """What the screen shows inside rect, at this size, as BGRX. See-through
+    windows are only certain to be in it with all_of_it."""
     l, t, r, b = rect
     screen = user32.GetDC(None)
     hdc = gdi32.CreateCompatibleDC(screen)
@@ -729,7 +729,7 @@ def _copy(rect: tuple, size: tuple[int, int]) -> bytes:
     old = gdi32.SelectObject(hdc, bmp)
     try:
         gdi32.SetStretchBltMode(hdc, 4)                       # HALFTONE: averages, so one moved pixel changes nothing
-        if not gdi32.StretchBlt(hdc, 0, 0, *size, screen, l, t, r - l, b - t, 0x00CC0020):
+        if not gdi32.StretchBlt(hdc, 0, 0, *size, screen, l, t, r - l, b - t, 0x00CC0020 | (0x40000000 if all_of_it else 0)):
             raise ComputerError("Windows wouldn't show me that part of the screen.")
         gdi32.SelectObject(hdc, old)
         info = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), size[0], -size[1], 1, 32, 0, 0, 0, 0, 0, 0)
@@ -828,6 +828,11 @@ def _send(inputs: list) -> None:
 
 
 def _mouse(flags: int) -> INPUT:
+    """flags: 2 and 4 are the main button going down and up, 8 and 16 the
+    other one. With the buttons swapped, Windows wants to hear it the other
+    way round."""
+    if flags & 0x1E and user32.GetSystemMetrics(23):
+        flags = flags << 2 if flags & 0x6 else flags >> 2
     return INPUT(type=0, u=_INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flags, 0, 0)))
 
 

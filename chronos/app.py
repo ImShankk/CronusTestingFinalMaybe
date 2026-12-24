@@ -1442,7 +1442,7 @@ class Chronos:
         or the phone, or (to="away") sent as a notification. Either way it's
         kept in the conversation, and the conversation's session is told."""
         for c in cards:
-            self.bus.card(c.get("title", ""), c.get("text", ""))
+            self.bus.card(c.get("title", ""), c.get("text", ""), rich=True)
         if to == "away":
             self.bus.caption("chronos", text)
             self.notify(kind, title or name or self.name, text, tag=tag, missed=missed)

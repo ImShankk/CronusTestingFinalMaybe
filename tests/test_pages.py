@@ -8,9 +8,10 @@ from datetime import timedelta
 
 import pytest
 from test_flow import captions, chronos, until  # noqa: F401 (chronos is a fixture)
+from test_phone import _req, served  # noqa: F401 (served is a fixture)
 
 from chronos import app as app_mod
-from chronos import checkpoint, clock, history, memory, server
+from chronos import checkpoint, clock, config, history, memory, server
 from chronos.api import ApiError, coerce
 from chronos.bus import Bus
 
@@ -87,6 +88,30 @@ def test_an_open_page_can_tell_that_it_was_updated(tmp_path, monkeypatch):
     assert server.pages() != was
     (tmp_path / "app.html").unlink()                                     # never a reason not to start
     assert server.pages()
+
+
+def test_the_pages_share_how_cards_are_drawn(served):      # noqa: F811
+    """One file draws them in the window, the face and the phone, and it's
+    there without a connection too."""
+    st, body, r = _req(served[0], "GET", "/m/cards.js")
+    assert st == 200 and "javascript" in r.getheader("Content-Type") and b"window.Cards" in body
+    face = config.ROOT / "face"
+    for page, src in (("app.html", "/m/cards.js"), ("index.html", "/m/cards.js"), ("phone/index.html", "cards.js")):
+        assert f'<script src="{src}"></script>' in (face / page).read_text(encoding="utf-8"), page
+    assert '"/m/cards.js"' in (face / "phone/sw.js").read_text(encoding="utf-8")
+    code = (face / "phone/cards.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in code and "insertAdjacentHTML" not in code and "(?<" not in code   # no old iPhone reads that last one
+
+
+def test_a_mistake_in_a_page_reaches_the_log(served, monkeypatch):       # noqa: F811
+    said = []
+    monkeypatch.setattr(server, "log", said.append)
+    a, _ = served
+    here = f"127.0.0.1:{a.server.port}"
+    st, *_ = _req(a, "POST", "/oops", {"page": "window" * 9, "text": "x is not defined\n" + "y" * 5000}, host=here,
+                  headers={"X-Chronos-Token": a.server.token, "Content-Type": "application/json"})
+    assert st == 200 and len(said) == 1 and said[0].startswith("[page] windowwindow") and "\n" not in said[0] and len(said[0]) < 700
+    assert _req(a, "POST", "/oops", {"text": "hi"}, host=here)[0] == 403 and _req(a, "POST", "/oops", {"text": "hi"})[0] == 403
 
 
 def test_a_mistyped_time_zone_or_talk_key_isnt_saved(monkeypatch):

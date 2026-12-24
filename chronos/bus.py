@@ -160,12 +160,16 @@ class Bus:
                     c["text"], c["final"] = plain(text) if c["who"] == "chronos" else text, final
                     return
 
-    def card(self, title: str, text: str) -> int:
+    def card(self, title: str, text: str, rich: bool = False) -> int:
+        """Something to read. rich: written in light markdown, and drawn that
+        way (face/phone/cards.js); otherwise it's shown exactly as it is."""
         with self._lock:
             self._bump()
             seq = next(self._seq)
-            self.cards.append({"seq": seq, "title": title[:120],
-                               "text": plain(text)[:6000], "ts": time.time()})
+            card = {"seq": seq, "title": title[:120], "text": (plain(text) if rich else text)[:6000], "ts": time.time()}
+            if rich:
+                card["rich"] = text[:6000]
+            self.cards.append(card)
             return seq
 
     def dismiss_card(self, seq: int) -> None:

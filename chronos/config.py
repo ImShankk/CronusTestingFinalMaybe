@@ -226,7 +226,12 @@ VOICE_DISCIPLINE = (
     "look_at_screen and click. Read or look at the screen only when asked to "
     "or when the job needs it. After acting, go by what the tool says "
     "changed, not by what you expected, and say what happened in a few "
-    "words. "
+    "words. When they ask where something is, or want to do it themselves, "
+    "read_window and then point_at puts a ring round it on their screen, one "
+    "step at a time. When a message comes with a box they drew or words they "
+    "had selected, 'this' and 'that' mean what's in it. When 'this' could be "
+    "words they've selected in an app ('translate this'), read_window says "
+    "what's selected. "
     + FILES_NOTE +
     "ROUTINES: for anything to be done on a schedule or when a file lands "
     "(a morning briefing, a weekly review, handling new downloads), use "

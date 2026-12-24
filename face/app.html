@@ -129,6 +129,8 @@
   .side { overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .card header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  #cards { display: grid; gap: 12px; }
+  .card h4 { flex: 1; } .made .card { margin-top: 14px; } .card .md { margin-top: 10px; max-height: 62vh; overflow: auto; }
   .card h4 { margin: 0; font: 500 16px var(--voice); color: var(--ink); }
   .card pre { margin: 8px 0 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--ink2); max-height: 50vh; overflow: auto; }
   .card a { color: var(--accent); }
@@ -491,6 +493,7 @@
 </main>
 <div class="toast" id="toast"></div>
 
+<script src="/m/cards.js"></script>
 <script>
 "use strict";
 /* The key to this Chronos. It comes after the # in the address, which is never
@@ -528,6 +531,15 @@ async function api(path, body) {
   return j;
 }
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2600); }
+function cardEl(c, open = true) {           // open: with a cross to close it
+  const el = document.createElement("div"), head = document.createElement("header"), h = document.createElement("h4");
+  el.className = "card"; h.textContent = c.title || "On screen"; head.append(h, Cards.copier(c));
+  if (open) {
+    const x = document.createElement("button"); x.className = "x"; x.title = "Close"; x.textContent = "\u00d7";
+    x.onclick = () => { el.remove(); api("/dismiss", { seq: c.seq }).catch(() => {}); }; head.append(x);
+  }
+  el.append(head, Cards.contents(c)); return el;
+}
 function linkify(s) { return esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
 const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
@@ -555,14 +567,22 @@ function updated() {   // Chronos was updated: load the new page, unless you're 
   location.reload();
   return true;
 }
-let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "", lastRang = "[]";
+let S = {}, lastPerm = null, lastCards = "", lastState = "", lastRem = "", lastWork = "", lastRang = "[]", lastShown = 0;
+const seen = new Set();
+function oops(e) {                          // a mistake in this page: it goes in Chronos's log, once
+  const text = String((e && e.stack) || e).slice(0, 600);
+  if (seen.has(text) || seen.size > 20) return;
+  seen.add(text); console.error(e); (window.mistakes = window.mistakes || []).push(text);
+  api("/oops", { page: "window", text }).catch(() => {});
+}
+addEventListener("error", (e) => oops(e.error || e.message)); addEventListener("unhandledrejection", (e) => oops(e.reason));
 async function poll() {
   try {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
     if (S.locked) { const had = TOKEN; await askApp(); if (TOKEN !== had) show(view); }     // now load for real
     if (updated()) return;
-    renderLive();
-  } catch (e) { $("live").textContent = "Chronos is restarting…"; }
+  } catch (e) { $("live").textContent = "Chronos is restarting…"; return setTimeout(poll, 250); }
+  try { renderLive(); } catch (e) { oops(e); }
   setTimeout(poll, 250);
 }
 function renderLive() {
@@ -610,10 +630,8 @@ function renderLive() {
   const key = JSON.stringify((S.cards || []).map((c) => c.seq));
   if (key !== lastCards) {
     lastCards = key;
-    $("cards").innerHTML = (S.cards || []).length ? S.cards.slice().reverse().map((c) =>
-      `<div class="card"><header><h4>${esc(c.title)}</h4><button class="x" data-seq="${c.seq}" title="Close">&times;</button></header><pre>${linkify(c.text)}</pre></div>`).join("")
-      : `<div class="faint">Things Chronos shows you appear here.</div>`;
-    $("cards").querySelectorAll(".x").forEach((b) => b.onclick = () => api("/dismiss", { seq: +b.dataset.seq }).catch(() => {}));
+    $("cards").innerHTML = (S.cards || []).length ? "" : `<div class="faint">Things Chronos shows you appear here.</div>`;
+    $("cards").append(...(S.cards || []).slice().reverse().map((c) => cardEl(c)));
   }
   // work going on beside the conversation
   const wk = JSON.stringify(S.tasks || []);
@@ -757,8 +775,9 @@ async function loadTasks() {
         <span class="faint" style="font-size:12px">${esc(new Date(t.finished * 1000).toLocaleDateString([], { month: "short", day: "numeric" }))}, ${esc(when(t.finished))}</span></summary>
         <div class="body">${t.told ? `<p class="said">${linkify(t.told)}</p>` : ""}
         ${t.did.length ? `<p class="needs">Changed: ${esc(t.did.join("; "))}</p>` : ""}${planHtml(t)}
-        ${t.cards.map((c) => `<div class="card" style="margin-top:14px"><header><h4>${esc(c.title)}</h4></header><pre>${linkify(c.text)}</pre></div>`).join("")}
+        <div class="made"></div>
         <button class="btn" data-again="${t.id}" style="margin-top:14px">${t.status === "done" ? "Do it again" : "Start it again"}</button></div></details>`).join("") : "";
+    past.forEach((t) => $("tkPast").querySelector(`details[data-id="${t.id}"] .made`).append(...t.cards.map((c) => cardEl({ ...c, rich: c.text }, false))));
     stopButtons($("tkNow"));
     $("tkPast").querySelectorAll("details").forEach((d) => d.ontoggle = () => openTasks[d.open ? "add" : "delete"](+d.dataset.id));
     $("tkPast").querySelectorAll("[data-again]").forEach((b) => b.onclick = async () => {

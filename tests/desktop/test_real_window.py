@@ -491,6 +491,14 @@ def test_letting_go_of_the_key_first_is_fine_too(form):
     assert got and got.data and "DELETED" not in form()
 
 
+def _what_the_field_says():
+    auto, U = controls._automation()
+    e = auto.GetFocusedElement()
+    text = e.GetCurrentPattern(U.UIA_TextPatternId)
+    return {"name": e.CurrentName, "class": e.CurrentClassName, "hwnd": e.CurrentNativeWindowHandle, "text pattern": bool(text),
+            "asked itself": controls._picked_in_field(e.CurrentNativeWindowHandle)}
+
+
 def test_the_selected_words_and_never_a_password(form):
     said = controls.read(TITLE)
     controls.act(TITLE, [step(said, "Full name", "fill", text="Ada Lovelace")])
@@ -500,6 +508,8 @@ def test_the_selected_words_and_never_a_password(form):
     computer.press_keys(TITLE, "ctrl+a")
     time.sleep(0.3)
     words, where = controls.selection()
+    if not words:                                                         # say why in the log
+        print("NOTHING SELECTED:", controls._on_helper(_what_the_field_says))
     assert words == "Ada Lovelace" and TITLE in where
     assert "have this selected in it: \u201cAda Lovelace\u201d" in controls.read(TITLE)
     l, t, r, b = place("Password")

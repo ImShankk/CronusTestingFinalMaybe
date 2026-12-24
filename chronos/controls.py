@@ -402,9 +402,11 @@ def selection(patient: bool = True) -> tuple[str, str]:
         auto, U = _automation()
         walker = auto.ControlViewWalker
         raw = _com(auto.GetFocusedElement)
-        for _ in range(6):                          # the words can belong to something the cursor's part is inside of
+        for up in range(6):                         # the words can belong to something the cursor's part is inside of
             if not raw or raw.CurrentIsPassword:
                 return ""
+            if not up and (words := _picked_in_field(raw.CurrentNativeWindowHandle)):
+                return words
             try:
                 got = raw.GetCurrentPattern(U.UIA_TextPatternId)
                 if got:
@@ -426,6 +428,34 @@ def selection(patient: bool = True) -> tuple[str, str]:
         return "", ""
     words = re.sub(r"[\u200b\ufeff\ufffc]", "", words).replace("\r\n", "\n").replace("\r", "\n").strip()
     return (words[:SELECTED_MAX], w.label()[:90]) if words else ("", "")
+
+
+def _picked_in_field(hwnd) -> str:
+    """What's selected in one of Windows' own plain text fields. Many programs
+    use them, and they don't always tell UI Automation, so they're asked
+    themselves. Never a password."""
+    if not hwnd:
+        return ""
+    import ctypes
+    u, name = computer.user32, ctypes.create_unicode_buffer(256)
+    u.GetClassNameW(hwnd, name, 256)
+    if not re.search(r"(?:^|\.)edit(?:\.|$)", name.value, re.I) or u.GetWindowLongW(hwnd, -16) & 0x20:     # ES_PASSWORD
+        return ""
+
+    def ask(message, wide=0, long=0) -> int | None:
+        out = ctypes.c_size_t()
+        return out.value if u.SendMessageTimeoutW(hwnd, message, wide, long, 0x2, 400, ctypes.byref(out)) else None
+    if ask(0xD2):                                   # EM_GETPASSWORDCHAR: it hides what's typed
+        return ""
+    got = ask(0xB0)                                 # EM_GETSEL: where it starts and ends
+    if got is None or got & 0xFFFFFFFF == 0xFFFFFFFF:
+        return ""
+    start, end = got & 0xFFFF, got >> 16 & 0xFFFF
+    if end <= start:
+        return ""
+    text = ctypes.create_unicode_buffer(end + 1)
+    ask(0x0D, end + 1, ctypes.addressof(text))      # WM_GETTEXT
+    return text[:end][start:end].split("\0")[0]
 
 
 def _planned(window: str, raw) -> tuple[Reading, list[tuple[dict, Item]]]:

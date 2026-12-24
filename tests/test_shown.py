@@ -16,6 +16,12 @@ from test_forget import session
 PICTURE = shown.Shown(where="notepad \u201cBudget\u201d", data=b"\x89PNG...", mime="image/png", size=(200, 100))
 
 
+@pytest.fixture(autouse=True)
+def _just_drawn(monkeypatch):
+    """Drawn now, however long the other tests took: an old one is let go of."""
+    monkeypatch.setattr(PICTURE, "at", time.monotonic())
+
+
 # ---- the box --------------------------------------------------------------------------------
 
 def drag(*points):
@@ -305,6 +311,30 @@ def test_pictures_go_from_claude_codes_record(copies):
     assert third[0] == {"type": "text", "text": forget.NO_PICTURE}
     assert yours.read_bytes() == before
     assert forget.drop_pictures() == 0 and not list(copies.rglob("*.chronos-tmp"))
+
+
+def test_the_picture_files_go_too_and_nothing_else_does(copies, monkeypatch):
+    import os
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(copies / "temp"))
+    sid, old = "0f0e0d0c-0b0a-4000-8000-010203040506", time.time() - 4000
+    p = session(copies, sid, "sdk-py", "hi", old)
+    usual, odd = copies / "temp" / "claude" / p.parent.name / sid, copies / "elsewhere" / sid
+    mine = copies / "images" / "holiday.png"
+    for f in (usual / "images" / "1.png", odd / "images" / "2.png", odd / "notes.txt", mine):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+        os.utime(f, (old, old))
+    with open(p, "a", encoding="utf-8") as f:
+        for named in (odd / "images" / "2.png", mine):           # the second is only somebody's words
+            f.write(json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": f"[Image: source: {named}]"}]}}) + "\n")
+    new = usual / "images" / "3.png"
+    new.write_text("x")
+    forget.drop_pictures()
+    assert not (usual / "images" / "1.png").exists() and not (odd / "images" / "2.png").exists()
+    assert mine.exists() and (odd / "notes.txt").exists() and new.exists()
+    forget.drop_pictures(0)
+    assert not new.exists()
 
 
 def test_a_new_picture_stays_for_what_you_ask_next(copies):

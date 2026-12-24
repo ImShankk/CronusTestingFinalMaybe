@@ -437,8 +437,13 @@ def post_to_face(path: str, payload: dict, timeout: float = 3.0) -> bool:
 
 @tool("show_on_screen",
       "Put text on Chronos's face for the person to READ: code, a link, a "
-      "table, steps, figures, anything that is bad to hear. Plain text or "
-      "light markdown. Then just say it's on screen.",
+      "table, steps, figures, anything that is bad to hear. Markdown is drawn properly: "
+      "headings, lists, tick boxes, tables, code. Numbers worth comparing can be a small chart: a "
+      "```chart block whose first line is 'bar: What it shows', 'line: ...' (over time) or 'share: ...' "
+      "(up to four parts of a whole), then a line each, 'January | $420 | $510', with a line of headings "
+      "first if there are several columns (four at most). How something goes, step by step, can be a ```flow block, a line "
+      "each: 'Order arrives -> Check stock', 'Check stock -> Pack it: in stock'. Only chart numbers you "
+      "really have. Then just say it's on screen.",
       {"title": Annotated[str, "A short heading"],
        "text": Annotated[str, "The content to display"]})
 async def show_on_screen(args):

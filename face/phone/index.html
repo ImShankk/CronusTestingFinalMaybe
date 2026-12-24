@@ -157,6 +157,8 @@
   .card .head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--rule); }
   .card .head b { flex: 1; font: 500 17px/1.3 var(--voice); }
   .card .head button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+  .card .head .copycard { width: auto; padding: 0 10px; font-size: 13px; }
+  .card .md { padding: 12px 14px 14px; font-size: 15px; max-height: 62vh; overflow-y: auto; }
   .card .head button:active { background: var(--night3); }
   .card pre { margin: 0; padding: 12px 14px 14px; font: 13.5px/1.55 var(--mono); font-variant-numeric: tabular-nums;
               white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); max-height: 50vh; overflow-y: auto; }
@@ -368,6 +370,7 @@
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
 
+<script src="cards.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -555,8 +558,7 @@ function addCard(c) {
   const b = document.createElement("b"); b.textContent = c.title || "On screen";
   const x = document.createElement("button"); x.setAttribute("aria-label", "Close"); x.appendChild(icon("x"));
   x.onclick = () => { el.remove(); post("/phone/dismiss", { seq: c.seq }).catch(() => {}); };
-  const pre = document.createElement("pre"); pre.textContent = c.text || "";
-  head.append(b, x); el.append(head, pre); $("#feed").appendChild(el);
+  head.append(b, Cards.copier(c), x); el.append(head, Cards.contents(c)); $("#feed").appendChild(el);
   scrollDown(true);
 }
 
@@ -694,7 +696,7 @@ async function poll() {
         lastClip = c.seq;
         if (!firstState && soundOn && s.phone_turn !== undefined) chain = chain.then(() => playClip(c.seq));
       }
-      render(s);
+      try { render(s); } catch (e) { console.error(e); (window.mistakes = window.mistakes || []).push(String(e && e.stack || e)); }
       firstState = false;
     } catch (e) {
       if (e.name === "AbortError") { version = -1; continue; }

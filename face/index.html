@@ -58,6 +58,8 @@
     padding: 14px 16px 16px; backdrop-filter: blur(10px); animation: rise .45s ease both; }
   .card header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   .card h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 13px; letter-spacing: .14em; color: var(--gold); }
+  .card header h3 { flex: 1; } .card .md { margin-top: 10px; max-height: min(60vh, 560px); overflow: auto; }
+  body.companion .card .md { max-height: calc(100vh - 240px); font-size: 12.5px; margin-top: 6px; }
   .card button.x { all: unset; cursor: pointer; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 2px; }
   .card button.x:hover { color: var(--ink); }
   .card pre { margin: 10px 0 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono);
@@ -149,7 +151,7 @@
   body.companion #work { margin-top: 5px; max-width: calc(100vw - 90px); font-size: 12px; }
   body.companion #work div { padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.companion #work div:not(:first-child) { display: none; } body.companion #work b { display: inline; } body.companion #work b::after { content: " · "; }
-  body.companion #cards { top: 66px; left: 10px; right: 10px; width: auto; max-height: 46vh; }
+  body.companion #cards { top: 66px; bottom: auto; left: 10px; right: 10px; width: auto; max-height: calc(100vh - 178px); }
   body.companion #cards .card:not(:first-child) { display: none; }
   body.companion .card pre { max-height: 32vh; font-size: 11.5px; }
   body.companion #lower { bottom: 10px; width: calc(100vw - 20px); }
@@ -233,6 +235,7 @@
   <button id="wHide" title="Hide (Chronos stays in the tray)">&#x2013;</button>
 </div>
 
+<script src="/m/cards.js"></script>
 <script>
 "use strict";
 /* The key to this Chronos. It comes after the # in the address, which is never
@@ -278,7 +281,16 @@ const NB = 32, disp = new Float32Array(NB);       // what's drawn: eased toward 
 let pages = "";                                   // which version of this page Chronos had when it opened
 let env = 0, micEnv = 0, voiceGlow = 0, online = !LIVE ? false : true, lastOk = performance.now(), everOnline = false;
 
+const seen = new Set();
+function oops(e) {                          // a mistake in this page: it goes in Chronos's log, once
+  const text = String((e && e.stack) || e).slice(0, 600);
+  if (seen.has(text) || seen.size > 20) return;
+  seen.add(text); console.error(e); (window.mistakes = window.mistakes || []).push(text);
+  if (LIVE) post("/oops", { page: "face", text });
+}
+addEventListener("error", (e) => oops(e.error || e.message)); addEventListener("unhandledrejection", (e) => oops(e.reason));
 async function poll() {
+  let got = false;
   if (!LIVE) { $("offline").textContent = "START CHRONOS TO WAKE ME"; $("offline").classList.add("on"); return; }
   try {
     const r = await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } });
@@ -289,9 +301,9 @@ async function poll() {
     pages = pages || now || "";
     Object.assign(S, j);
     lastOk = performance.now();
-    render();
-    everOnline = true;
+    got = everOnline = true;
   } catch (e) { /* the loop below notices */ }
+  if (got) try { render(); } catch (e) { oops(e); }
   const gone = performance.now() - lastOk;
   $("offline").classList.toggle("on", gone > 2500);
   // Chronos has shut down: an app window it opened closes with it (browsers
@@ -352,9 +364,10 @@ function render() {
       const t = document.createElement("h3"); t.textContent = c.title || "On screen";
       const x = document.createElement("button"); x.className = "x"; x.textContent = "×"; x.title = "Dismiss";
       x.onclick = () => { post("/dismiss", { seq: c.seq }); el.remove(); };
-      h.append(t, x);
-      const pre = document.createElement("pre"); pre.append(...linkify(c.text || ""));
-      el.append(h, pre); box.append(el);
+      h.append(t);
+      if (window.Cards) h.append(Cards.copier(c));
+      h.append(x);
+      el.append(h, window.Cards ? Cards.contents(c) : document.createTextNode(c.text || "")); box.append(el);
     }
   }
   // what goes along with your next question: a box you drew, or words you'd selected

@@ -294,6 +294,23 @@ app: thirty copies a note at most, for a month, in `state/earlier/`. The Memory 
 shows one in the editor and Save puts it back. Forgetting deletes every copy that has what's
 going, and all copies of a note it takes lines from.
 
+### Cards
+
+`show_on_screen` puts markdown on a card. `bus.card(rich=True)` keeps it as it came
+(`rich`) beside a plain version (`text`, for search, the phone's notifications and pages
+that haven't been reloaded). Cards made by Chronos itself, such as the exact command
+you're being asked about, are never `rich`: they're shown to the letter.
+
+`face/phone/cards.js` draws them for all three pages. It's under `phone/` because that
+folder is the part a phone may fetch. What a card says can come from a web page or an
+email, so it's built with `textContent` and never as HTML, a link shows which site it goes
+to, and nothing but `http(s)` is a link. A ```` ```chart ```` or ```` ```flow ```` block it can't make sense of is shown as
+the text it is.
+
+A mistake in a page used to look like "Chronos is restarting". It now goes in the log as
+`[page] ...` (`/oops`), and `tests/desktop/app_pages.py` opens every page in the app's own
+browser engine and fails if there is one.
+
 ## Working in apps, and with files
 
 Three ways to do something on the computer, surest first. The order is in
@@ -318,6 +335,24 @@ or moving a frozen window freezes whoever tries.
 is written before the first file moves, and undo works from the files themselves,
 so it's right even if Chronos stopped halfway. Only `os.rmdir` ever removes
 anything: a folder it made, if it's empty again.
+
+### Pointing, and being shown
+
+`pointing.py` draws rings over the screen: small layered windows that let every click
+through. With an item from `read_window` the ring follows the control. `wait_for_click`
+answers when that spot has been clicked, with what changed, which is how a walk-through
+goes one step at a time. It's allowed in the conversation only.
+
+`shown.py` is the other way round. While the talk key is held, a mouse hook turns a drag into a box
+(`Lasso`); a plain click still reaches the app below. The hook exists only while the key is
+down. The picture, or the words selected in the window in front when the key is
+tapped twice (`controls.selection`), becomes
+`app.shown`, goes with the next question, and is let go of after five minutes. It never
+includes a password field or one of Chronos's own windows.
+
+The bundled Claude Code writes every picture it's sent into its own record, and a copy in the
+temp folder. `forget.drop_pictures` takes both away once they're 15 minutes old, and all of them when
+Chronos closes. It touches only the records of Chronos's own folder.
 
 ## Who can talk to the engine
 

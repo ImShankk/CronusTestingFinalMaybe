@@ -4,6 +4,13 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 24 December 2026: Shows you
+- Ask "where do I click?" and I put a ring round it on your screen, one step at a time, moving on when you've clicked.
+- Hold the talk key and draw a box round something with the mouse, then ask about it.
+- Tap the talk key twice to type to me from anywhere. Words you've selected come along, so you can just type "translate this".
+- Cards draw properly now: lists, tables, code with a Copy button, charts and step-by-step diagrams, on the PC and the phone.
+- Pictures I've looked at are taken out of Claude Code's own record after about 15 minutes. Before, they stayed in there.
+
 ## 24 December 2026: Updates that arrive
 - Updates come in even if you've changed one of my files, and your change stays. If we both changed the same lines, I wait and tell you; Health has a button that keeps yours and updates.
 - Say "update yourself", or press the button on the Health page, to get the newest version now.

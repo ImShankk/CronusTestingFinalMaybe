@@ -103,7 +103,10 @@ def test_words_on_a_screen_have_no_asterisks():
     bus = Bus()
     seq = bus.caption("chronos", "**Done.**")
     bus.caption("you", "what does ** do")
-    bus.card("List", "- **Milk**")
+    bus.card("List", "- **Milk**", rich=True)
+    bus.card("A command", "del **/*.tmp `x` # all")              # what you're asked about is shown to the letter
+    assert bus.snapshot()["cards"][-1]["text"] == "del **/*.tmp `x` # all" and "rich" not in bus.snapshot()["cards"][-1]
+    assert bus.snapshot()["cards"][0]["rich"] == "- **Milk**"
     assert [c["text"] for c in bus.snapshot()["captions"]] == ["Done.", "what does ** do"]
     bus.update_caption(seq, "**Done.** *Really.*")
     assert bus.snapshot()["captions"][0]["text"] == "Done. Really." and bus.snapshot()["cards"][0]["text"] == "• Milk"

@@ -37,6 +37,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **A pass over everything** (below) |
 | Dec 2026 | **Phase 7: rock solid** (below) |
 | Dec 2026 | **Phase 8: updates that arrive** (below) |
+| Dec 2026 | **Phase 9: shows you** (below) |
 
 ### Phase 1: safety and updates
 
@@ -237,20 +238,36 @@ Checked against real git folders in every combination, and on a real Windows des
 the new copy outlives the old one while the engine doesn't. Still to see on the real PC:
 the first update that opens the app again by itself.
 
+### Phase 9: shows you
+
+| Problem | Now |
+|---|---|
+| "Where do I click?" got a description | A ring round it on the screen, one step at a time, moving on when you've clicked |
+| Asking about something on the screen meant describing it, or a picture of everything | Hold the talk key and draw a box round it; or select words and tap the key twice |
+| Typing meant finding the window first | Two taps of the talk key |
+| A card was plain text, and tables came out as bars and dashes | Lists, tables, code with Copy, charts and diagrams, the same on the PC and the phone |
+| Pictures were said to be never stored, and Claude Code stored them | They're taken out of its record after 15 minutes and when Chronos closes |
+| A mistake in a page looked like a restart | It's in the log, and a test opens every page |
+
+Tested on a real Windows desktop at GitHub: rings, a drawn box, a plain click that still
+arrives, selected words, a password that isn't read, and every page in the app's own browser
+engine. Rehearsed with the real Claude program: a drawn picture, selected words, a chart, a
+diagram and a list. Still to confirm on the real PC: all of it by voice, and with two
+monitors or a scaled display.
+
 ## Next
 
-Phases 9 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
+Phases 10 to 12 take ideas from [jarvis](https://github.com/EricTechPro/jarvis) by Eric Tech
 (based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai). Its code is under the
 AGPL, so none of it is copied here: what's built is Chronos's own.
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **9: shows you** | "Where do I click?": a ring round it on your screen, step by step. Circle something and ask about it. A box to type in from anywhere. Cards with tables, diagrams and lists | large, low |
 | **10: sturdier hands** | Stops going round in circles, never says "sent" when it can't tell, picks the right control in a dialog, plain error messages, a report you can send | medium, low |
 | **11: your day** | Lists you can tick on the PC and the phone, timers, focus time, a short start to the day | medium, low |
 | **12: backup and how-tos** | A copy of memory and settings that can be put back; ways of doing things it learns from you | medium, low |
-| **Camera** | "What am I holding?", one picture at a time, on request | medium, low |
 
+The camera ("what am I holding?") is left out for now, by choice.
 Football was dropped as a phase: asking Chronos a football question already works, since it
 can search the web, so a part of its own would add upkeep and nothing else.
 

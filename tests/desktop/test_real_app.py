@@ -80,3 +80,18 @@ def test_the_first_time_the_companion_sits_in_the_corner(tmp_path):
     out = _run(tmp_path, {})
     x, y, right, bottom = out["companion"]
     assert out["work"][2] - right == 24 and out["work"][3] - bottom == 24
+
+
+def test_every_page_works_and_makes_no_mistake(tmp_path):
+    """The three pages, in the browser engine the app uses. A mistake in one
+    used to look like "Chronos is restarting"."""
+    p = subprocess.run([sys.executable, str(Path(__file__).with_name("app_pages.py")), str(tmp_path)],
+                       capture_output=True, text=True, timeout=240, encoding="utf-8", errors="replace")
+    line = next((x for x in p.stdout.splitlines() if x.startswith("RESULT ")), None)
+    assert line, f"{p.stdout[-2000:]}\n{p.stderr[-3000:]}"
+    out = json.loads(line[7:])
+    print(json.dumps(out, indent=1))
+    assert "error" not in out
+    assert all(out["ready"]) and all(out["drawn"].values()) and not any(out["ran"])
+    assert out["rang"] and all(out["chip"]) and out["cursor"] == "ask" and out["let_go"] and all(out["asked"].values())
+    assert len(out["views"]) >= 11 and not any(out["mistakes"].values()) and not out["log"]

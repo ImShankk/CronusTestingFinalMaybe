@@ -538,6 +538,28 @@ def _claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def _temp_folders(copy: Path) -> set[Path]:
+    """Where Claude Code puts this session's loose files (pictures you showed
+    it among them): a folder with the session's id for a name. The record says
+    where; and it's looked for where they usually are."""
+    import tempfile
+    sid, out = copy.stem, set()
+    for base in filter(None, (os.environ.get("CLAUDE_CODE_TMPDIR"), tempfile.gettempdir())):
+        for d in (Path(base), *Path(base).glob("claude*")):
+            out.add(d / copy.parent.name / sid)
+    try:
+        with open(copy, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if "[Image: source: " in line:
+                    for m in re.finditer(r"\[Image: source: ([^\]\"]+)\]", line):
+                        p = Path(m.group(1).replace("\\\\", "\\"))
+                        if p.parent.name == "images" and p.parent.parent.name == sid:      # (anyone's words could look like this)
+                            out.add(p.parent.parent)
+    except OSError:
+        pass
+    return {d for d in out if len(sid) >= 32 and d.is_dir() and not d.is_symlink()}
+
+
 def _copies() -> list[Path]:
     """Claude Code's record of each session it ran in this folder."""
     folder = _claude_home() / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(ROOT))
@@ -583,8 +605,10 @@ def remove_copies(look: Look, record: str = "") -> int:
     n, stuck = 0, []
     for p in copies_of(look):
         try:
+            loose = _temp_folders(p)
             p.unlink()
-            shutil.rmtree(p.with_suffix(""), ignore_errors=True)      # what its helpers did
+            for d in (p.with_suffix(""), *loose):            # what its helpers did, and pictures
+                shutil.rmtree(d, ignore_errors=True)
             n += 1
         except OSError:
             stuck.append(str(p))
@@ -621,7 +645,7 @@ def _without_pictures(x, n: list):
 
 def drop_pictures(older_than: float = PICTURE_S) -> int:
     """Claude Code writes every picture it's shown into its own record of the
-    session. They're taken out again when they're this old: until then, a
+    session, and what you showed it into a file as well. They go when they're this old: until then, a
     follow-up question still works if the session has to reconnect. Returns
     how many went. Sessions you ran yourself aren't touched."""
     gone = 0
@@ -634,8 +658,15 @@ def drop_pictures(older_than: float = PICTURE_S) -> int:
                 if p == top and not _ours(p):
                     _looked[p] = (st.st_size, st.st_mtime_ns)
                     break
-                n, waiting = _drop(p, st, time.time() - older_than)
+                before = time.time() - older_than
+                n, waiting = _drop(p, st, before)
                 gone += n
+                for d in _temp_folders(p) if p == top else ():
+                    for f in (d / "images").glob("*"):
+                        if f.stat().st_mtime > before:
+                            waiting = True
+                        else:
+                            f.unlink()
                 if not n and not waiting:                    # (changed ones are looked at once more)
                     _looked[p] = (st.st_size, st.st_mtime_ns)
             except OSError as e:                             # in use: next time

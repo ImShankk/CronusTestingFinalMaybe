@@ -156,7 +156,8 @@ Decisions:
     clicks and program files high); nothing on the desktop in background
     work. Spoken asks name the action ("type 'hello' into Notepad").
   - Transparency and control: a red "looking at your screen" sign on the face
-    and companion for every picture; pictures never saved; Settings switches
+    and companion for every picture; pictures not kept (corrected in phase 9:
+    Claude Code did keep them in its own record; Chronos now takes them out); Settings switches
     `computer_control` and `screen_access` (refused at the gate, not asked);
     Activity filter "Computer and screen".
   - Browser: opt-in `chrome_browser` starts the session with Claude in Chrome

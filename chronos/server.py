@@ -59,6 +59,8 @@ PHONE_FILES = {"": ("index.html", "text/html; charset=utf-8"),
                "icon-180.png": ("icon-180.png", "image/png"),
                "icon-192.png": ("icon-192.png", "image/png"),
                "icon-512.png": ("icon-512.png", "image/png"),
+               # how cards are drawn: all three pages use it
+               "cards.js": ("cards.js", "text/javascript; charset=utf-8"),
                # Chronos's voice on screen (Newsreader, SIL Open Font License)
                "newsreader.woff2": ("newsreader.woff2", "font/woff2")}
 TICKET_S = 120
@@ -70,7 +72,7 @@ def pages() -> str:
     """Changes when the pages do. One left open while Chronos was updated sees
     that by it, and loads itself again."""
     h = hashlib.sha256()
-    for f in (FACE_DIR / "app.html", FACE_DIR / "index.html", PHONE_DIR / "index.html"):
+    for f in (FACE_DIR / "app.html", FACE_DIR / "index.html", PHONE_DIR / "index.html", PHONE_DIR / "cards.js"):
         try:
             h.update(f.read_bytes())
         except OSError:
@@ -282,7 +284,7 @@ class FaceServer:
                     if path.startswith("/api/"):
                         return self._api(server.api.post if server.api else None, path, data)
                     if path == "/card":
-                        server.bus.card(str(data.get("title", "")), str(data.get("text", "")))
+                        server.bus.card(str(data.get("title", "")), str(data.get("text", "")), rich=True)
                     elif path == "/dismiss":
                         server.bus.dismiss_card(int(data.get("seq", 0)))
                     elif path == "/ask":
@@ -291,6 +293,8 @@ class FaceServer:
                             server.on_input("ask", text)
                     elif path == "/permit":
                         server.on_input("permit", str(data.get("id", "")), bool(data.get("allow")))
+                    elif path == "/oops":            # a page found a mistake in itself
+                        log(f"[page] {str(data.get('page', ''))[:20]}: {str(data.get('text', ''))[:600]!r}")
                     elif path == "/unshow":
                         server.on_input("shown", None)
                     elif path == "/interrupt":

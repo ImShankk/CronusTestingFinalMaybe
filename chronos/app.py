@@ -36,7 +36,7 @@ from functools import partial
 
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny
 
-from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone,
+from chronos import (activity, approvals, checkpoint, clock, console, earlier, files, forget, gate, history, meaning, memory, phone, pointing,
                      plan, presence, review, risk, routines, sound, tasks, turns, watch, webpush, window, words)
 from chronos import tools as chronos_tools
 from chronos import update
@@ -134,6 +134,7 @@ TOOL_LABELS = {
     "mcp__chronos__look_at_screen": "looking at your screen",
     "mcp__chronos__read_window": "reading the window",
     "mcp__chronos__use_window": "working in the window",
+    "mcp__chronos__point_at": "showing you where",
     "mcp__chronos__list_folder": "looking in a folder",
     "mcp__chronos__plan_files": "planning where files go",
     "mcp__chronos__move_files": "moving files",
@@ -159,7 +160,7 @@ TOOL_LABELS = {
 
 # Chronos tools each Settings switch turns off (the tool refuses too; this
 # just saves asking for something that would be refused).
-SWITCHED = {"mcp__chronos__look_at_screen": "screen_access", "mcp__chronos__read_window": "screen_access"}
+SWITCHED = {f"mcp__chronos__{n}": "screen_access" for n in ("look_at_screen", "read_window", "point_at")}
 SWITCHED.update({f"mcp__chronos__{n}": "computer_control" for n in
                  ("list_windows", "window", "open_app", "open", "media", "type_text", "press_keys", "click",
                   "use_window")})
@@ -214,6 +215,7 @@ class Chronos:
         self.mouth.on_drained = self._after_speech
         from chronos import computer
         computer.ON_LOOK = self.bus.looked          # every screen picture lights the face's sign
+        pointing.ON_WAIT = self._waits_for_you
         self.ears = None
         if not text_only:
             from chronos.ears import Ears
@@ -288,6 +290,7 @@ class Chronos:
         self.attentive_until = 0.0      # wake mode: follow-ups need no name until then
         self.hands_free: turns.HandsFree | None = None       # the always-on microphone, while it's on
         self._voice = None              # its speech detector
+        self.waits = False              # it's your turn: something's marked for you to click
         self.answering = False          # what's being said is an answer to you, not Chronos speaking up by itself
         self.cap: SpokenCaption | None = None                # what you've heard of the latest reply
         self.turn_tools: list[str] = []                      # ...and what it has used
@@ -336,12 +339,23 @@ class Chronos:
             self.bus.set_state("idle")
         self.attentive_until = time.monotonic() + ATTENTIVE_S   # a reply invites a follow-up
 
+    def _waits_for_you(self, on: bool) -> None:
+        """Something's marked on your screen for you to click: it's your turn,
+        so no ticking. From the thread that waits."""
+        def now():
+            self.waits = on
+            if self._foreground():
+                self.mouth.set_ticking(not on)
+                self.bus.set_activity("waiting for you to click" if on else "seeing what changed")
+        if self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(now)
+
     def _still_silent(self) -> None:
         if self.mouth.speaking or self.pending:
             return
         if self._foreground():
             self.bus.set_state("thinking")
-            self.mouth.set_ticking(True)
+            self.mouth.set_ticking(not self.waits)
         else:
             self.bus.set_state("idle")
 
@@ -677,6 +691,7 @@ class Chronos:
         if self.answering and self.mouth.speaking and self.cap and self.cap.parts and not self.cap.earlier:
             self.cut = " ".join(self.cap.parts)[-300:], time.monotonic()
         self._set_aside()
+        pointing.release()                       # it was waiting for a click; the ring stays while you talk
         self._answer_pending("\x00interrupt")
         if self._turn_running():
             self.turn.cancel()
@@ -1549,6 +1564,7 @@ class Chronos:
         if verb == "stop":
             idle = self._quiet() and time.monotonic() - self._cut_at > 10
             await self.cancel_turn()
+            pointing.clear()
             self.bus.set_state("idle")
             going = self.bus.snapshot()["tasks"]
             if idle and going:              # nothing else it could have meant
@@ -2137,6 +2153,7 @@ class Chronos:
                 q["fut"].set_result(bool(allow))
         elif kind == "interrupt":
             await self.cancel_turn()
+            pointing.clear()
             self.bus.set_state("idle")
         elif kind == "forgot":
             if not self._turn_running():     # if one is, it's done before the next

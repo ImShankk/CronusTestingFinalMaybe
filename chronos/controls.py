@@ -67,7 +67,7 @@ class Element:
         return self
 
     def do(self, what: str, text: str = "") -> None:
-        """what: Invoke, Toggle, Select, Expand, Collapse, SetValue, Default, Focus."""
+        """what: Invoke, Toggle, Select, Expand, Collapse, SetValue, Default, Focus, ScrollIntoView."""
         raise NotImplementedError
 
     def focused(self) -> bool:
@@ -322,25 +322,71 @@ def _steps(raw) -> list[dict]:
     return out
 
 
-def _planned(window: str, raw) -> tuple[Reading, list[tuple[dict, Item]]]:
-    """The steps matched to the last reading. Anything that doesn't fit stops
-    it here, before anything is asked or touched."""
-    steps = _steps(raw)
+def parts(window: str, wanted: list[tuple]) -> tuple[Reading, list[Item]]:
+    """The parts with these numbers and names in the last reading of a window."""
     w = _window(window)
     if not (window or "").strip():
         raise ComputerError("Say which window.")
     r = _readings.get(w.hwnd)
     if r is None or time.monotonic() - r.at > KEEP_S:
         raise ComputerError(f"Read {w.label()} with read_window first, so I know what's in it.")
-    by_n = {i.n: i for i in r.items if i.n}
+    by_n = {str(i.n): i for i in r.items if i.n}
     out = []
-    for s in steps:
-        i = by_n.get(s["item"])
+    for n, name in wanted:
+        i = by_n.get(str(n))
         if i is None:
-            raise ComputerError(f"There's no [{s['item']}] in the last reading of {w.label()}. Read it again.")
-        if not _same(i.name, s["name"]):
-            raise ComputerError(f"[{i.n}] is \u201c{i.name or NO_NAME}\u201d, not \u201c{s['name']}\u201d. Read the "
+            raise ComputerError(f"There's no [{n}] in the last reading of {w.label()}. Read it again.")
+        if not _same(i.name, name):
+            raise ComputerError(f"[{i.n}] is \u201c{i.name or NO_NAME}\u201d, not \u201c{name}\u201d. Read the "
                                 f"window again and use the name as it's written there.")
+        out.append(i)
+    return r, out
+
+
+def in_view(i: Item) -> tuple:
+    """Where a part is on the screen now, scrolled to if its app can do that."""
+    label = f"\u201c{i.name or NO_NAME}\u201d"
+    for go in (True, False):
+        try:
+            e = i.el.now()
+        except Gone:
+            raise ComputerError(f"{label} isn't there any more. Read the window again.")
+        if not _same(e.name, i.name):
+            raise ComputerError(f"{label} has changed to \u201c{_clean(e.name)}\u201d since I read it. Read the window again.")
+        if not e.offscreen and e.rect[2] - e.rect[0] > 1 and e.rect[3] - e.rect[1] > 1:
+            return e.rect
+        if go:
+            try:
+                e.do("ScrollIntoView")
+                time.sleep(0.35)
+            except (ComputerError, Gone, KeyError, NotImplementedError):
+                break
+    raise ComputerError(f"{label} is out of view just now. They'd have to scroll to it, or open the menu or page it's on, "
+                        f"first.")
+
+
+def at(x: int, y: int) -> tuple | None:
+    """The edges of the button (or whatever it is) at a point on the screen,
+    if there's something small enough there to point at."""
+    def go():
+        auto, _ = _automation()
+        import ctypes.wintypes as wt
+        return _Real.of(_com(auto.ElementFromPointBuildCache, wt.tagPOINT(x, y), _request(whole=False)))
+    try:
+        r = _on_helper(go, limit=2.0).rect
+    except Exception:
+        return None                                 # it's only for a better fit
+    w, h = r[2] - r[0], r[3] - r[1]
+    return r if 4 < w < 700 and 4 < h < 160 and _over((x, y, x, y), r) else None
+
+
+def _planned(window: str, raw) -> tuple[Reading, list[tuple[dict, Item]]]:
+    """The steps matched to the last reading. Anything that doesn't fit stops
+    it here, before anything is asked or touched."""
+    steps = _steps(raw)
+    r, items = parts(window, [(s["item"], s["name"]) for s in steps])
+    out = []
+    for s, i in zip(steps, items):
         label = f"\u201c{i.name or NO_NAME}\u201d"
         if i.el is not None and i.el.secret:
             raise ComputerError(f"{label} is a password field. I don't fill those in; the person types it themselves.")
@@ -772,6 +818,7 @@ class _Real(Element):
              "Select": lambda: pattern("SelectionItem").Select(), "Expand": lambda: pattern("ExpandCollapse").Expand(),
              "Collapse": lambda: pattern("ExpandCollapse").Collapse(),
              "SetValue": lambda: pattern("Value").SetValue(text),
+             "ScrollIntoView": lambda: pattern("ScrollItem").ScrollIntoView(),
              "Default": lambda: pattern("LegacyIAccessible").DoDefaultAction()}[what]()
         except COMError as e:
             code = (e.hresult or 0) & 0xFFFFFFFF

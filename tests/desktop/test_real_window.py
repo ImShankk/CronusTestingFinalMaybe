@@ -264,3 +264,130 @@ def test_chronos_leaves_its_own_window_alone(form, monkeypatch):
     with pytest.raises(ComputerError, match="my own window"):
         computer.click((l + 60 - v.origin[0]) * v.scale, (t + 200 - v.origin[1]) * v.scale)
     assert "Saved" not in form()
+
+
+# ---- pointing (pointing.py) ------------------------------------------------------------------------
+
+SEEN = Path(__file__).with_name("seen")
+
+
+def rings():
+    """The see-through windows that are up: [(left, top, right, bottom)]."""
+    import ctypes
+    from ctypes import wintypes
+    out = []
+
+    def each(h, _):
+        if computer._class(h) == "ChronosMark" and computer.user32.IsWindowVisible(h):
+            r = wintypes.RECT()
+            computer.user32.GetWindowRect(h, ctypes.byref(r))
+            out.append((r.left, r.top, r.right, r.bottom))
+        return True
+    computer.user32.EnumWindows(computer.WNDENUMPROC(each), 0)
+    return out
+
+
+def place(name):
+    r = next(iter(reversed(controls._readings.values())))
+    return next(i for i in r.items if i.name == name).el.now().rect
+
+
+def snap(name):
+    """What a person would see, kept for looking at."""
+    from PIL import ImageGrab
+    SEEN.mkdir(exist_ok=True)
+    img = ImageGrab.grab(all_screens=True, include_layered_windows=True)
+    img.save(SEEN / f"{name}.png")
+    return img
+
+
+def pinkish(img, rect):
+    """How much of the ring's colour is in this part of the picture."""
+    from chronos.pointing import PINK
+    cut = img.crop(rect).convert("RGB")
+    return sum(all(abs(a - b) < 30 for a, b in zip(p, PINK)) for p in cut.getdata())
+
+
+def test_a_ring_on_the_real_screen(form):
+    from PIL import ImageGrab
+
+    from chronos import pointing
+    said = controls.read(TITLE)
+    front = computer.user32.GetForegroundWindow
+    out = pointing.show(TITLE, [{"item": number(said, "Save"), "name": "Save", "label": "Click Save"}])
+    print(out)
+    time.sleep(0.5)
+    l, t, r, b = place("Save")
+    around = (l - 8, t - 8, r + 8, b + 8)
+    assert len(rings()) == 1 and rings()[0][0] < l and rings()[0][3] > b
+    seen, plain = snap("ring"), ImageGrab.grab(all_screens=True)
+    print("pink with it", pinkish(seen, around), "without", pinkish(plain, around))
+    assert pinkish(seen, around) > 200 and pinkish(plain, around) < 20      # you see it; other pictures don't have it
+    assert front() == titled(TITLE).hwnd                       # and it didn't take the keyboard
+    # it goes with its window
+    computer.user32.SetWindowPos(titled(TITLE).hwnd, 0, 300, 150, 0, 0, 0x1 | 0x4)
+    wait(lambda: place("Save")[0] == l + 240 and rings() and rings()[0][0] > l, 5)
+    # clicks go straight through, to the button
+    l, t, r, b = place("Save")
+    computer.click_point(titled(TITLE), (l + r) // 2, (t + b) // 2)
+    assert wait(lambda: "Saved" in form(), 5)
+    wait(lambda: not rings(), 5)
+    assert pointing._board.why == "clicked" and not pointing.up()
+
+
+def test_one_step_at_a_time_on_the_real_screen(form):
+    """The person clicks; it answers with what that brought up."""
+    import threading
+
+    from chronos import pointing
+    said = controls.read(TITLE)
+    got = []
+    go = lambda *a, **k: got.append(pointing.show(*a, **k))
+    t = threading.Thread(target=go, args=(TITLE, [{"item": number(said, "Save"), "name": "Save", "label": "Now click Save"},
+                                                  {"item": number(said, "Send me updates"), "name": "Send me updates",
+                                                   "label": "You can tick this first"}], True))
+    t.start()
+    wait(lambda: len(rings()) == 2, 10)
+    time.sleep(0.5)
+    snap("two steps")
+    computer.user32.SetCursorPos(5, 5)
+    l, t_, r, b = place("Save")
+    computer.click_point(titled(TITLE), (l + r) // 2, (t_ + b) // 2)
+    t.join(20)
+    print(got)
+    assert got and got[0].startswith("They clicked \u201cSave\u201d.") and "Saved" in got[0]
+    assert not rings()
+
+
+def test_the_ring_goes_when_you_do(form):
+    from chronos import pointing
+    said = controls.read(TITLE)
+    save = [{"item": number(said, "Save"), "name": "Save"}]
+    pointing.show(TITLE, save)
+    computer._key(0x1B)
+    computer._key(0x1B, up=True)
+    wait(lambda: not pointing.up(), 5)
+    assert pointing._board.why == "esc"
+    pointing.show(TITLE, save)
+    computer.window_action(TITLE, "minimize")
+    wait(lambda: not pointing.up(), 5)
+    assert pointing._board.why == "closed" and not rings()
+    with pytest.raises(ComputerError, match="Look at the screen first|hasn't|window"):
+        computer._last_view = None
+        pointing.show("", [{"x": 10, "y": 10}])
+
+
+def test_a_place_in_a_picture_is_marked_and_fits_the_button(form):
+    from chronos import pointing
+    computer.look(TITLE)
+    v = computer._last_view
+    l, t, r, b = (controls.read(TITLE), place("Save"))[1]
+    x, y = ((l + r) / 2 - v.origin[0]) * v.scale, ((t + b) / 2 - v.origin[1]) * v.scale
+    pointing.show("", [{"x": x, "y": y, "label": "This one"}])
+    at = pointing._board.marks[0].rect
+    print(at, (l, t, r, b))
+    assert max(abs(p - q) for p, q in zip(at, (l, t, r, b))) <= 4
+    time.sleep(1.5)
+    assert pointing.up()                                       # nothing changed there, so it stays
+    pointing.clear()
+    wait(lambda: not rings(), 5)

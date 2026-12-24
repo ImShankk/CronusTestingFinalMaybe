@@ -156,6 +156,8 @@ def kind(tool: str, tool_input: dict | None, r: risk.Risk) -> str | None:
         if server == "chronos" and name == "window":
             window = " ".join(str(ti.get("window") or "").lower().split())
             return f"close:{window}" if window else None
+        if server == "chronos" and name == "point_at":
+            return "tool:mcp__chronos__read_window"  # that's what it asks for: to read what a click brings up
         if server == "chronos" and name in ("move_files", "undo_files"):
             return None                              # each list of files is its own question
         if server == "claude-in-chrome" and name == "navigate":

@@ -505,6 +505,9 @@ def classify_chronos(name: str, ti: dict) -> Risk:
         return Risk(MEDIUM, "looks at your screen, and the picture goes to Claude", True)
     if name == "read_window":
         return Risk(MEDIUM, "reads what's in a window, and the words go to Claude", True)
+    if name == "point_at":                          # waiting for a click ends with reading what it brought up
+        return (Risk(MEDIUM, "reads what's in a window, and the words go to Claude", True) if ti.get("wait_for_click") else
+                Risk(LOW, "draws a ring on your screen, and presses nothing"))
     if name == "use_window":
         return Risk(HIGH, "presses or fills in things in another app", True)
     if name == "move_files":

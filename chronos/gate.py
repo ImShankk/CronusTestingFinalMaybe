@@ -306,6 +306,9 @@ def _new_phrase(name: str, ti: dict, after: bool) -> tuple[str, str] | None:
     if name == "read_window":
         win = _short(ti.get("window") or "", 40)
         return f"read what's in {win or 'the window in front'}", str(ti.get("window") or "the window in front")
+    if name == "point_at":
+        win = _short(ti.get("window") or "", 40) or "the window in front"
+        return f"show you where to click in {win}, and read what comes up", str(ti.get("window") or "the window in front")
     if name == "read_calendar":
         return "read the calendars I watch for you", "What's coming up in the calendars added under Heads-ups"
     if name in ("list_folder", "plan_files"):

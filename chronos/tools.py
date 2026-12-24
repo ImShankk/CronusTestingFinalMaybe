@@ -773,6 +773,35 @@ async def use_window(args):
     return await _hands(controls.act, str(args.get("window") or ""), args.get("steps"))
 
 
+@tool("point_at",
+      "Show the person where something is on their own screen: a ring round it, with a few words beside it. Use it when "
+      "they ask where something is or how to do something in an app, or when they'd rather do it themselves. It only "
+      "points; it presses nothing. Give each thing by its number and name from read_window (exact, and the ring follows "
+      "it if it moves), or, only if it isn't in there, by x and y in the last picture from look_at_screen (its middle, "
+      "or its top left with w and h). Several things in one call get the numbers 1, 2, 3, so you can say 'one', 'two'. "
+      "TO WALK THEM THROUGH SOMETHING: say the step in one short sentence ('Click Display.'), then call this for that one "
+      "thing with wait_for_click; it answers when they've clicked, with what's there now, and you go straight on to the "
+      "next step. Don't say what a click will do before it's done, and don't list all the steps first. The label is a "
+      "few words, like 'Click Display'.",
+      _schema({"window": _WINDOW,
+               "things": {"type": "array", "maxItems": 6, "items": _schema({
+                   "item": {**_NUMBER, "description": "The part's number in the last read_window"},
+                   "name": {"type": "string", "description": "Its name, exactly as read_window gave it"},
+                   "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
+                   "label": {"type": "string", "description": "A few words beside the ring"}}, [])},
+               "wait_for_click": {"type": "boolean", "description": "Wait until they've clicked it (up to 45 seconds). "
+                                                                    "On its own, without things, it waits some more"}},
+              []))
+async def point_at(args):
+    from chronos import pointing
+    call = CALL.get()
+    if (call.origin if call else ORIGIN).get("via") == "phone":
+        return _text("They're talking to you from their phone, so they can't see the PC's screen. Tell them in words.",
+                     error=True)
+    return await _hands(pointing.show, str(args.get("window") or ""), args.get("things") or None,
+                        bool(args.get("wait_for_click")), setting="screen_access")
+
+
 # ---- organising files ------------------------------------------------------------------
 
 async def _files(fn, *args) -> dict:
@@ -992,7 +1021,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
              create_routine, list_routines, pause_routine, cancel_routine, run_routine,
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
-             read_window, use_window, list_folder, plan_files, move_files, undo_files,
+             read_window, use_window, point_at, list_folder, plan_files, move_files, undo_files,
              read_calendar, computer_health, heads_ups, review_memory, find_to_forget, forget_things, put_back_forgotten,
              learn_word, about_chronos, update_chronos]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
@@ -1011,7 +1040,7 @@ ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
 # asks for exactly that, and nobody would notice.
 _YOURS = (start_task, cancel_task, heads_ups, find_to_forget, forget_things, put_back_forgotten, change_reminder,
           cancel_reminder, create_routine, pause_routine, cancel_routine, run_routine, learn_word,
-          update_chronos)
+          update_chronos, point_at)
 ROUTINE_SAFE = [t for t in SAFE_TOOLS if t not in _YOURS]
 ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # A task: it looks, remembers, reminds and shows, and keeps its plan. Changing

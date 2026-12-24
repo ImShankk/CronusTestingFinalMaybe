@@ -43,7 +43,7 @@ jobs:
   # and hearing you over its own voice, with their real models.
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 14
     env:
       PYTHONUTF8: "1"
     steps:
@@ -60,5 +60,13 @@ jobs:
       - name: Real windows, real search and speech models
         env:
           CHRONOS_REAL_DESKTOP: "1"
-        timeout-minutes: 7
+        timeout-minutes: 10
         run: python -u -m pytest tests/desktop -v -rA --durations=0 -o faulthandler_timeout=60
+      # what it drew on the screen, to look at
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen
+          path: tests/desktop/seen
+          if-no-files-found: ignore
+          retention-days: 5

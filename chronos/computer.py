@@ -117,6 +117,9 @@ if WINDOWS:
     _sig(user32.GetWindowDC, [H], wintypes.HDC)
     _sig(user32.ReleaseDC, [H, wintypes.HDC], I)
     _sig(user32.PrintWindow, [H, wintypes.HDC, U])
+    _sig(user32.GetDC, [H], wintypes.HDC)
+    _sig(gdi32.StretchBlt, [wintypes.HDC, I, I, I, I, wintypes.HDC, I, I, I, I, wintypes.DWORD])
+    _sig(gdi32.SetStretchBltMode, [wintypes.HDC, I], I)
     _sig(gdi32.CreateCompatibleDC, [wintypes.HDC], wintypes.HDC)
     _sig(gdi32.CreateCompatibleBitmap, [wintypes.HDC, I, I], wintypes.HBITMAP)
     _sig(gdi32.SelectObject, [wintypes.HDC, wintypes.HGDIOBJ], wintypes.HGDIOBJ)
@@ -716,6 +719,38 @@ def _grab_window(hwnd, rect, frame):
     return img.crop((fl - l, ft - t, fr - l, fb - t))
 
 
+def _copy(rect: tuple, size: tuple[int, int]) -> bytes:
+    """What the screen shows inside rect, at this size, as BGRX. Marks drawn
+    by pointing.py aren't in it."""
+    l, t, r, b = rect
+    screen = user32.GetDC(None)
+    hdc = gdi32.CreateCompatibleDC(screen)
+    bmp = gdi32.CreateCompatibleBitmap(screen, *size)
+    old = gdi32.SelectObject(hdc, bmp)
+    try:
+        gdi32.SetStretchBltMode(hdc, 4)                       # HALFTONE: averages, so one moved pixel changes nothing
+        if not gdi32.StretchBlt(hdc, 0, 0, *size, screen, l, t, r - l, b - t, 0x00CC0020):
+            raise ComputerError("Windows wouldn't show me that part of the screen.")
+        gdi32.SelectObject(hdc, old)
+        info = BITMAPINFOHEADER(ctypes.sizeof(BITMAPINFOHEADER), size[0], -size[1], 1, 32, 0, 0, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(size[0] * size[1] * 4)
+        if not gdi32.GetDIBits(hdc, bmp, 0, size[1], buf, ctypes.byref(info), 0):
+            raise ComputerError("Windows wouldn't show me that part of the screen.")
+        return buf.raw
+    finally:
+        gdi32.SelectObject(hdc, old)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(hdc)
+        user32.ReleaseDC(None, screen)
+
+
+def glimpse(rect: tuple) -> list[int]:
+    """A spot on the screen as 64 shades of grey: enough to tell whether it
+    still shows the same thing, and nothing anyone could read."""
+    raw = _copy(rect, (8, 8))
+    return [(raw[i] + raw[i + 1] + raw[i + 2]) // 3 for i in range(0, len(raw), 4)]
+
+
 def _blank(img) -> bool:
     lo, hi = img.convert("L").getextrema()
     return hi < 12 or lo == hi
@@ -817,9 +852,10 @@ def click_point(w: Win, x: int, y: int) -> None:
     _send([_mouse(0x2), _mouse(0x4)])
 
 
-def click(x: float, y: float, button: str = "left", double: bool = False) -> str:
-    _need_windows()
-    dpi_aware()
+def spot(x: float, y: float) -> tuple[int, int, int | None, float]:
+    """A point in the last picture: (x and y on the screen, the window it was
+    a picture of, picture pixels per screen pixel). The window is brought to
+    the front."""
     v = _last_view
     if v is None or time.monotonic() - v.at > 600:
         raise ComputerError("Look at the screen first, so I know where things are.")
@@ -831,8 +867,14 @@ def click(x: float, y: float, button: str = "left", double: bool = False) -> str
         if _frame(v.hwnd)[:2] != v.origin:
             raise ComputerError("That window has moved since I looked; look again.")
         if not focus(v.hwnd):
-            raise ComputerError("Couldn't bring that window to the front, so I didn't click.")
-    sx, sy = v.origin[0] + round(x / v.scale), v.origin[1] + round(y / v.scale)
+            raise ComputerError("Couldn't bring that window to the front.")
+    return v.origin[0] + round(x / v.scale), v.origin[1] + round(y / v.scale), v.hwnd, v.scale
+
+
+def click(x: float, y: float, button: str = "left", double: bool = False) -> str:
+    _need_windows()
+    dpi_aware()
+    sx, sy, _, _ = spot(x, y)
     _not_own_at(sx, sy)
     down, up = {"left": (0x2, 0x4), "right": (0x8, 0x10), "middle": (0x20, 0x40)}.get(button, (0x2, 0x4))
     user32.SetCursorPos(sx, sy)

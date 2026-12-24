@@ -12,6 +12,7 @@ from chronos.pointing import Mark
 from test_controls import Part, pc                    # noqa: F401  (the pretend app)
 
 SCREEN = (0, 0, 1920, 1080)
+SLEEP = time.sleep
 
 
 # ---- what it looks like ----------------------------------------------------------------------
@@ -63,8 +64,7 @@ class Pretend:
         pass
 
     def clicks(self):
-        got, self.did = self.did, []
-        return got
+        return [self.did.pop(0) for _ in range(len(self.did))]      # (one that comes in meanwhile is for the next look)
 
     def escape(self):
         return self.esc
@@ -82,16 +82,17 @@ class Pretend:
 @pytest.fixture
 def app(pc, monkeypatch):                                      # noqa: F811
     """The pretend app's window has been read, and the screen is pretend too."""
-    monkeypatch.setattr(controls.time, "sleep", time.sleep)
+    monkeypatch.setattr(controls.time, "sleep", SLEEP)         # (the pretend app does without: here the waiting is real)
     monkeypatch.setattr(pointing, "Screen", Pretend)
     monkeypatch.setattr(pointing, "FOLLOW_S", 0.02)
     monkeypatch.setattr(pointing, "ELSEWHERE_S", 0.1)
+    Pretend.last = None
     pc.save.rect, pc.box.rect = (200, 300, 300, 330), (200, 260, 300, 280)
     controls.read("form")
     yield pc
     pointing.clear()
     if pointing._board:
-        assert pointing._board.over.wait(2) and Pretend.last.closed
+        assert pointing._board.over.wait(2) and (Pretend.last is None or Pretend.last.closed)
 
 
 def wait(found, seconds=3):
@@ -101,6 +102,12 @@ def wait(found, seconds=3):
             return True
         time.sleep(0.01)
     return False
+
+
+def screen():
+    """The screen the rings are on. They're put up from a thread of their own, so it may take a moment."""
+    assert wait(lambda: Pretend.last and Pretend.last.shown), "no rings were put up"
+    return Pretend.last
 
 
 def number(name):
@@ -114,18 +121,18 @@ def thing(name, label="", **k):
 def test_a_ring_goes_round_the_part_by_name_and_goes_when_its_clicked(app):
     said = pointing.show("form", [thing("Save", "Click Save")])
     assert "ring round \u201cSave\u201d" in said and pointing.up()
-    s = Pretend.last
+    s = screen()
     assert s.shown == [((200, 300, 300, 330), "Click Save", 0)]
-    s.did = [(900, 900)]                                       # somewhere else: it stays
+    s.did.append((900, 900))                                   # somewhere else: it stays
     time.sleep(0.1)
     assert pointing.up()
-    s.did = [(250, 315)]
+    s.did.append((250, 315))
     assert wait(lambda: not pointing.up()) and pointing._board.why == "clicked" and app.log == []
 
 
 def test_several_are_numbered_in_order(app):
     pointing.show("form", [thing("Send me updates", "Tick this"), thing("Save", "Then this")])
-    assert [(x[1], x[2]) for x in Pretend.last.shown] == [("Tick this", 1), ("Then this", 2)]
+    assert [(x[1], x[2]) for x in screen().shown] == [("Tick this", 1), ("Then this", 2)]
 
 
 def test_waiting_ends_with_the_click_and_what_it_brought_up(app):
@@ -137,7 +144,7 @@ def test_waiting_ends_with_the_click_and_what_it_brought_up(app):
         t.start()
         assert wait(lambda: waits == [True])
         app.status.name = "Saved!"
-        Pretend.last.did = [(201, 301)]
+        screen().did.append((201, 301))
         t.join(5)
         assert got and got[0].startswith("They clicked \u201cSave\u201d.") and "Saved!" in got[0]
         assert waits == [True, False] and app.log == []        # it never pressed anything itself
@@ -158,10 +165,10 @@ def test_done_with_the_keyboard_counts_too(app):
 def test_not_clicking_leaves_the_ring_and_it_can_wait_on(app, monkeypatch):
     monkeypatch.setattr(pointing, "WAIT_S", 0.1)
     assert "haven't clicked" in pointing.show("form", [thing("Save")], wait=True) and pointing.up()
-    first = Pretend.last
+    first = screen()
     assert "haven't clicked" in pointing.show("", None, wait=True) and Pretend.last is first
     monkeypatch.setattr(pointing, "WAIT_S", 5)
-    threading.Timer(0.1, lambda: setattr(first, "did", [(250, 315)])).start()
+    threading.Timer(0.1, lambda: first.did.append((250, 315))).start()
     assert pointing.show("", None, wait=True).startswith("They clicked")
     with pytest.raises(ComputerError, match="Nothing is marked"):
         pointing.show("", None, wait=True)
@@ -174,12 +181,12 @@ def test_talking_stops_the_wait_but_leaves_the_ring(app):
 
 def test_the_ring_follows_its_part_and_hides_while_its_out_of_view(app):
     pointing.show("form", [thing("Save")])
-    s = Pretend.last
+    s = screen()
     app.save.rect = (200, 100, 300, 130)
     assert wait(lambda: s.shown and s.shown[0][0] == (200, 100, 300, 130))
     app.save.offscreen = True
     assert wait(lambda: s.shown == [])
-    s.did = [(250, 115)]                                       # something else is there now
+    s.did.append((250, 115))                                   # something else is there now
     time.sleep(0.1)
     assert pointing.up()
     app.save.offscreen = False
@@ -192,26 +199,28 @@ def test_the_ring_follows_its_part_and_hides_while_its_out_of_view(app):
                                        (dict(where="elsewhere"), "left")])
 def test_when_the_ring_goes(app, what, why):
     pointing.show("form", [thing("Save")])
+    s = screen()
     for k, v in what.items():
-        setattr(Pretend.last, k, v)
+        setattr(s, k, v)
     assert wait(lambda: not pointing.up()) and pointing._board.why == why
 
 
 def test_glancing_at_another_window_doesnt_take_it_away(app, monkeypatch):
     monkeypatch.setattr(pointing, "ELSEWHERE_S", 5)
     pointing.show("form", [thing("Save")])
-    Pretend.last.where = "elsewhere"
+    s = screen()
+    s.where = "elsewhere"
     time.sleep(0.15)
-    Pretend.last.where = ""
+    s.where = ""
     time.sleep(0.1)
     assert pointing.up() and pointing._board._away is None
 
 
 def test_only_one_set_at_a_time(app):
     pointing.show("form", [thing("Save")])
-    first, board = Pretend.last, pointing._board
+    first, board = screen(), pointing._board
     pointing.show("form", [thing("Send me updates")])
-    assert board.over.wait(2) and first.closed and pointing.up() and Pretend.last is not first
+    assert board.over.wait(2) and first.closed and pointing.up() and wait(lambda: Pretend.last is not first)
 
 
 def test_what_cant_be_pointed_at_says_why(app):
@@ -241,12 +250,13 @@ def test_a_place_in_a_picture(app, monkeypatch):
     monkeypatch.setattr(computer, "_last_view", computer.View(0.5, (100, 50), (400, 300), None, time.monotonic()))
     monkeypatch.setattr(controls, "at", lambda x, y: (x - 5, y - 5, x + 60, y + 20) if x == 300 else None)
     pointing.show("", [{"x": 100, "y": 50, "label": "Here"}])
-    assert Pretend.last.shown[0][0] == (295, 145, 360, 170)    # fitted to the button that's there
+    at = lambda rect: wait(lambda: screen().shown[0][0] == rect)          # noqa: E731
+    assert at((295, 145, 360, 170))                            # fitted to the button that's there
     pointing.show("", [{"x": 10, "y": 10, "w": 50, "h": 20}])
-    assert Pretend.last.shown[0][0] == (120, 70, 220, 110)
+    assert at((120, 70, 220, 110))
     pointing.show("", [{"x": 200, "y": 100}])
-    assert Pretend.last.shown[0][0] == (478, 228, 522, 272)
-    Pretend.last.picture = [200] * 64                          # the page scrolled
+    assert at((478, 228, 522, 272))
+    screen().picture = [200] * 64                              # the page scrolled
     assert wait(lambda: not pointing.up()) and pointing._board.why == "changed"
 
 

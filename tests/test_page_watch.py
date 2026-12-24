@@ -1,8 +1,8 @@
 """Watching web pages: what's read off them, what counts, and that it says so once."""
 import asyncio
-import time
 import urllib.error
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -102,18 +102,22 @@ def test_what_websites_answer(monkeypatch):
             pages.fetch("example.com")
 
 
-def test_a_website_that_takes_all_day():
-    class Slow:
-        n = 0
+def test_a_website_that_takes_all_day(monkeypatch):
+    class Site:
+        """Each piece takes a second to arrive."""
+        def __init__(self, piece):
+            self.piece, self.sent, self.now = piece, 0, 1000.0
 
         def read1(self, size):
-            self.n += 1
-            return b"x" * 10
-    s = Slow()
+            self.sent, self.now = self.sent + 1, self.now + 1
+            return self.piece[:size]
+    drops, fast = Site(b"x" * 10), Site(b"x" * 65536)
+    monkeypatch.setattr(pages, "time", SimpleNamespace(monotonic=lambda: drops.now))
     with pytest.raises(PageError, match="too slow"):
-        pages._all_of(s, time.monotonic() + .05)
-    s.read1 = lambda size: b"x" * size
-    assert pages.MAX_BYTES < len(pages._all_of(s, time.monotonic() + 30)) < pages.MAX_BYTES + 70_000
+        pages._all_of(drops, 1000 + pages.SLOWEST_S)
+    assert drops.sent == pages.SLOWEST_S + 1
+    monkeypatch.setattr(pages, "time", SimpleNamespace(monotonic=lambda: 1000.0))
+    assert pages.MAX_BYTES < len(pages._all_of(fast, 1040)) < pages.MAX_BYTES + 70_000        # and never more than it needs
 
 
 # ---- waiting for something -------------------------------------------------------------------

@@ -30,6 +30,11 @@ def _key(name: str) -> str:
     return " ".join(words) or " ".join(n.split())
 
 
+def _one(name: str) -> str:
+    """"groceries" and "grocery", "boxes" and "box": the same word."""
+    return " ".join(re.sub(r"ies$", "y", w) if len(w) > 4 and w.endswith("ies") else re.sub(r"(?<=x|z|h|s)es$|(?<!s)s$", "", w) for w in name.split())
+
+
 def _find(wanted: str, things: list[dict], name=lambda x: x["name"], loose: bool = False) -> list[dict]:
     """The ones `wanted` could mean, surest kind of match first. `loose`: also
     one that says less ("two pints of milk" for "milk"). Not for lists: the
@@ -38,7 +43,7 @@ def _find(wanted: str, things: list[dict], name=lambda x: x["name"], loose: bool
     if not k:
         return []
     keyed = [(_key(name(t)), t) for t in things]
-    for same in (lambda a: a == k, lambda a: a.rstrip("s") == k.rstrip("s"),
+    for same in (lambda a: a == k, lambda a: a.rstrip("s") == k.rstrip("s") or _one(a) == _one(k),
                  lambda a: f" {k} " in f" {a} " or a.startswith(k), lambda a: loose and f" {a} " in f" {k} "):
         found = [t for a, t in keyed if a and same(a)]
         if found:

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -721,8 +722,8 @@ class DesktopApi:
         except Exception as e:
             h["memory"] = {"error": str(e)[:200]}
         try:
-            import torch
-            if torch.cuda.is_available():
+            torch = sys.modules.get("torch")        # there if the voice uses it: loading it takes seconds, and graphics memory
+            if torch and torch.cuda.is_available():
                 free, total = torch.cuda.mem_get_info()
                 h["gpu"] = {"name": torch.cuda.get_device_name(0), "used_mb": round((total - free) / 2**20),
                             "total_mb": round(total / 2**20),

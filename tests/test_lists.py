@@ -180,3 +180,13 @@ def test_forgetting_points_them_out(lists):
     from chronos import forget
     lists.change("gifts", add=["a scarf for Priya"], now=NOW)
     assert ("\u201ca scarf for Priya\u201d on your list Gifts", "Gifts a scarf for Priya") in forget.mentions([], [], lists.all())
+
+
+def test_one_and_many_are_the_same_word(lists):
+    lists.change("Groceries", add=["berries", "dish cloths"], now=NOW)
+    x, did = lists.change("the grocery list", add=["milk"], now=NOW)
+    assert x["name"] == "Groceries" and did == ["Added \u201cmilk\u201d."] and len(lists.all()) == 1
+    x, did = lists.change("groceries", tick=["berry", "dish cloth"], now=NOW)
+    assert did == ["Ticked \u201cberries\u201d.", "Ticked \u201cdish cloths\u201d."]
+    x, did = lists.change("Glass", add=["windows"], now=NOW)
+    assert did[0] == "Made a new list, \u201cGlass\u201d."

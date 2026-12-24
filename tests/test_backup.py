@@ -478,3 +478,25 @@ def test_from_the_command_line(full, monkeypatch, capsys):
         main.cmd_restore(None)
         assert full.notes()["03 - People/Priya.md"].startswith(note) and config.load()["speed"] == speed, (typed, capsys.readouterr().out)
     assert "Put back" in capsys.readouterr().out
+
+
+def test_one_you_asked_for_ends_the_warning(full):
+    backup._note(tried=NOW.timestamp(), why="I couldn't make a backup: the disk is full.")
+    assert backup.now_please(full.vault, now=NOW + timedelta(minutes=5)).startswith("Backed up")
+    assert not backup.page("", NOW)["trouble"]
+
+
+def test_looking_at_health_loads_nothing_big(served, tmp_path, monkeypatch):
+    """PyTorch takes ten seconds from a cold disk, and graphics memory."""
+    import sys
+    _, ask, _ = served
+    (tmp_path / "torch.py").write_text("raise AssertionError('loaded for the Health page')")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    assert "gpu" not in ask("/api/health") and "torch" not in sys.modules
+    # with the voice running on it, the numbers are there
+    import types
+    cuda = types.SimpleNamespace(is_available=lambda: True, mem_get_info=lambda: (6 * 2**30, 8 * 2**30), memory_reserved=lambda: 2**30,
+                                 get_device_name=lambda n: "A card")
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
+    assert ask("/api/health")["gpu"] == {"name": "A card", "used_mb": 2048, "total_mb": 8192, "chronos_mb": 1024}

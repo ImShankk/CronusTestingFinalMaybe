@@ -106,6 +106,7 @@ def private_log(tmp_path, monkeypatch):
     yield
     # an app that was made but never run leaves its voices waiting for work, 200 times a second each
     for t in threading.enumerate():
-        if t.name in ("mouth-play", "phone-voice") and getattr(t, "_target", None):
-            t._target.__self__._stop.set()
+        target = getattr(t, "_target", None)            # (it loses this as it ends)
+        if t.name in ("mouth-play", "phone-voice") and target:
+            target.__self__._stop.set()
     log._file.close()

@@ -443,7 +443,7 @@ def now_please(vault: str | Path, folder: str = "", now: datetime | None = None)
     b = make(vault, "asked", now)
     tidy(now)
     trouble = copy(folder)
-    _note(trouble=trouble, ok=b.made.timestamp())
+    _note(trouble=trouble, ok=b.made.timestamp(), why="")
     return (f"Backed up: {_said(b)}." + (f" But not in your folder: {trouble}" if trouble else f" There's a copy in {folder} too." if folder else "")
             + (f" Left out, too big or in use: {len(b.left)}." if b.left else ""))
 

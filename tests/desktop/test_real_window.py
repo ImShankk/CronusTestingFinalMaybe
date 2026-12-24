@@ -635,32 +635,50 @@ def test_the_clipboard(form):
     assert "Saved Pasted words" in wait(lambda: "Saved" in form() and form(), 5)
 
 
+ORDINARY = """import ctypes, sys, traceback
+from ctypes import wintypes
+a, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+class Label(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("attrs", wintypes.DWORD)]
+
+
+k.GetCurrentProcess.restype = wintypes.HANDLE
+a.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+a.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+a.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+token, sid = wintypes.HANDLE(), ctypes.c_void_p()
+assert a.OpenProcessToken(k.GetCurrentProcess(), 0x88, ctypes.byref(token)), ctypes.get_last_error()
+assert a.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)), ctypes.get_last_error()          # an ordinary program's level
+label = Label(sid, 0x20)
+assert a.SetTokenInformation(token, 25, ctypes.byref(label), ctypes.sizeof(label) + 12), ctypes.get_last_error()
+
+sys.path.insert(0, sys.argv[1])
+from chronos import computer
+w = next(w for w in computer.list_windows() if sys.argv[2] in w.title)
+print(hex(computer._rank(wintypes.HANDLE(-1))), computer.above_us(w.hwnd))
+for go in (lambda: computer.type_text(sys.argv[2], "x"), lambda: computer.press_keys(sys.argv[2], "enter"),
+           lambda: computer.click_point(w, int(sys.argv[3]), int(sys.argv[4]))):
+    try:
+        print("did it", go())
+    except computer.ComputerError as e:
+        print("no:", e)
+"""
+
+
 def test_an_administrators_window_is_out_of_reach(form, tmp_path):
     """This test runs as administrator here, and so does the window. Ordinary
-    programs, as Chronos is, can't type in it."""
-    w = titled(TITLE)
-    ours = computer._rank(computer.wintypes.HANDLE(-1))
-    assert ours == 0x3000 and not computer.above_us(w.hwnd)
-    out, script = tmp_path / "said.txt", tmp_path / "ordinary.py"
-    out.write_text("")
-    subprocess.run(["icacls", str(tmp_path), "/grant", "*S-1-5-32-545:(OI)(CI)F", "/T"], capture_output=True)
-    script.write_text(f"""import sys, traceback
-sys.path.insert(0, {str(Path(__file__).parents[2])!r})
-said = []
-try:
-    from chronos import computer
-    said.append(hex(computer._rank(computer.wintypes.HANDLE(-1)) or 0))
-    said.append(str(computer.above_us({w.hwnd})))
-    try:
-        said.append(computer.type_text({TITLE!r}, "x"))
-    except computer.ComputerError as e:
-        said.append(str(e))
-except BaseException:
-    said.append(traceback.format_exc())
-open({str(out)!r}, "w", encoding="utf-8").write("\\n".join(said) + "\\nend")
-""", encoding="utf-8")
-    p = subprocess.run(["runas", "/trustlevel:0x20000", f'"{sys.executable}" "{script}"'], capture_output=True, text=True, timeout=60)
-    print(p.returncode, p.stdout, p.stderr)
-    said = wait(lambda: (t := out.read_text(encoding="utf-8")).endswith("end") and t, 60)
-    print(said)
-    assert said.startswith("0x2000\nTrue\n") and "running as administrator, so Windows doesn't let me type or click in it" in said
+    programs, as Chronos is, can't type or click in it."""
+    controls.read(TITLE)
+    l, t, r, b = place("Save")
+    assert computer._rank(computer.wintypes.HANDLE(-1)) == 0x3000 and not computer.above_us(titled(TITLE).hwnd)
+    script = tmp_path / "ordinary.py"
+    script.write_text(ORDINARY, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(script), str(Path(__file__).parents[2]), TITLE, str((l + r) // 2), str((t + b) // 2)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    print(p.stdout, p.stderr)
+    said = p.stdout.splitlines()
+    assert said[0] == "0x2000 True" and len(said) == 4
+    assert all(x.startswith("no: ") and "running as administrator, so Windows doesn't let me type or click in it" in x for x in said[1:])
+    assert "Saved" not in form()

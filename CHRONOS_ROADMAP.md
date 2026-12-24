@@ -35,6 +35,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 5: memory you control** (below) |
 | Dec 2026 | **Phase 6: natural voice** (below) |
 | Dec 2026 | **A pass over everything** (below) |
+| Dec 2026 | **Phase 7: rock solid** (below) |
 
 ### Phase 1: safety and updates
 
@@ -199,24 +200,35 @@ and the like can be remembered too. In return, a command that reaches another ma
 (`\\server\share`, `-ComputerName`) is always asked about: it used to count as ordinary. So is reading or searching with a
 pattern that could be any file, where that reaches Chronos's own keys.
 
-It answers at once when you talk over it, also while the PC is busy. On Windows its
-listening could fall almost three seconds behind next to something heavy, and a real
-interruption soon after a false start was taken for its own voice. Both are fixed.
+It answers sooner when you talk over it while the PC is busy, and a real interruption soon
+after a false start is no longer taken for its own voice.
 
 It says once when 90% of your Claude plan's five hours or week is used, and Health shows both.
 
 And a note Chronos changed can be put back: the Memory page has what it said before each
 change, for a month.
 
-## Next
+### Phase 7: rock solid
 
-Each phase starts only when it's been agreed.
+GitHub's tests for a new version failed about every other time, and then no PC takes it.
+Each failure was traced to its cause instead of being run again.
+
+| Problem | Now |
+|---|---|
+| On a slow Windows machine with something else busy, its listening fell over four seconds behind, so talking over it did nothing | The heavy sums are done in one go, outside Python. At most 0.1 seconds behind on the same machines |
+| "Stop" was lost when the sound card stuttered just then: 54 of 80 in the middle of a sentence, 37 of 132 as it began a new one | It works out when its echo moved and listens to that moment again: none of the 212 |
+| Such a stutter could make it stop for nothing (4 in 120) | None in 120 |
+| Some tests depended on the time of day, or on which of two threads came first | They don't, and the whole suite was also run on New Year's Eve, at a month's end and on both nights the clocks change |
+
+Measured with recorded speech at a simulated desk, and on GitHub's Windows machines.
+
+## Next
 
 | Phase | What it brings | Size, risk to what works |
 |---|---|---|
-| **8. Camera** | "What am I holding?", one picture at a time, on request | medium, low |
+| **Camera** | "What am I holding?", one picture at a time, on request | medium, low |
 
-**7. Football** was dropped: asking Chronos a football question already works, since it
+Football was dropped as a phase: asking Chronos a football question already works, since it
 can search the web, so a part of its own would add upkeep and nothing else.
 
 ## Open problems

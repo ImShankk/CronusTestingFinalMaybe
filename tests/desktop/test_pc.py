@@ -73,13 +73,13 @@ def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():
     for how, (late, listening, did) in got.items():
         print(f"{how}: kept waiting {late:.1f} ms, 32 ms of listening takes {listening:.1f} ms, the other did {did} a second")
     late, listening, _ = got[f"turns of {sound.TURN_S * 1000:g} ms"]
-    if listening > 24:                       # GitHub's machines differ, and share: once more before that's believed
+    if listening > 12:                       # GitHub's machines differ, and share: once more before that's believed
         sys.setswitchinterval(was)
         try:
             listening = min(listening, beside(sound.TURN_S)[1])
         finally:
             sys.setswitchinterval(was)
-    assert late < 4 and listening < 28       # it has 32 ms for them, or it falls behind
+    assert late < 4 and listening < 16       # it has 32 ms for them, or it falls behind
 
 
 def test_programs_and_drives():

@@ -62,30 +62,3 @@ jobs:
           CHRONOS_REAL_DESKTOP: "1"
         timeout-minutes: 7
         run: python -u -m pytest tests/desktop -v -rA --durations=0 -o faulthandler_timeout=60
-
-  # Temporary: handover times on Windows, and the desk conversation on several machines
-  probe:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-      - name: Probe
-        shell: bash
-        run: |
-          grep -viE '^(kokoro|torch)' requirements.txt > ci-requirements.txt
-          python -m pip install -q -r ci-requirements.txt
-          powershell -Command "(Get-CimInstance Win32_Processor).Name"
-          set +e
-          export PYTHONPATH=tests/tmp_probe
-          for i in 1 2 3 4 5 6; do python -m pytest -q -s --tb=short -p keep tests/test_natural_voice.py::test_a_conversation_at_the_desk > o.txt 2>&1; echo "RUN $i"; grep -E "Every 2 s|passed|failed" o.txt | sed -E 's/^.*Every 2 s/Every 2 s/' | sort -u | cut -c1-600; grep -E '^KEEP' o.txt; grep -E "^E  |^tests.test_nat" o.txt | cut -c1-1800 | head -34; done
-          exit 0

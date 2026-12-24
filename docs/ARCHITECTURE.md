@@ -57,15 +57,21 @@ microphone ─▶ echo.Echo: its own voice taken out ─▶ turns.Voice: is that
                                                                  └ meant for Chronos ─▶ app._heard ─▶ the usual turn
 ```
 
-- `echo.py` is an adaptive filter in numpy. It was measured against the two usual
+- `echo.py` is an adaptive filter. It was measured against the two usual
   libraries on recorded speech in simulated rooms, and heard people over loud
   speakers more often than either. `Played` lines up what was played with
   what was heard by one clock; `delay` measures how late the echo is. A slip of one
-  millisecond is enough to spoil the filter, so each time the voice starts, `Echo`
-  compares what comes back with what should and moves with it; nothing is believed
-  until that's done (`steady`). A stutter in the middle of a sentence is caught the same
-  way: what was heard just before doesn't count, and for half a second (`RINGS`) only
-  something clearly louder than leftovers does. Over hours, `Played.drift` keeps the two clocks together.
+  millisecond is enough to spoil the filter, so each time the voice starts, and every few
+  steps after that, `Echo` compares what comes back with what should and moves with it;
+  nothing is believed until that's done (`steady`). Then it works out since when
+  (`_over_again`: whatever leaves the least echo), and everything from there, up to half a
+  second, is cleaned and listened to again (`Listener._again`). Without that, a "stop" said
+  just as the speakers stuttered was lost more often than not. Over hours, `Played.drift`
+  keeps the two clocks together.
+- The filter's arithmetic is written twice: readably in numpy (`Echo._step`, `_compare`),
+  and as two small models (`echo.onnx`, `echo_compare.onnx`) that do the same in one native
+  call each. `scripts/make_echo_model.py` builds them; run it after changing either, and a
+  test compares the two. If a model can't be loaded, numpy does the work.
 - `Voice` is the Silero model that comes with faster-whisper, on the processor.
 - Until the filter can take out its own voice (`Listener.sure`), nothing is
   heard while Chronos talks. If it stops for nothing, carries on and stops again, twice
@@ -111,11 +117,14 @@ with it.
   list it saw first, so to see a new one, everything has to let go of it at once:
   `mouth` and `ears` ask `let_go()` and open again. One look serves everyone waiting for
   it. It watches Windows' default devices.
-- numpy gives up its turn at any step on more than 500 numbers, even a copy, and beside a
-  busy thread on Windows it's about a millisecond before it gets it back. A window of
-  sound is 512. So `Echo.clean`, `Played.take` and `Listener.feed` work a row, or 256
-  samples, at a time (`echo.join`, `loudest`, `loudness`). Written the usual way they fell
-  2.9 seconds behind on GitHub's Windows; this way, 0.07. Keep to it there.
+- numpy gives up its turn at every Fourier transform and any step on more than 500 numbers,
+  even a copy, and beside a busy thread on Windows it can be milliseconds before it gets
+  it back. Listening has 32 ms for 32 ms of sound, and once took 12 to 18 such turns for
+  it: on GitHub's slower Windows machines it fell over four seconds behind. Now it takes
+  three or four. The sums are native calls, what's left works on 256 numbers at a time
+  (`echo.join`, `loudest`, `loudness`), and when some has piled up it's all taken in one go
+  (`HandsFree._read`). Keep to that there. The voice's own thread hands over a copy of what
+  it plays and no more; the face's bars are worked out when a page asks (`bus._look`).
 - `sound.keep_up()` makes Python's threads take turns every 0.2 ms. By default a busy
   thread can hold the listening one up long enough that it falls behind and can't tell
   Chronos's voice from yours. The desk test runs beside a busy thread for that reason, and

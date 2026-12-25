@@ -1506,7 +1506,7 @@ class Chronos:
         due_at = datetime.fromisoformat(job["due"]) if job.get("due") else None
         files = [tuple(f) for f in job.get("files") or []] or None
         prompt = routines.build_prompt(r, user=self.cfg.get("user_name") or "", now=now, due_at=due_at,
-                                       files=files, tz=self.tz)
+                                       files=files, tz=self.tz, looked=routines.last_look(self.routines.all(), now))
         t0 = time.time()
         cards: list[dict] = []
         due = job.get("due") or ""

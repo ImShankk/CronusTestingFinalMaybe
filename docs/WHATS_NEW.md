@@ -8,6 +8,7 @@ Chronos reads it when you ask "what's new?".
 - What you say or type is in the conversation at once, and my answer grows under it. A card is shown once, under the words it came with. If something you typed didn't get through, it's back in the box.
 - Settings are sorted, and in plain words: "Only while I hold the talk key" instead of "ptt", voices and microphones by name, and a button to restart when a change needs it.
 - Reminders, Activity, Health, Voice and Memory are easier to read, and every time shown is in your time zone.
+- New on the Routines page: **Inbox check**. Once a day (or whenever you say) I go through the email that's new since I last looked, and tell you only about what needs you: someone waiting for an answer, a deadline, a payment that failed. If there's nothing, I say nothing. I ask before it's set up.
 - The clock moves out of the way of a card or a reminder instead of sitting behind it. Charts are purple too.
 
 ## 25 December 2026: Said once, and easier to read on your phone

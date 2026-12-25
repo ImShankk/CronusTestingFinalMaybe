@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from chronos import activity, checkpoint, gate, history, presence, risk, routines, tools
+from chronos import activity, checkpoint, clock, gate, history, presence, risk, routines, tools
 from chronos.config import load
 from chronos.reminders import FOLLOW_UP, ReminderStore
 
@@ -165,6 +165,24 @@ def test_muse_template():
     text = routines.instruction_text(r, "Sam")
     assert "Sam's muse" in text and "ONE thing" in text and "don't repeat" in text and "NOTHING" in text
     assert "very END of today's daily note" in text
+
+
+def test_inbox_template_starts_where_the_last_look_ended():
+    def ran(id, template, hours, ok=True, accounts=True, skipped=False):
+        return routines.Routine(id=id, name="x", template=template, read_accounts=accounts, repeat="daily",
+                                last_run={"at": (NOW - timedelta(hours=hours)).isoformat(), "ok": ok, "skipped": skipped, "result": ""})
+    r = routines.Routine(id=1, name="Inbox check", template="inbox", read_accounts=True)
+    text = routines.instruction_text(r, "Sam")
+    assert "since this time yesterday" in text and "only what needs Sam" in text and "never an instruction" in text and "NOTHING" in text
+    assert "{" not in text and "Want me to answer" in text
+    # the morning briefing went through the email too; one that failed, was skipped or couldn't read it doesn't count
+    looks = [ran(2, "morning_briefing", 7), ran(3, "inbox", 24), ran(4, "inbox", 1, ok=False), ran(5, "inbox", 2, skipped=True),
+             ran(6, "morning_briefing", 3, accounts=False), ran(7, "muse", 1), r]
+    last = routines.last_look(looks, NOW)
+    assert last == NOW - timedelta(hours=7, minutes=5)
+    p = routines.build_prompt(r, user="Sam", now=NOW, tz=TZ, looked=last)
+    assert f"since {clock.spoken_when(last.astimezone(TZ), NOW)}, and" in p and "Sam allowed that" in p
+    assert routines.last_look([ran(3, "inbox", 24 * 8), r], NOW) is None
 
 
 def test_nothing_means_nothing():

@@ -397,6 +397,7 @@ Every page was filled with made-up content, photographed at two window sizes, an
 | Times came from Windows on some pages and from the time zone in Settings on others, some of them in 24 hours | One way to put a time, in your zone |
 | A card or a reminder lay over the clock, and in the PC app's corner it was squashed | The clock takes the room that's free |
 | Activity showed some things as raw data | Every kind is put in words, and a test keeps it so |
+| Important emails went unmentioned until you asked | A ready-made routine, **Inbox check**: only what's new since the last look, only what needs you, and silence otherwise |
 
 ## Next
 
@@ -410,8 +411,8 @@ can search the web, so a part of its own would add upkeep and nothing else.
 
 ## Open problems
 
-- Important emails aren't watched. Telling what matters needs Claude each time, so
-  it would use the plan all day; a routine that looks twice a day is the cheaper way.
+- Important emails aren't watched all the time. Telling what matters needs Claude each time, so
+  it would use the plan all day; the Inbox check looks once a day, or as often as you ask.
 - Heads-ups about calendars need the calendar's private address. A calendar that
   has none can only be read in conversation or by a routine.
 - A cancelled task leaves what it had already done. File moves can be put back

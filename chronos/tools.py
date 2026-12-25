@@ -370,14 +370,15 @@ def _routine_line(r: routines.Routine, now) -> str:
       "when they're at the computer (for opening apps, typing and the like, still asked as usual). "
       "read_accounts=true lets it read their connected accounts (calendar, email) without asking; only "
       "when the routine needs that, like a morning briefing. Templates: morning_briefing (weather, "
-      "calendar, email, reminders, what's open, one idea) and muse (one idea, question or connection about "
-      "what they're working on). Changing a routine means cancelling it and setting it up again.",
+      "calendar, email, reminders, what's open, one idea), muse (one idea, question or connection about "
+      "what they're working on) and inbox (goes through new email and tells them only what needs them; with "
+      "read_accounts). Changing a routine means cancelling it and setting it up again.",
       {"type": "object",
        "properties": {
            "name": {"type": "string", "description": "Short name, e.g. 'Morning briefing', 'File invoices'"},
            "instruction": {"type": "string", "description": "What to do each time, written as an instruction "
                                                             "to yourself. With a template: anything extra."},
-           "template": {"type": "string", "enum": ["", "morning_briefing", "muse"]},
+           "template": {"type": "string", "enum": ["", *routines.TEMPLATES]},
            "when": {"type": "string", "description": "Time trigger: the first run, local ISO 8601 like "
                                                      "2026-12-21T07:00 or relative like 'in 2 hours'"},
            "repeat": {"type": "string", "description": _REPEATS + "; leave out for once"},

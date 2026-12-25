@@ -74,7 +74,7 @@ def test_today_and_tomorrow_in_words(sky):
     said = weather.look("Portland, Maine", units="metric")
     assert said.splitlines() == [
         "Portland, Maine, United States. Now (10:15 AM there): light snow, -6°C, feels like -12°C, wind 21 km/h gusting to 45.",
-        "Today, Friday 25 December: snow, high -5°C, low -14°C, feels as cold as -22°C, 83% chance of snow (about 3.2 cm of snow), "
+        "Today, Friday 25 December: snow, high -5°C, low -14°C, feels as cold as -22°C, 83% chance of snow (about 3.2 cm), "
         "gusts to 51 km/h, sun 7:11 AM to 4:09 PM.",
         "  By the hour: 12 PM -8° overcast; 3 PM -9° snow 70%; 6 PM -10° snow 70%; 9 PM -10° snow 70%.",
         "Tomorrow, Saturday 26 December: clear, high 0°C, low -9°C.",
@@ -95,6 +95,13 @@ def test_more_days_are_shorter(sky):
 def test_units_are_the_persons_or_the_countrys(sky, place, units, temp, wind):
     weather.look(place, units=units)
     assert (asked(sky)["temperature_unit"], asked(sky)["wind_speed_unit"]) == (temp, wind)
+
+
+def test_sleet_isnt_called_snow(sky):
+    got = forecast(2)
+    got["daily"]["snowfall_sum"][0], got["daily"]["precipitation_sum"][0] = .07, 3.6            # what Reykjavik had on Christmas Day
+    said = weather._Said(got, False, False).day(0)
+    assert "83% chance of rain or snow (about 3.6 mm)" in said
 
 
 def test_only_the_place_is_sent(sky):

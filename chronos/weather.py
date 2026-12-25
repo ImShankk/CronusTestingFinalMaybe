@@ -139,9 +139,9 @@ class _Said:
                 out.append(f"feels as hot as {self.temp(hot)}")
         if (p := self.column(d, "precipitation_probability_max", i)) is not None and p >= 10:
             snow, wet = self.column(d, "snowfall_sum", i) or 0, self.column(d, "precipitation_sum", i) or 0
-            much = f" (about {_much(snow)} {self.deep} of snow)" if snow >= .3 else \
+            much = f" (about {_much(snow)} {self.deep})" if snow >= .3 else \
                 f" (about {_much(wet)} {self.fallen})" if wet >= (.1 if self.fallen == "in" else 1) else ""
-            out.append(f"{round(p)}% chance of {'snow' if snow else 'rain'}{much}")
+            out.append(f"{round(p)}% chance of {'snow' if snow >= .3 else 'rain or snow' if snow else 'rain'}{much}")
         if (g := self.column(d, "wind_gusts_10m_max", i) or 0) >= self.gusty:
             out.append(f"gusts to {round(g)} {self.speed}")
         up, down = self.column(d, "sunrise", i), self.column(d, "sunset", i)

@@ -107,6 +107,16 @@ def go():
         if not all(out["drawn"].values()):
             out["cards"] = [w.evaluate_js("[...document.querySelectorAll('.card')].map(c => c.innerText).join(' // ').slice(0, 1500)") for w in wins.values()]
         out["ran"] = [w.evaluate_js("!!window.ran") for w in wins.values()]
+        # something Chronos brings: its words, and right under them its card, once
+        a._tell("routine", "Morning briefing", "A longer line about today. " * 30, [{"title": "Friday", "text": "- one\n" * 40}], "pc", tag="routine-1")
+        out["brought"] = [bool(until(lambda: main.evaluate_js(
+            "loadHistory(), [...document.querySelectorAll('#log .turn')].some(t => t.innerText.includes('A longer line') && t.querySelector('.shown').innerText.includes('Friday'))"))),
+            bool(until(lambda: phone.evaluate_js("""(() => {
+                const told = [...feed.querySelectorAll('.msg')].filter(m => m.textContent.includes('A longer line')), card = told[0] && told[0].nextElementSibling;
+                const shut = x => x.classList.contains('fold') && !x.classList.contains('whole') && !x.classList.contains('open');
+                const at = told[0] && told[0].getBoundingClientRect().top - feed.getBoundingClientRect().top;
+                return told.length === 1 && told[0].dataset.of === 'routine' && card.matches('.card') && card.innerText.includes('Friday') && shut(told[0]) && shut(card) && at >= -40 && at < 200;
+            })()""")))]
         a.store.add("call the bank", a.now() + timedelta(seconds=1), now=a.now())
         out["rang"] = bool(until(lambda: main.evaluate_js("document.querySelector('#rang').innerText.includes('call the bank')")))
         a._from_thread("shown", shown.Shown(where="notepad", text="some words"))

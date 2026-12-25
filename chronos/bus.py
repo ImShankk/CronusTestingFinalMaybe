@@ -201,12 +201,13 @@ class Bus:
             self.cards = deque((c for c in self.cards if c["seq"] != seq),
                                maxlen=self.cards.maxlen)
 
-    def forget(self, hits) -> None:
-        """What's forgotten goes from the screens as well."""
+    def forget(self, hits, keep: int = 0) -> None:
+        """What's forgotten goes from the screens as well. `keep`: the reply
+        that says so, which may name it and may still be being said."""
         with self._lock:
             self._bump()
             self.past = next(self._seq)
-            self.captions = deque((c for c in self.captions if not hits(c["text"])), maxlen=self.captions.maxlen)
+            self.captions = deque((c for c in self.captions if keep and c["turn"] == keep and c["who"] == "chronos" or not hits(c["text"])), maxlen=self.captions.maxlen)
             self.cards = deque((c for c in self.cards if not hits(f"{c['title']}\n{c['text']}")), maxlen=self.cards.maxlen)
 
     def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "", task: str = "",

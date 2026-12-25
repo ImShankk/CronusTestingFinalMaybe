@@ -90,6 +90,7 @@ class Done:
     said: str
     look: "Look" = None
     here: bool = False          # asked for in the conversation, which now has it in mind
+    turn: int = 0               # ...and in which reply (bus.new_turn)
 
 
 # ---- does this mention it? ------------------------------------------------------------------

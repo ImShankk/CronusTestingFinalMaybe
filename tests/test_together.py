@@ -53,6 +53,20 @@ def test_whats_forgotten_goes_from_the_screens():
     assert len(bus.snapshot()["captions"]) == 8 and len(bus.snapshot()["cards"]) == 3
 
 
+def test_the_reply_that_says_its_gone_stays(tmp_path):
+    """It's cleared up while that's still being said."""
+    bus = Bus()
+    turn = bus.new_turn()
+    bus.caption("you", "forget the letter")
+    bus.card("Letter", "Dear bank", turn=turn)
+    said = app_mod.SpokenCaption(bus, turn)
+    said.heard("Nothing about the letter is left.")
+    bus.forget(lambda x: "letter" in x.lower(), keep=turn)
+    said.heard("Anything else?")
+    s = bus.snapshot()
+    assert [c["text"] for c in s["captions"]] == ["Nothing about the letter is left. Anything else?"] and not s["cards"]
+
+
 # ---- what's kept ---------------------------------------------------------------------------------
 def test_a_card_is_kept_with_what_was_said(tmp_path):
     bus = Bus()

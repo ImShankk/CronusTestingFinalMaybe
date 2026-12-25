@@ -807,6 +807,7 @@ class Chronos:
             here = [d for d in self.forgot if d.here]
             for d in here:                       # the words of this turn were about it too
                 d.look.times.append((t0 - 3, time.time() + 1))
+                d.turn = turn
             if here:
                 history.record(*FORGOT, source=source)
                 self._from_thread("forgot")
@@ -927,7 +928,7 @@ class Chronos:
                 with self._rang_lock:
                     self.rang = [r for r in self.rang if not d.look.hits(r["text"])]
                     self.bus.set_rang(self.rang)
-                self.bus.forget(d.look.hits)
+                self.bus.forget(d.look.hits, keep=d.turn)
                 holds = await asyncio.to_thread(forget.copies_of, d.look)
                 sid = getattr(self.brain, "session_id", None)
                 if d.here or sid and any(p.stem == sid for p in holds):

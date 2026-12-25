@@ -106,12 +106,12 @@ def test_names_it_knows_are_written_right(ears):
             print(" ", said)
             assert said and not any(n in said for n in many)
         assert console.wake_split(ears.transcribe(alone("cyes")))[0]
-        rng = np.random.default_rng(7)
-        for i, level in enumerate((.004, .02, .06)):                  # a fan, a tap, a truck outside
-            hum = rng.standard_normal(48000).astype(np.float32)
+        for i, level, seed in ((0, .004, 7), (1, .02, 7), (2, .06, 7), (1, .02, 8), (1, .03, 9), (2, .02, 10)):      # a fan, a tap, a truck outside
+            hum = np.random.default_rng(seed).standard_normal(48000).astype(np.float32)
             hum = np.convolve(hum, np.ones(1 + 8 * i) / (1 + 8 * i) ** .5, "same").astype(np.float32) * level
+            t = time.perf_counter()
             said = ears.transcribe(hum)
-            print("  noise:", repr(said))
+            print("  noise:", repr(said), f"({time.perf_counter() - t:.1f} s)")
             assert not any(n in said for n in many)
     finally:
         ears.prompt = before

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import sys
 import threading
 import time
@@ -80,11 +81,14 @@ def _bare(text: str) -> str:
     return " ".join(text.lower().strip(" .,!?").split())
 
 
-def _made_up(segment) -> bool:
+def _made_up(segment, names: set[str] = frozenset()) -> bool:
     """What Whisper writes for a bang or a hum: one scrap over and over, or a
-    word or two it isn't sure of at all, often a name it was told to expect."""
+    word or two it isn't sure of at all, often a name it was told to expect.
+    `names`: the words of those, which nobody says three times and nothing else."""
     sure, few = getattr(segment, "avg_logprob", 0), len(segment.text.split()) < 4
-    if getattr(segment, "compression_ratio", 0) <= REPEATS and not (
+    words = re.findall(r"[^\W_]+", segment.text.lower())
+    only_names = len(words) >= 3 * len(set(words)) > 0 and names.issuperset(words)
+    if getattr(segment, "compression_ratio", 0) <= REPEATS and not only_names and not (
             few and (sure < UNSURE or sure < -.65 and _bare(segment.text) in _JUNK)):
         return False
     log("[ears] left out what was only noise")
@@ -108,6 +112,8 @@ class Ears:
         own = [n for n in (self.cfg.get("name"), self.cfg.get("user_name")) if n]
         listed = own + [n for n in names if n not in own] + (own[:1] if names else [])
         self.prompt = ", ".join(listed) + "." if listed else None
+        # (its own name isn't one of them: you may well call it three times)
+        self.names = set(re.findall(r"[^\W_]+", " ".join(listed).lower())) - set(re.findall(r"[^\W_]+", str(self.cfg.get("name") or "").lower()))
 
     def warm(self):
         with self._lock:
@@ -161,11 +167,15 @@ class Ears:
         return text
 
     def _words(self, audio: np.ndarray) -> str:
+        # A hum can set it writing names until it's full, six times over. Nobody says more than this in so short a time.
+        s = audio.size / RATE
+        most = 30 + int(s * 10) if s < 12 else None
+
         def hear(model) -> str:
             segments, _ = model.transcribe(          # (hotwords: like a prompt, but for all of a long recording)
                 audio, language="en", beam_size=1, condition_on_previous_text=False,
-                without_timestamps=True, hotwords=self.prompt, vad_filter=False)
-            return " ".join(s.text.strip() for s in segments if not _made_up(s)).strip()
+                without_timestamps=True, hotwords=self.prompt, vad_filter=False, max_new_tokens=most)
+            return " ".join(s.text.strip() for s in segments if not _made_up(s, self.names)).strip()
         on_gpu = self.device_desc.endswith(" on cuda")
         if not on_gpu or time.monotonic() >= self._gpu_at:
             try:

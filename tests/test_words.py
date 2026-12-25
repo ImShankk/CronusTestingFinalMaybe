@@ -3,6 +3,7 @@ the way you say them."""
 import asyncio
 import time
 import types
+import zlib
 
 import numpy as np
 import pytest
@@ -155,6 +156,28 @@ def test_names_made_up_in_noise_are_left_out(text, sure, squeezed, kept):
     e.model = types.SimpleNamespace(transcribe=lambda a, **k: (
         [types.SimpleNamespace(text=text, avg_logprob=sure, compression_ratio=squeezed)], None))
     assert e.transcribe(np.full(48000, .1, np.float32)) == (text if kept else "")
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("Zdenka, Zdenka, Zdenka, Zdenka, Zdenka,", False), ("Bram, Zdenka, Bram, Zdenka, Bram, Zdenka", False), ("Aoife Walsh. Aoife Walsh. Aoife Walsh.", False),
+    ("Zdenka, Zdenka!", True), ("Bram, Zdenka and Aoife Walsh.", True), ("Bram, Zdenka, Aoife.", True), ("Zdenka, Zdenka, Zdenka, wait!", True),
+    ("Chronos, Chronos, Chronos!", True), ("No, no, no, no.", True), ("Stop, stop, stop!", True)])
+def test_a_name_over_and_over_is_noise(text, kept):
+    """GitHub's Windows heard the first of these in a hum. It's too short to be caught by how small it squeezes."""
+    assert len(text) / len(zlib.compress(text.encode())) < ears.REPEATS
+    e = ears.Ears({"name": "Chronos", "user_name": "Sam"})
+    e.know(["Zdenka", "Bram", "Aoife Walsh"])
+    e.model = types.SimpleNamespace(transcribe=lambda a, **k: (
+        [types.SimpleNamespace(text=text, avg_logprob=-.4, compression_ratio=len(text) / len(zlib.compress(text.encode())))], None))
+    assert e.transcribe(np.full(48000, .1, np.float32)) == (text if kept else "")
+
+
+def test_a_short_recording_has_no_room_for_a_long_story():
+    e, asked = ears.Ears({"name": "Chronos"}), []
+    e.model = types.SimpleNamespace(transcribe=lambda a, **k: (asked.append(k["max_new_tokens"]) or [], None))
+    for s in (1, 5, 11.9, 12, 60):
+        e.transcribe(np.full(int(s * 16000), .1, np.float32))
+    assert asked == [40, 80, 149, None, None]                  # with the names it's shown (224 at most) under Whisper's 448
 
 
 @pytest.mark.parametrize("text, rest", [("He chronos, what time is it?", "what time is it?"), ("Echronos.", ""),

@@ -9,6 +9,7 @@ Chronos reads it when you ask "what's new?".
 - On your phone, what I say and the card that goes with it are together, and you start at the beginning. Long ones are folded: tap to read it all. Cards stay in the conversation, on the PC too.
 - The phone app opens at once, and what was waiting for you comes with it. What you send is on screen straight away, and it says so if it didn't get through.
 - Weather: "do I need a jacket?", "what's the weekend like?". I get it from Open-Meteo, a free weather service, and only the name of the place is sent.
+- With only a fan or a hum to hear, I could write down a name I know, over and over. I don't any more.
 - A reminder that says "today" no longer says it while it's still tomorrow's.
 
 ## 24 December 2026: Tell me when that page changes

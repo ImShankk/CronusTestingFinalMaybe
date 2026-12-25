@@ -65,12 +65,14 @@ class Bus:
         self._level, self._bands = 0.0, np.zeros(N_BANDS, dtype=np.float32)     # ...of what's drawn
         self._wave_ts = 0.0
         self._mic_ts = 0.0
+        self.turn = 0                 # what's put on screen now belongs to this (new_turn)
         self.captions: deque[dict] = deque(maxlen=8)
         self.cards: deque[dict] = deque(maxlen=3)
         self.pending: dict | None = None
         self.reminders: list[dict] = []
         self.tasks: list[dict] = []   # work going on beside the conversation (tasks.Manager.brief)
         self.lists = 0
+        self.past = 0                 # changes when something said earlier is forgotten
         self.rang: list[dict] = []    # reminders that have just gone off, until they're dealt with
         self.shown: dict | None = None    # what's going along with your next question
         self.screen_at = 0.0          # when Chronos last took a picture of the screen
@@ -142,15 +144,29 @@ class Bus:
             self._mic_ts = time.time()
 
     # ---- conversation --------------------------------------------------------
-    def caption(self, who: str, text: str, final: bool = True, ts: float | None = None) -> int:
+    def new_turn(self) -> int:
+        """A number for words and cards that belong together: one reply and
+        what it showed, or one briefing and its card."""
+        with self._lock:
+            return next(self._seq)
+
+    def cards_of(self, turn: int) -> list[dict]:
+        """The cards of one turn, as the history keeps them."""
+        with self._lock:
+            return [{k: c[k] for k in ("seq", "title", "text", "rich", "paste", "file") if k in c}
+                    for c in self.cards if turn and c.get("turn") == turn]
+
+    def caption(self, who: str, text: str, final: bool = True, ts: float | None = None, turn: int = 0,
+                of: dict | None = None) -> int:
         """`ts`: when it belongs, if that isn't now. A phone leaves out what's
-        older than the history it has just loaded."""
+        older than the history it has just loaded. `of`: what brought it
+        ({"kind": "routine", "name": "Morning briefing"}), if you didn't ask."""
         with self._lock:
             self._bump()
             self._busy_at = time.time()
             seq = next(self._seq)
             self.captions.append({"seq": seq, "who": who, "text": plain(text) if who == "chronos" else text,
-                                  "final": final, "ts": ts or time.time()})
+                                  "final": final, "ts": ts or time.time(), "turn": turn, **({"of": of} if of else {})})
             return seq
 
     def update_caption(self, seq: int, text: str, final: bool = False) -> None:
@@ -161,14 +177,15 @@ class Bus:
                     c["text"], c["final"] = plain(text) if c["who"] == "chronos" else text, final
                     return
 
-    def card(self, title: str, text: str, rich: bool = False, file: dict | None = None) -> int:
+    def card(self, title: str, text: str, rich: bool = False, file: dict | None = None, turn: int = 0) -> int:
         """Something to read. rich: written in light markdown, and drawn that
         way (face/phone/cards.js); otherwise it's shown exactly as it is.
         file: one the phone can fetch (share.Shared.public)."""
         with self._lock:
             self._bump()
             seq = next(self._seq)
-            card = {"seq": seq, "title": title[:120], "text": (plain(text) if rich else text)[:6000], "ts": time.time()}
+            card = {"seq": seq, "title": title[:120], "text": (plain(text) if rich else text)[:6000], "ts": time.time(),
+                    "turn": turn or self.turn}
             if file:
                 card["file"] = file
             if rich:
@@ -183,6 +200,14 @@ class Bus:
             self._bump()
             self.cards = deque((c for c in self.cards if c["seq"] != seq),
                                maxlen=self.cards.maxlen)
+
+    def forget(self, hits) -> None:
+        """What's forgotten goes from the screens as well."""
+        with self._lock:
+            self._bump()
+            self.past = next(self._seq)
+            self.captions = deque((c for c in self.captions if not hits(c["text"])), maxlen=self.captions.maxlen)
+            self.cards = deque((c for c in self.cards if not hits(f"{c['title']}\n{c['text']}")), maxlen=self.cards.maxlen)
 
     def set_pending(self, pid: str, what: str, detail: str, tier: str = "", reason: str = "", task: str = "",
                     aloud: bool = True) -> None:
@@ -269,6 +294,7 @@ class Bus:
                 "tasks": list(self.tasks),
                 "rang": list(self.rang),
                 "lists": self.lists,
+                "past": self.past,
                 "shown": self.shown,
                 "screen_at": self.screen_at,
                 "info": dict(self.info),

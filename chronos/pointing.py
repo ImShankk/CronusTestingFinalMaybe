@@ -32,7 +32,7 @@ ELSEWHERE_S = 0.7               # another window has been in front this long: th
 CHANGED = 22                    # how different a spot looks (0-255) before it isn't the same thing any more
 LABEL_MAX = 60
 
-PINK, INK, PAPER, NIGHT = (240, 139, 198), (38, 9, 26), (246, 240, 230), (19, 18, 16)
+ACCENT, INK, PAPER, NIGHT = (169, 139, 240), (20, 11, 38), (246, 240, 230), (19, 18, 16)
 
 # app.py sets this: called with True while waiting for a click, so the
 # thinking tick stops, and with False after
@@ -140,19 +140,19 @@ def draw(marks: list[Mark], screen: tuple, scale: float = 1.0) -> list[tuple]:
         round_ = min(s(10), (r[3] - r[1]) // 2, (r[2] - r[0]) // 2)
         line = shape(r, round_, s(4))
         halo = line.filter(ImageFilter.GaussianBlur(s(5))).point(lambda v: min(255, v * 2))
-        img = add(img, PINK, ImageChops.subtract(halo, shape(r, round_)), .75)      # outside only: what's inside stays clear
+        img = add(img, ACCENT, ImageChops.subtract(halo, shape(r, round_)), .75)      # outside only: what's inside stays clear
         edge = (r[0] - s(1), r[1] - s(1), r[2] + s(1), r[3] + s(1))
         img = add(img, NIGHT, shape(edge, round_ + s(1), s(6)), .7)                 # so it shows on pink and on white
-        img = add(img, PINK, line)
+        img = add(img, ACCENT, line)
         if box:
             b = at(box)
             img = add(img, NIGHT, shape((b[0] - s(1), b[1] - s(1), b[2] + s(1), b[3] + s(1)), s(12)), .5)
             img = add(img, NIGHT, shape(b, s(11)), .97)
-            img = add(img, PINK, shape(b, s(11), s(1)), .8)
+            img = add(img, ACCENT, shape(b, s(11), s(1)), .8)
             d, x = ImageDraw.Draw(img), b[0] + s(11)
             if badge:
                 y = (b[1] + b[3] - badge) // 2
-                img = add(img, PINK, shape((x, y, x + badge, y + badge), badge // 2))
+                img = add(img, ACCENT, shape((x, y, x + badge, y + badge), badge // 2))
                 d = ImageDraw.Draw(img)
                 d.text((x + badge / 2, y + badge / 2), str(m.n), font=bold, fill=(*INK, 255), anchor="mm")
                 x += badge + s(8)
@@ -433,7 +433,7 @@ def _w32() -> None:
                                       wintypes.HANDLE, wintypes.DWORD], wintypes.HBITMAP),
                 (k.GetModuleHandleW, [wintypes.LPCWSTR], wintypes.HMODULE)):
             fn.argtypes, fn.restype = args, res
-        for name, brush in ((_CLASS, None), (_BOX, g.CreateSolidBrush(PINK[0] | PINK[1] << 8 | PINK[2] << 16))):
+        for name, brush in ((_CLASS, None), (_BOX, g.CreateSolidBrush(ACCENT[0] | ACCENT[1] << 8 | ACCENT[2] << 16))):
             c = _WNDCLASS(lpfnWndProc=ctypes.cast(u.DefWindowProcW, ctypes.c_void_p).value, hbrBackground=brush,
                           hInstance=k.GetModuleHandleW(None), lpszClassName=name)
             if not u.RegisterClassW(ctypes.byref(c)) and ctypes.get_last_error() != 1410:      # there already

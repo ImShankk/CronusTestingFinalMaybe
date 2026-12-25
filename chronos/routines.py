@@ -32,7 +32,7 @@ from pathlib import Path
 
 from chronos import clock
 from chronos.reminders import (LockedJson, RecurrenceError, by_the_clock, describe_repeat, first_time, next_after,
-                               parse_recurrence, pinned)
+                               parse_recurrence, pinned, soonest)
 
 LATE_LIMIT = timedelta(hours=12)   # a run missed by more than this is skipped, not run late
 MAX_ROUTINES = 30
@@ -40,16 +40,18 @@ MAX_FILES = 20                     # files named in one folder run
 FOLDER_GAP_S = 120                 # at most one run per folder routine this often
 MAX_NOTICES = 20
 NOTHING = "NOTHING"                # what a routine replies when there's nothing to tell
+SAME = "same"                      # (from a change to the store) leave it as it was
 _TEMP_SUFFIXES = (".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload", ".!ut", ".aria2")
 
 BRIEFING = (
     "Give {user} a morning briefing for today. Cover these, in order, and skip any with nothing to say:\n"
-    "1. The day and date, and today's weather where {user} lives (the vault says where): search the web, and "
-    "if the results don't give today's forecast, open a forecast page with WebFetch.\n"
+    "1. The day and date, and today's weather where {user} lives (the vault says where): the weather tool has it. "
+    "Search the web only if that doesn't work.\n"
     "2. Today's calendar events and shifts: read_calendar has the calendars you watch for {user}, and use a connected "
     "calendar account if there is one. The same thing in both is one event.\n"
     "3. Important email since yesterday morning: sender and subject only, if an email account is connected. "
-    "Skip newsletters and promotions.\n"
+    "Skip newsletters and promotions. Notices sent by machines (failed builds, sign-ins, receipts) get one line "
+    "together at most, unless one needs something done today.\n"
     "4. Reminders due today (list_reminders).\n"
     "5. What's open: anything in Active Priorities or the latest daily note that matters today.\n"
     "6. One spark: a single idea, question or connection about something {user} is working on or cares "
@@ -314,17 +316,23 @@ class RoutineStore(LockedJson):
 
     def _update(self, rid: int, change) -> Routine | None:
         with self._locked():
-            data = self._read()
-            for i, d in enumerate(data["items"]):
-                if d.get("id") == rid:
-                    r = Routine.load(d)
-                    keep = change(r)
-                    if keep is False:
-                        del data["items"][i]
-                    else:
-                        data["items"][i] = asdict(r)
-                    self._write(data)
+            return self._change(self._read(), rid, change)
+
+    def _change(self, data: dict, rid: int, change) -> Routine | None:
+        """With the lock held. `change` alters the routine; False removes it,
+        SAME leaves everything as it was."""
+        for i, d in enumerate(data["items"]):
+            if d.get("id") == rid:
+                r = Routine.load(d)
+                keep = change(r)
+                if keep == SAME:
                     return r
+                if keep is False:
+                    del data["items"][i]
+                else:
+                    data["items"][i] = asdict(r)
+                self._write(data)
+                return r
         return None
 
     def remove(self, rid: int) -> Routine | None:
@@ -350,11 +358,21 @@ class RoutineStore(LockedJson):
         return [r for r in self.all() if r.enabled and r.trigger == "time" and r.at_dt and r.at_dt <= now]
 
     def finished(self, rid: int, *, now: datetime, ok: bool, result: str = "", skipped: bool = False,
-                 handled: list[str] | None = None, present: list[str] | None = None) -> Routine | None:
+                 handled: list[str] | None = None, present: list[str] | None = None, due: str = "",
+                 tell: tuple[str, dict | None] | None = None) -> Routine | None:
         """Record a run (or a skipped one) and move the routine on: a repeat
         rolls to its next time, a one-off is removed, a folder routine marks
-        the files it handled as seen."""
+        the files it handled as seen.
+
+        `due`: which of its times this run was for. A time counts once: if it
+        has been dealt with already, nothing changes. `tell`: what it found
+        (words, card), kept for you in the same write, so a run can't be told
+        without being done, or done again because it was only told."""
         def change(r: Routine):
+            if due and r.at != due:
+                return SAME
+            if tell:
+                self._keep(data, r, *tell)
             r.last_run = {"at": now.isoformat(timespec="seconds"), "ok": bool(ok), "skipped": bool(skipped),
                           "result": " ".join(str(result or "").split())[:600]}
             if r.trigger == "folder":
@@ -366,15 +384,42 @@ class RoutineStore(LockedJson):
             if not r.repeat:
                 return False
             r.at = next_after(r.repeat, r.at_dt or now, now).isoformat(timespec="seconds")
-        return self._update(rid, change)
-
-    # ---- results waiting for you ------------------------------------------------------
-    def hold(self, routine: Routine, text: str, card: dict | None = None) -> dict:
-        n = {"id": secrets.token_hex(4), "t": time.time(), "routine": routine.id, "name": routine.name,
-             "text": text.strip()[:4000], "card": card}
         with self._locked():
             data = self._read()
-            data["notices"] = (data.get("notices") or [])[-(MAX_NOTICES - 1):] + [n]
+            return self._change(data, rid, change)
+
+    def mend(self, now: datetime) -> list[Routine]:
+        """Bring back a next time that's a turn too far. (Before a time could
+        only count once, running twice moved a daily briefing on two days.)"""
+        out = []
+        for r in self.all():
+            if r.trigger != "time" or not r.last_run or not r.at_dt or r.at_dt <= now or not by_the_clock(r.repeat):
+                continue
+            try:
+                ran = datetime.fromisoformat(str(r.last_run.get("at"))).astimezone(now.tzinfo)
+            except ValueError:
+                continue
+            t = soonest(r.repeat, r.at_dt, max(now, ran))
+            if t < r.at_dt:
+                self._update(r.id, lambda x, t=t: setattr(x, "at", t.isoformat(timespec="seconds")))
+                out.append(r)
+        return out
+
+    # ---- results waiting for you ------------------------------------------------------
+    @staticmethod
+    def _keep(data: dict, routine: Routine, text: str, card: dict | None = None) -> dict:
+        n = {"id": secrets.token_hex(4), "t": time.time(), "routine": routine.id, "name": routine.name,
+             "text": text.strip()[:4000], "card": card}
+        had = data.get("notices") or []
+        if routine.template == "morning_briefing":        # yesterday's, never heard, is no use beside today's
+            had = [x for x in had if x.get("routine") != routine.id]
+        data["notices"] = had[-(MAX_NOTICES - 1):] + [n]
+        return n
+
+    def hold(self, routine: Routine, text: str, card: dict | None = None) -> dict:
+        with self._locked():
+            data = self._read()
+            n = self._keep(data, routine, text, card)
             self._write(data)
         return n
 

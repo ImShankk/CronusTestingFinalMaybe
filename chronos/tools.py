@@ -110,7 +110,8 @@ _REPEATS = ("daily, hourly, weekdays, weekly:monday,friday, monthly (the same da
       {"type": "object",
        "properties": {
            "text": {"type": "string", "description": "What to say, phrased as you'll say it, e.g. 'stretch and "
-                                                     "drink water', or for a follow-up 'did you send the form?'"},
+                                                     "drink water', or for a follow-up 'did you send the form?'. Without 'today' "
+                                                     "or 'tomorrow': it's also shown beside its date until then"},
            "when": {"type": "string", "description": "Local ISO 8601 time like 2026-10-23T17:30, or relative "
                                                      "like 'in 20 minutes' / '+1h30m'"},
            "repeat": {"type": "string", "description": "Optional: " + _REPEATS + ". Leave out for once."},
@@ -1112,6 +1113,30 @@ async def read_calendar(args):
     return _text("\n".join([*notes, ahead or f"Nothing in {names} for {span}."]))
 
 
+@tool("weather",
+      "The weather right now and the forecast for a place, today and up to 10 days on. Use it whenever weather comes up: "
+      "it's quicker and surer than searching the web. For where the person lives, their notes say; ask if they don't. "
+      "Say only what matters to them (whether to take a coat, not every number).",
+      _schema({"place": {"type": "string", "description": "A town or city, with its state or country written out if there's "
+                                                          "more than one: 'Portland, Maine'"},
+               "days": {**_NUMBER, "description": "How many days, today included (default 2, at most 10)"},
+               "units": {"type": "string", "enum": ["metric", "imperial"],
+                         "description": "The person's own. Left out, it's what that country uses"}}, ["place"]),
+      annotations=ToolAnnotations(readOnlyHint=True))
+async def weather(args):
+    from chronos import weather as sky
+    try:
+        days = max(1, min(sky.MAX_DAYS, int(args.get("days") or 2)))
+    except (TypeError, ValueError):
+        return _text("How many days? Give a number.", error=True)
+    units = str(args.get("units") or "").strip().lower()
+    try:
+        return _text(await asyncio.to_thread(sky.look, str(args.get("place") or ""), days,
+                                             units if units in ("metric", "imperial") else ""))
+    except sky.WeatherError as e:
+        return _text(str(e), error=True)
+
+
 @tool("computer_health",
       "How this PC is doing right now: what's keeping it busy, memory and what's using it, space on each drive, "
       "drive health and the graphics card. It only looks. Takes a couple of seconds.",
@@ -1334,7 +1359,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
              start_task, list_tasks, cancel_task,
              list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
              read_window, use_window, point_at, list_folder, find_files, plan_files, move_files, undo_files, send_to_phone,
-             read_calendar, computer_health, heads_ups, watch_page, review_memory, find_to_forget, forget_things, put_back_forgotten,
+             read_calendar, weather, computer_health, heads_ups, watch_page, review_memory, find_to_forget, forget_things, put_back_forgotten,
              learn_word, about_chronos, update_chronos, back_up, save_how_to]
 # Pre-approved: they only look, or only touch Chronos's own state, so they
 # never reach the gate. Everything else in ALL_TOOLS is judged by risk.py
@@ -1342,7 +1367,7 @@ ALL_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel
 SAFE_TOOLS = [current_time, set_reminder, list_reminders, change_reminder, cancel_reminder, show_on_screen, memory_search,
               quiet_time, read_lists, change_list,
               list_routines, pause_routine, cancel_routine, run_routine, start_task, list_tasks, cancel_task,
-              list_windows, list_folder, find_files, plan_files, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
+              list_windows, list_folder, find_files, plan_files, weather, computer_health, heads_ups, review_memory, find_to_forget, learn_word,
               about_chronos, back_up]
 TOOL_NAMES = [f"mcp__chronos__{t.name}" for t in SAFE_TOOLS]
 ALL_NAMES = [f"mcp__chronos__{t.name}" for t in ALL_TOOLS]
@@ -1360,7 +1385,7 @@ ROUTINE_TOOLS = [t for t in ALL_TOOLS if t not in _YOURS]
 # your reminders, routines or other tasks stays with the conversation, where
 # you'd notice.
 TASK_SAFE = [current_time, set_reminder, list_reminders, show_on_screen, memory_search, list_routines, list_tasks,
-             list_folder, find_files, computer_health, review_memory, about_chronos, read_lists, change_list, mark_step, update_plan]
+             list_folder, find_files, weather, computer_health, review_memory, about_chronos, read_lists, change_list, mark_step, update_plan]
 TASK_HANDS = [list_windows, window, open_app, open_target, media, look_at_screen, type_text, press_keys, click,
               read_window, use_window]
 TASK_FILES = [plan_files, move_files, undo_files]

@@ -90,11 +90,12 @@ def _said(day: str) -> tuple[list[str], int]:
         at, you, me = _time(t.get("t")), str(t.get("you") or "").strip(), str(t.get("chronos") or "").strip()
         if t.get("source") == "checkpoint" or not (you or me):
             continue
+        shown = "".join(f"; on screen: {_cut(str(c.get('title') or ''), 60)}" for c in t.get("cards") or [] if isinstance(c, dict))
         if t.get("source") in _BROUGHT and you.startswith("("):
-            lines.append((at, f"you brought up {you}: {_cut(me, 160)}", 60))
+            lines.append((at, f"you brought up {you}: {_cut(me, 160)}{shown}", 60))
         else:
             talk += 1
-            lines.append((at, f"they said \u201c{_cut(you, 220)}\u201d" + (f"; you: {_cut(me, 140)}" if me else ""), len(you)))
+            lines.append((at, f"they said \u201c{_cut(you, 220)}\u201d" + (f"; you: {_cut(me, 140)}" if me else "") + shown, len(you)))
     return lines, talk
 
 

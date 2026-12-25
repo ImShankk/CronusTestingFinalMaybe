@@ -10,11 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import webview  # noqa: E402
 
-from chronos import desktop, log, shown, update  # noqa: E402
+from chronos import config  # noqa: E402
 
-private = Path(sys.argv[1])
-log.STATE_DIR = private
-desktop.PREFS_FILE = private / "desktop.json"
+config.STATE_DIR = Path(sys.argv[1])                 # before the rest, which works out from it where things go
+from chronos import desktop, shown, update  # noqa: E402
+
 update.closed_normally = lambda *a: out.__setitem__("closed_normally", True)
 out: dict = {}
 u = ctypes.WinDLL("user32")

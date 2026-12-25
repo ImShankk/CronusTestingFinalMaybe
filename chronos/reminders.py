@@ -141,6 +141,23 @@ def next_after(recurrence: str, prev_due: datetime, after: datetime) -> datetime
     raise RecurrenceError("no next occurrence")
 
 
+def soonest(recurrence: str, at: datetime, after: datetime) -> datetime:
+    """The first time strictly after `after` that belongs to the same row of
+    times as `at`, which may be further on in it."""
+    rec = pinned(recurrence, at)
+    if rec is None or not by_the_clock(rec):
+        return at
+    there = _clock_time(at, after.tzinfo)
+    day = after.date()
+    while day < there.date():
+        if _falls_on(rec, day, there.date()):
+            t = datetime.combine(day, there.time(), after.tzinfo)
+            if t.astimezone(timezone.utc) > after:
+                return t
+        day += timedelta(days=1)
+    return at
+
+
 def first_time(recurrence: str | None, at: datetime, now: datetime) -> datetime:
     """When something repeating first happens. A time that has passed, or a
     day the repeat skips ("weekdays", set up on a Saturday), moves on to the

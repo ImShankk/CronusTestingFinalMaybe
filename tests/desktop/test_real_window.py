@@ -366,9 +366,9 @@ def snap(name):
 
 def pinkish(img, rect):
     """How much of the ring's colour is in this part of the picture."""
-    from chronos.pointing import PINK
+    from chronos.pointing import ACCENT
     cut = img.crop(rect).convert("RGB")
-    return sum(all(abs(a - b) < 30 for a, b in zip(p, PINK)) for p in cut.getdata())
+    return sum(all(abs(a - b) < 30 for a, b in zip(p, ACCENT)) for p in cut.getdata())
 
 
 def test_a_ring_on_the_real_screen(form):

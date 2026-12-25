@@ -38,9 +38,11 @@ DNS-rebinding door.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -161,7 +163,10 @@ class FaceServer:
                     if method != "GET" or item is None or not (PHONE_DIR / item[0]).is_file():
                         return self._send(b"not found", "text/plain", 404)
                     keep = {"Cache-Control": "max-age=2592000"} if item[1].startswith("font/") else None
-                    return self._send((PHONE_DIR / item[0]).read_bytes(), item[1], extra=keep)
+                    page = (PHONE_DIR / item[0]).read_bytes()
+                    if item[0] == "index.html":       # the phone keeps the page: it has to know which one it has
+                        page = page.replace(b"%PAGES%", str(server.bus.info.get("pages") or "").encode())
+                    return self._packed(page, item[1], extra=keep)
                 if server.phone is None:
                     return self._send(b'{"error":"not available"}', "application/json", 503)
                 if path == "/phone/file" and method == "GET":
@@ -185,7 +190,14 @@ class FaceServer:
                     body = self.rfile.read(n) if n else b""
                 secure = self.headers.get("X-Forwarded-Proto", "").lower() == "https"
                 code, ctype, out, extra = server.phone.handle(method, self.path, self.headers, body, secure)
-                return self._send(out, ctype, code, extra)
+                return self._packed(out, ctype, code, extra)
+
+            def _packed(self, body: bytes, ctype: str, code: int = 200, extra: dict | None = None):
+                """Words get much smaller, and the phone may be a long way off."""
+                if len(body) > 1400 and re.match(r"text/|application/(json|manifest)", ctype) \
+                        and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                    body, extra = gzip.compress(body, 5, mtime=0), {**(extra or {}), "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+                return self._send(body, ctype, code, extra)
 
             def _send(self, body: bytes, ctype: str, code: int = 200, extra: dict | None = None):
                 self.send_response(code)

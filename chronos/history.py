@@ -20,12 +20,14 @@ _lock = threading.Lock()            # a turn being written while another is take
 
 
 def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: bool = False,
-           source: str = "", directory: Path | None = None) -> None:
+           source: str = "", cards: list[dict] | None = None, directory: Path | None = None) -> None:
+    """`cards`: what was put on screen with it (Bus.cards_of), kept beside the
+    words, so a card can still be read when it's long gone from the screen."""
     d = directory or HIST_DIR
     try:
         d.mkdir(parents=True, exist_ok=True)
         entry = {"t": time.time(), "you": you, "chronos": said, "tools": tools or [],
-                 "interrupted": interrupted, "source": source}
+                 "interrupted": interrupted, "source": source, **({"cards": cards} if cards else {})}
         with _lock, open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:

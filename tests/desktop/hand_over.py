@@ -5,10 +5,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from chronos import desktop, log  # noqa: E402
+from chronos import config  # noqa: E402
 
-there = Path(sys.argv[1])
-log.STATE_DIR = there
+there = config.STATE_DIR = Path(sys.argv[1])         # before the rest, which works out from it where things go
+from chronos import desktop  # noqa: E402
+
 desktop.ROOT, desktop.pythonw, desktop.STAND_UP_S = there, lambda: sys.executable, 3
 job = desktop.join_kill_on_close_job()
 # what the app starts for itself (the engine) goes when it goes

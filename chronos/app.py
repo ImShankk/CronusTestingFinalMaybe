@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -56,10 +57,12 @@ SETTLE_S = 4                # quiet for this long before Chronos brings somethin
 SETTLE_ASKED_S = 20         # ...if what it said last was a question
 ROUTINE_LIMIT_S = 20 * 60
 TICK_S = 3                  # how often it looks for a routine to run or a result to hand over
+WRITE_AGAIN_S = 5           # when what a routine did couldn't be written down, it's tried again after this long
 WATCH_S = 30                # how often it looks at whether a calendar or the PC is due a look
 RANG_S = 3 * 3600           # for this long after a reminder went off, the phone offers to put it off (the PC for less)
 TWICE_S = 0.6           # two taps of the talk key this close together open the box to type in
 RINGS, RING_AGAIN_S = 3, 45     # a timer nobody answers rings this often, this far apart
+TODAY = re.compile(r"(?<![-\w])(?:today|tonight|this (?:morning|afternoon|evening))\b(?!['\u2019-])(?: (?=[,.?!])|)", re.I)
 HELLO_S = 15 * 60           # Chronos said hello when it started: not again this soon
 AGAIN_S = 15 * 60           # ...and "snooze" means that one
 HEADS_UP_S = 20             # how often it looks at whether there's something to bring up
@@ -81,8 +84,8 @@ class SpokenCaption:
     """One reply's caption, grown as each sentence becomes AUDIBLE, so the
     words on screen follow the voice instead of racing ahead of it."""
 
-    def __init__(self, bus):
-        self.bus = bus
+    def __init__(self, bus, turn: int = 0):
+        self.bus, self.turn = bus, turn
         self.at = time.time()                 # it belongs to this turn, though it's only heard later
         self.earlier = False                  # its session is gone: the one after it never said this
         self.seq = None
@@ -93,7 +96,7 @@ class SpokenCaption:
         with self._lock:
             self.parts.append(text)
             if self.seq is None:
-                self.seq = self.bus.caption("chronos", text, ts=self.at)
+                self.seq = self.bus.caption("chronos", text, ts=self.at, turn=self.turn)
             else:
                 self.bus.update_caption(self.seq, " ".join(self.parts), final=True)
 
@@ -164,6 +167,7 @@ TOOL_LABELS = {
     "mcp__chronos__list_tasks": "checking on tasks",
     "mcp__chronos__cancel_task": "stopping a task",
     "mcp__chronos__read_calendar": "checking your calendar",
+    "mcp__chronos__weather": "checking the weather",
     "mcp__chronos__computer_health": "checking your PC",
     "mcp__chronos__watch_page": "looking at that page",
     "mcp__chronos__heads_ups": "changing what I bring up",
@@ -243,6 +247,8 @@ class Chronos:
         self._alone_stopped = False                      # ...and you've told it to stop
         self._queue: list[dict] = []                     # routine runs waiting for their moment
         self._jobs: dict[int, dict] = {}                 # routine runs in progress
+        self._opened = asyncio.Event()                   # the phone app has just been opened
+        self._ran: dict[int, str] = {}                   # ...and the time each last ran for, should that not get written down
         self._folder_sizes: dict[int, dict[str, int]] = {}
         self._folder_last: dict[int, float] = {}
         self._folder_scan_at = 0.0
@@ -757,7 +763,8 @@ class Chronos:
         self.saying = "" if source == "routine" else text
         spoken: list[str] = []
         tools: list[str] = []
-        cap = SpokenCaption(self.bus)
+        turn = self.bus.turn = self.bus.new_turn()          # a card shown on the way belongs to this reply
+        cap = SpokenCaption(self.bus, turn)
         self.cap, self.turn_tools, self.answering, self.joining = cap, tools, source != "routine", False
         t0 = time.time()
         finished, failed = False, ""
@@ -796,7 +803,7 @@ class Chronos:
         except Exception as e:                   # never leave a question hanging in silence
             failed = self.report_error(repr(e))
         finally:
-            chronos_tools.ORIGIN = {}
+            chronos_tools.ORIGIN, self.bus.turn = {}, 0
             here = [d for d in self.forgot if d.here]
             for d in here:                       # the words of this turn were about it too
                 d.look.times.append((t0 - 3, time.time() + 1))
@@ -804,7 +811,8 @@ class Chronos:
                 history.record(*FORGOT, source=source)
                 self._from_thread("forgot")
             elif not self.joining:               # (if so, the whole sentence gets a turn of its own)
-                history.record((shown or text) + (f" [with: {along.label}]" if along else ""), plain(" ".join(spoken)), tools, interrupted=not finished, source=source)
+                history.record((shown or text) + (f" [with: {along.label}]" if along else ""), plain(" ".join(spoken)), tools, interrupted=not finished, source=source,
+                               cards=self.bus.cards_of(turn))
             self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
@@ -919,6 +927,7 @@ class Chronos:
                 with self._rang_lock:
                     self.rang = [r for r in self.rang if not d.look.hits(r["text"])]
                     self.bus.set_rang(self.rang)
+                self.bus.forget(d.look.hits)
                 holds = await asyncio.to_thread(forget.copies_of, d.look)
                 sid = getattr(self.brain, "session_id", None)
                 if d.here or sid and any(p.stem == sid for p in holds):
@@ -1149,8 +1158,11 @@ class Chronos:
 
     def phone_here(self, visible: bool) -> None:
         """Called on each of the phone app's requests (and when it's put away)."""
+        opened = visible and not self._on_phone()
         self.phone_seen = time.monotonic()
         self.phone_visible = visible
+        if opened and self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self._opened.set)         # what's been waiting for you comes now, not at the next look
 
     def _where(self) -> str:
         """Where you are: "pc", "phone" (the app is open) or "away"."""
@@ -1290,7 +1302,7 @@ class Chronos:
     def upcoming(self, now) -> list[dict]:
         """What's next, for the face's "coming up": reminders, follow-ups and
         the next run of each timed routine."""
-        items = [{"id": r.id, "text": ("Follow-up: " if r.kind == FOLLOW_UP else "") + r.text,
+        items = [{"id": r.id, "text": ("Follow-up: " if r.kind == FOLLOW_UP else "") + self._undated(r, now),
                   "when": waiting.words(r, now) if r.wait_for else clock.spoken_when(r.due_dt.astimezone(self.tz), now), "due": r.due,
                   "kind": r.kind, "at": r.due_dt.timestamp()} for r in self.store.all()[:5]]
         if self.cfg.get("routines", True):
@@ -1300,6 +1312,13 @@ class Chronos:
                                   "when": clock.spoken_when(r.at_dt.astimezone(self.tz), now), "kind": "routine"})
         return sorted(items, key=lambda i: datetime.fromisoformat(i["due"]))[:5]
 
+    def _undated(self, r, now) -> str:
+        """"Work today, 5:30 to 11" is right when it's said, and wrong beside
+        "tomorrow at 3:30" until then."""
+        if r.due_dt.astimezone(self.tz).date() == now.date() or r.wait_for:
+            return r.text
+        return " ".join(TODAY.sub("", r.text).split()).strip(" ,:;") or r.text
+
     def _queued(self) -> set[int]:
         return {j["id"] for j in self._queue} | set(self._jobs)
 
@@ -1307,13 +1326,14 @@ class Chronos:
         now = self.now()
         mono = time.monotonic()
         if self.cfg.get("routines", True):
+            queued = self._queued()              # before reading: one that ends meanwhile is still "due" in what's read
             items = await asyncio.to_thread(self.routines.all)
-            queued = self._queued()
             for r in items:
-                if not r.enabled or r.trigger != "time" or not r.at_dt or r.at_dt > now or r.id in queued:
+                if not r.enabled or r.trigger != "time" or not r.at_dt or r.at_dt > now or r.id in queued \
+                        or self._ran.get(r.id) == r.at:
                     continue
                 if now - r.at_dt > routines.LATE_LIMIT:
-                    await asyncio.to_thread(self.routines.finished, r.id, now=now, ok=False, skipped=True,
+                    await asyncio.to_thread(self.routines.finished, r.id, now=now, ok=False, skipped=True, due=r.at,
                                             result="missed by more than 12 hours, so skipped")
                     activity.record("routine", event="skipped", id=r.id, name=r.name, due=r.at)
                     log(f"[routine] #{r.id} {r.name!r} skipped: due {r.at}, too late to run")
@@ -1344,8 +1364,8 @@ class Chronos:
                 if job["not_before"] > mono:
                     continue
                 r = await asyncio.to_thread(self.routines.get, job["id"])
-                if r is None or not r.enabled or not self.cfg.get("routines", True):
-                    self._queue.remove(job)
+                if r is None or not r.enabled or not self.cfg.get("routines", True) or job.get("due") and job["due"] != r.at:
+                    self._queue.remove(job)              # gone, paused, or that time has been dealt with
                     continue
                 if r.attended:
                     if not self._quiet() or mono - self.last_activity < 15 or not self._present() \
@@ -1470,14 +1490,25 @@ class Chronos:
         log(f"[watch] brought up {', '.join(f'#{i}' for i in ids)} ({via})")
 
     async def run_routine(self, r: routines.Routine, job: dict) -> None:
+        """One run. It's only let go of once its next time is written down:
+        until then the routine still looks due, and would be run again."""
+        try:
+            await self._run_routine(r, job)
+        finally:
+            self._jobs.pop(r.id, None)
+            if not r.attended:
+                self.alone = None
+            self._show_work()
+
+    async def _run_routine(self, r: routines.Routine, job: dict) -> None:
         now = self.now()
         due_at = datetime.fromisoformat(job["due"]) if job.get("due") else None
         files = [tuple(f) for f in job.get("files") or []] or None
         prompt = routines.build_prompt(r, user=self.cfg.get("user_name") or "", now=now, due_at=due_at,
                                        files=files, tz=self.tz)
         t0 = time.time()
-        held = False
         cards: list[dict] = []
+        due = job.get("due") or ""
         try:
             if r.attended:
                 log(f"[routine] #{r.id} {r.name!r} running with you")
@@ -1485,24 +1516,16 @@ class Chronos:
             else:
                 log(f"[routine] #{r.id} {r.name!r} running on its own")
                 ok, text, err = await self._on_its_own(r, prompt, cards)
-                if ok and routines.has_news(text):
-                    await asyncio.to_thread(self.routines.hold, r, text, cards[-1] if cards else None)
-                    held = True
         except asyncio.CancelledError:
             if r.attended or self._alone_stopped:
                 # you stopped it or talked over it: that's an answer, not a reason to start again
-                self.routines.finished(r.id, now=self.now(), ok=False, result="stopped by you",
+                self.routines.finished(r.id, now=self.now(), ok=False, result="stopped by you", due=due,
                                        handled=[f[0] for f in files or []], present=job.get("present"))
                 activity.record("routine", event="stopped", id=r.id, name=r.name)
                 log(f"[routine] #{r.id} {r.name!r} stopped")
             else:                           # Chronos is closing: still due, so it runs at the next launch
                 log(f"[routine] #{r.id} {r.name!r} cut off; it runs again at the next launch")
             raise
-        finally:
-            self._jobs.pop(r.id, None)
-            if not r.attended:
-                self.alone = None
-            self._show_work()
         if not ok and job["tries"] < 1:
             job["tries"] += 1
             job["not_before"] = time.monotonic() + 15 * 60
@@ -1511,8 +1534,19 @@ class Chronos:
             activity.record("routine", event="failed", id=r.id, name=r.name, result=(err or text)[:300], retry=True)
             return
         names = [f[0] for f in files or []]
-        await asyncio.to_thread(self.routines.finished, r.id, now=self.now(), ok=ok, result=err or text,
-                                handled=names, present=job.get("present"))
+        held = bool(ok and not r.attended and routines.has_news(text))
+        self._ran[r.id] = due
+        for left in (2, 1, 0):
+            try:
+                await asyncio.to_thread(self.routines.finished, r.id, now=self.now(), ok=ok, result=err or text, due=due,
+                                        handled=names, present=job.get("present"),
+                                        tell=(text, cards[-1] if cards else None) if held else None)
+                break
+            except OSError as e:                         # the disk is full, or something else has the file
+                log(f"[routine] #{r.id} {r.name!r} ran, but that couldn't be written down: {e!r}")
+                if not left:
+                    return
+                await asyncio.sleep(WRITE_AGAIN_S)
         activity.record("routine", event="ran", id=r.id, name=r.name, ok=ok, attended=r.attended,
                         held=held, files=", ".join(names[:20]), seconds=round(time.time() - t0),
                         result=(err or text)[:500])
@@ -1553,15 +1587,17 @@ class Chronos:
         """Hand over what was found beside the conversation: spoken on the PC
         or the phone, or (to="away") sent as a notification. Either way it's
         kept in the conversation, and the conversation's session is told."""
+        turn = self.bus.new_turn()
+        self.bus.caption("chronos", text, turn=turn, of={"kind": kind, "name": name})
         for c in cards:
-            self.bus.card(c.get("title", ""), c.get("text", ""), rich=True)
+            self.bus.card(c.get("title", ""), c.get("text", ""), rich=True, turn=turn)
         if to == "away":
-            self.bus.caption("chronos", text)
             self.notify(kind, title or name or self.name, text, tag=tag, missed=missed)
         else:
-            self.speak(text, to=to)
+            say(f"[{self.name.lower()}] {text}")
+            self.speak(text, caption=False, to=to)
             self._active()
-        history.record(f"({kind}) {name}", text, [], source=kind)
+        history.record(f"({kind}) {name}", text, [], source=kind, cards=self.bus.cards_of(turn))
         shown = "".join(f" [On screen, {c.get('title')}: {str(c.get('text'))[:1500]}]" for c in cards)
         self.told.append(f"From the {kind} \u201c{name}\u201d: {text}{shown}")
 
@@ -1591,7 +1627,11 @@ class Chronos:
 
     async def routine_loop(self) -> None:
         while not self.stopping.is_set():
-            await asyncio.sleep(TICK_S)
+            try:
+                await asyncio.wait_for(self._opened.wait(), TICK_S)
+            except asyncio.TimeoutError:
+                pass
+            self._opened.clear()
             try:
                 await self._routine_tick()
             except Exception as e:                 # a bad routine must never stop the others
@@ -2483,6 +2523,11 @@ class Chronos:
             await self.tasks.recover()
         except OSError as e:
             log(f"[task] couldn't read the tasks: {e!r}")
+        try:
+            for r in await asyncio.to_thread(self.routines.mend, self.now()):
+                log(f"[routine] #{r.id} {r.name!r} was set a turn too far on; it runs next at its usual time")
+        except OSError as e:
+            log(f"[routine] couldn't read the routines: {e!r}")
         self._catch_up()
         self.bus.set_info(up=True)           # the desktop app keeps an update once it gets this far
         self.bus.set_activity("")

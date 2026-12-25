@@ -38,7 +38,7 @@ def test_what_is_marked_stays_clear_to_see(scale):
     [(img, x, y)] = pointing.draw([Mark(rect, "Click Display", 1)], SCREEN, scale)
     middle = img.getpixel((460 - x, 320 - y))
     edge = img.getpixel((460 - x, 300 - y - round(5 * scale) + 1))
-    assert middle[3] == 0 and edge[3] > 200 and edge[:3] == pytest.approx(pointing.PINK, abs=30)
+    assert middle[3] == 0 and edge[3] > 200 and edge[:3] == pytest.approx(pointing.ACCENT, abs=30)
 
 
 def test_a_very_long_label_and_none_at_all_both_draw():

@@ -10,10 +10,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg0: #0b0a09; --bg1: #131210;
-    --ink: #f1ebe0; --muted: rgba(241,235,224,.56); --faint: rgba(241,235,224,.3);
+    --bg0: #0c0b12; --bg1: #14121c;
+    --ink: #f0edf8; --muted: rgba(240,237,248,.56); --faint: rgba(240,237,248,.3);
     --gold: #a98bf0; --gold-soft: rgba(169,139,240,.15);    /* the accent: purple */
-    --glass: rgba(19,18,16,.84); --edge: rgba(169,139,240,.22);
+    --glass: rgba(20,18,28,.84); --edge: rgba(169,139,240,.22);
     --accent: #a98bf0;
     --display: "Cinzel", "Trajan Pro", Georgia, serif;
     --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
@@ -48,7 +48,7 @@
   #clock .d { margin-top: 6px; font-size: 17px; color: var(--muted); }
   #next { margin-top: 18px; max-width: 280px; margin-left: auto; }
   #next h4 { margin: 0 0 6px; font-family: var(--display); font-weight: 400; font-size: 10px; letter-spacing: .32em; color: var(--faint); }
-  #next .r { font-size: 15px; color: var(--ink); opacity: .8; line-height: 1.35; padding: 3px 0; border-top: 1px solid rgba(240,226,200,.06); }
+  #next .r { font-size: 15px; color: var(--ink); opacity: .8; line-height: 1.35; padding: 3px 0; border-top: 1px solid rgba(216,208,246,.06); }
   #next .r em { color: var(--muted); font-style: normal; display: block; font-size: 13px; }
 
   /* right: cards put on screen */
@@ -77,10 +77,10 @@
   #said .prev { color: var(--muted); }
   #said.fade, #you.fade { opacity: 0; }
   #bar { margin-top: 16px; display: flex; gap: 10px; align-items: center; }
-  #ask { flex: 1; background: rgba(19,18,16,.7); border: 1px solid rgba(169,139,240,.18); color: var(--ink);
+  #ask { flex: 1; background: rgba(20,18,28,.7); border: 1px solid rgba(169,139,240,.18); color: var(--ink);
     border-radius: 999px; padding: 11px 18px; font: 16px var(--serif); outline: none; transition: border-color .3s, background .3s; }
   #ask::placeholder { color: var(--faint); font-style: italic; }
-  #ask:focus { border-color: rgba(169,139,240,.5); background: rgba(19,18,16,.92); }
+  #ask:focus { border-color: rgba(169,139,240,.5); background: rgba(20,18,28,.92); }
   /* what goes along with your next question */
   #shown { display: none; align-items: center; gap: 8px; margin: 12px auto -6px; max-width: 100%; width: fit-content; padding: 5px 6px 5px 13px;
     border-radius: 999px; background: var(--gold-soft); border: 1px solid var(--edge); font-size: 14px; color: var(--ink); }
@@ -120,7 +120,7 @@
   #perm.on ~ #rang { display: none; }
 
   #offline { position: fixed; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center;
-    background: rgba(11,10,9,.76); font-family: var(--display); letter-spacing: .4em; font-size: 13px; color: var(--muted); }
+    background: rgba(12,11,18,.76); font-family: var(--display); letter-spacing: .4em; font-size: 13px; color: var(--muted); }
   #offline.on { display: flex; }
 
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -558,11 +558,11 @@ function frame(now) {
 
   // sky
   const g = cx.createRadialGradient(W / 2, H * .44, 0, W / 2, H * .44, Math.max(W, H) * .75);
-  g.addColorStop(0, "#17130e"); g.addColorStop(.55, "#0c0a08"); g.addColorStop(1, "#050404");
+  g.addColorStop(0, "#16122a"); g.addColorStop(.55, "#0c0a15"); g.addColorStop(1, "#050409");
   cx.fillStyle = g; cx.fillRect(0, 0, W, H);
   for (const s of stars) {
     const a = s.a * (.6 + .4 * Math.sin(breath * s.s + s.p));
-    cx.fillStyle = `rgba(242,232,212,${a})`; cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, 6.283); cx.fill();
+    cx.fillStyle = `rgba(228,222,250,${a})`; cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, 6.283); cx.fill();
   }
 
   // with cards on the right, the dial steps left to make room

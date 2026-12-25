@@ -447,9 +447,12 @@ class PhoneApi:
             if path == "/phone/hello" and method == "GET":
                 if dev is None:
                     return self._json({"paired": False})
-                return self._json({"paired": True, "device": app.devices.public(dev),
-                                   "push_key": app.push_keys.public(),
-                                   "name": app.name, "user": app.cfg.get("user_name") or ""})
+                got = {"paired": True, "device": app.devices.public(dev), "push_key": app.push_keys.public(),
+                       "name": app.name, "user": app.cfg.get("user_name") or ""}
+                if q.get("turns"):                    # opening the app is one trip to the PC, not one for each of these
+                    app.phone_here(True)
+                    got |= {"turns": self._turns(q["turns"]), "state": self.state(0)}
+                return self._json(got)
             if dev is None:
                 return self._json({"error": "not paired"}, 401)
             app.devices.seen(dev["id"])
@@ -473,7 +476,9 @@ class PhoneApi:
                 app.bus.wait_change(v, float(q.get("wait", POLL_WAIT_S)))
             if app.phone_visible:                 # it may have been put away while this waited
                 app.phone_here(True)
-            return self._json(self.state(int(q.get("clip", 0))))
+            # what was said meanwhile, read before how things are now: nothing falls between the two
+            more = {"turns": self._turns(q["turns"])} if q.get("turns") else {}
+            return self._json({**self.state(int(q.get("clip", 0))), **more})
         if path == "/phone/audio":
             mp3 = app.phone_voice.clip(int(q.get("seq", 0)))
             if mp3 is None:
@@ -484,11 +489,14 @@ class PhoneApi:
         if path == "/phone/files":
             return self._json({"files": app.shared.all()})
         if path == "/phone/history":
-            n = max(1, min(int(q.get("limit", 40)), 200))
-            turns = history.recent(n)
-            return self._json({"turns": [{"t": t.get("t"), "you": t.get("you", ""), "chronos": t.get("chronos", ""),
-                                          "source": t.get("source", "")} for t in turns]})
+            return self._json({"turns": self._turns(q.get("limit", 40))})
         raise PhoneError(404, "not found")
+
+    @staticmethod
+    def _turns(n) -> list[dict]:
+        """The last `n` things said, with the cards that were shown with them."""
+        return [{"t": t.get("t"), "you": t.get("you", ""), "chronos": t.get("chronos", ""), "source": t.get("source", ""),
+                 **({"cards": t["cards"]} if t.get("cards") else {})} for t in history.recent(max(1, min(int(n), 200)))]
 
     # -- files: these don't come through `handle`, since they can be large --
     def give(self, headers, raw_path: str):
@@ -622,7 +630,7 @@ class PhoneApi:
         return {
             "version": s["version"], "state": s["state"], "activity": s["activity"],
             "captions": s["captions"], "cards": s["cards"], "pending": s["pending"],
-            "coming": s["reminders"], "rang": s["rang"], "lists": s["lists"], "ts": s["ts"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
+            "coming": s["reminders"], "rang": s["rang"], "lists": s["lists"], "past": s["past"], "ts": s["ts"], "tasks": s["tasks"], "looking": time.time() - s["screen_at"] < 4,
             "clips": app.phone_voice.clips_after(clip_seq),
             "phone_turn": app.mouth.target == "phone",
             "brain": app.brain_ok, "name": app.name, "pages": s["info"].get("pages", ""),

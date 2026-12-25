@@ -4,6 +4,13 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 25 December 2026: Said once, and easier to read on your phone
+- The morning briefing could come twice, and then skip a day. It comes once now, and a briefing that was set a day too far on has been put right.
+- On your phone, what I say and the card that goes with it are together, and you start at the beginning. Long ones are folded: tap to read it all. Cards stay in the conversation, on the PC too.
+- The phone app opens at once, and what was waiting for you comes with it. What you send is on screen straight away, and it says so if it didn't get through.
+- Weather: "do I need a jacket?", "what's the weekend like?". I get it from Open-Meteo, a free weather service, and only the name of the place is sent.
+- A reminder that says "today" no longer says it while it's still tomorrow's.
+
 ## 24 December 2026: Tell me when that page changes
 - "Tell me when it's back in stock", "when the price drops below 300", "when tickets go on sale", "when that page changes": I look at the page every half hour, on this PC, without using your Claude plan, and tell you once.
 - If you're out, it goes to your phone. In quiet hours it waits until the morning.

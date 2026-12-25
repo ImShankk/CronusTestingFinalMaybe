@@ -154,6 +154,9 @@ and routines. A repeat is a short text (`daily`, `weekly:mon,thu`, `monthly:last
 made, so it doesn't move with the clocks, and `next_after` counts in the person's time
 zone. A repeat from before that, whose time had slipped, is put right by `_clock_time`.
 
+A routine's time counts once: `routines.finished(due=...)` does nothing for a time that's been
+dealt with, and a run keeps its place in `app._jobs` until that is written.
+
 A reminder that has gone off is in `app.rang` for three hours, or until someone deals with
 it. The pages and the phone show it with buttons, and all of them (and "snooze", from
 `console.again`) end in `app.put_off`, which sets a new one-off with the same words and
@@ -169,8 +172,17 @@ let a page stay open while the engine restarts:
 - `info.pages`: a fingerprint of the page files. When it changes, a page loads itself again
   at a moment when nothing is half-typed.
 
-The phone gets only the last few captions with the state. After being away it reads the
-history again (`missed`, `loadHistory`).
+**Words and cards belong together.** Every reply, and everything Chronos brings up by itself,
+has a number (`bus.new_turn`); its captions and cards carry it, and `history.record` keeps the
+cards with the words. `_tell` puts the words up first, then the card, once each.
+
+**The phone.** It keeps the page itself (`sw.js`) and opens from that, so it can be older than
+the PC's: `server.py` writes `info.pages` into it, and a page that finds another number loads
+itself again. Opening is one request (`/phone/hello?turns=40`: the conversation and the state).
+The state has only the last few captions, so after being away, or when something was forgotten
+(`past`), it asks for the conversation again (`missed`). Opening the app also wakes
+`routine_loop`: a result that was waiting for you is handed over then, not at the next look.
+Words are sent compressed.
 
 ## Work beside the conversation
 

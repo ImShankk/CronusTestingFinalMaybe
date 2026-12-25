@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from chronos import pages, sound, turns
+from chronos import pages, sound, turns, weather
 from chronos.calendars import CalendarError, fetch, read
 from chronos.health import Watch, biggest, busiest, drives, graphics, read as read_pc, report
 from chronos.presence import full_screen
@@ -78,6 +78,26 @@ def test_a_real_web_page_is_read(monkeypatch):
     assert page.title == "Example Domain" and any("domain" in x for x in page.lines)
     with pytest.raises(pages.PageError):
         pages.fetch("https://localhost/")
+
+
+def test_the_real_weather_is_read(monkeypatch):
+    monkeypatch.setattr(pages, "fetch", FETCH)
+    said = {}
+    for place, units in (("Portland, Maine", ""), ("Reykjavik", ""), ("Denver", "metric")):
+        for left in (2, 1, 0):
+            try:
+                said[place] = weather.look(place, 3, units)
+                break
+            except weather.Unreachable as e:           # (that it's sometimes down says nothing about this)
+                print(place, e)
+                if not left:
+                    pytest.skip(f"the weather service can't be reached from here: {e}")
+                time.sleep(10)
+    print("\n\n".join(said.values()))
+    assert said["Portland, Maine"].startswith("Portland, Maine, United States. Now (") and "\u00b0F" in said["Portland, Maine"]
+    assert "Iceland. Now (" in said["Reykjavik"] and "km/h" in said["Reykjavik"] and said["Denver"].startswith("Denver, Colorado") and "\u00b0C" in said["Denver"]
+    for x in said.values():
+        assert "Today, " in x and "Tomorrow, " in x and x.count("high ") == 3 and "unknown" not in x and "By the hour: " in x
 
 
 def test_a_busy_thread_does_not_hold_up_the_ones_that_play_and_listen():

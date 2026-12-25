@@ -9,8 +9,8 @@
 (function () {
   const COLOURS = ["#e24d8b", "#338ced", "#d28e05", "#00a888"];       // checked for colour blindness, in this order
   const CSS = `
-  .md { --md-ink: #f1ebe0; --md-soft: rgba(241,235,224,.78); --md-muted: rgba(241,235,224,.6); --md-line: rgba(240,226,200,.14);
-    --md-fill: rgba(240,226,200,.07); --md-accent: #f08bc6; color: var(--md-soft); font: 13.5px/1.55 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  .md { --md-ink: #f0edf8; --md-soft: rgba(240,237,248,.78); --md-muted: rgba(240,237,248,.6); --md-line: rgba(216,208,246,.14);
+    --md-fill: rgba(216,208,246,.07); --md-accent: var(--accent, #a98bf0); color: var(--md-soft); font: 13.5px/1.55 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     overflow-wrap: anywhere; text-align: left; }
   .md > :first-child { margin-top: 0 !important; } .md > :last-child { margin-bottom: 0 !important; }
   .md p, .md ul, .md ol, .md blockquote, .md .m-wide, .md .m-code, .md figure { margin: 0 0 .75em; }
@@ -26,8 +26,8 @@
   .md th, .md td { padding: .38em .7em .38em 0; border-bottom: 1px solid var(--md-line); vertical-align: top; text-align: left; overflow-wrap: normal; } .md th { color: var(--md-muted); font-weight: 500; white-space: nowrap; } .md td:first-child { color: var(--md-ink); }
   .md .m-num { text-align: right; padding-right: .9em; white-space: nowrap; }
   .md figure { position: relative; } .md figcaption { color: var(--md-ink); font-weight: 600; margin-bottom: .5em; display: flex; gap: 10px; align-items: baseline; }
-  .md figcaption span { flex: 1; } .md .m-flip, .copycard { all: unset; cursor: pointer; font: 12px/1.6 "Segoe UI", -apple-system, system-ui, sans-serif; color: rgba(241,235,224,.6); padding: 0 4px; border-radius: 4px; white-space: nowrap; }
-  .md .m-flip:hover, .copycard:hover { color: #f1ebe0; } .md .m-flip:focus-visible, .copycard:focus-visible, .md svg:focus-visible { outline: 2px solid #f08bc6; outline-offset: 2px; }
+  .md figcaption span { flex: 1; } .md .m-flip, .copycard { all: unset; cursor: pointer; font: 12px/1.6 "Segoe UI", -apple-system, system-ui, sans-serif; color: rgba(240,237,248,.6); padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+  .md .m-flip:hover, .copycard:hover { color: #f0edf8; } .md .m-flip:focus-visible, .copycard:focus-visible, .md svg:focus-visible { outline: 2px solid var(--accent, #a98bf0); outline-offset: 2px; }
   .md .m-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-bottom: .55em; color: var(--md-soft); font-size: .92em; } .md .m-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; } .md .m-legend i.m-line { height: 2px; width: 14px; border-radius: 1px; vertical-align: 4px; }
   .md .m-bars { display: grid; grid-template-columns: minmax(auto, 38%) 1fr; gap: 7px 10px; align-items: center; font-size: .93em; } .md .m-bars .m-of { overflow-wrap: anywhere; line-height: 1.25; }
   .md .m-bars .m-row { display: grid; gap: 2px; } .md .m-bars .m-lane { display: flex; align-items: center; height: 18px; position: relative; } .md .m-bars .m-lane.m-thin { height: 13px; font-size: .88em; }
@@ -36,8 +36,8 @@
   .md .m-share { display: flex; gap: 2px; height: 28px; margin-bottom: .6em; } .md .m-share div { min-width: 2px; border-radius: 4px; color: #fff; font: 600 12px/28px "Segoe UI", system-ui, sans-serif; overflow: hidden; white-space: nowrap; padding-left: 7px; } .md .m-share div.m-bare { padding: 0; }
   .md .m-parts { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 14px; font-size: .93em; font-variant-numeric: tabular-nums; } .md .m-parts b { font-weight: 600; color: var(--md-ink); text-align: right; } .md .m-parts em { font-style: normal; color: var(--md-muted); text-align: right; }
   .md svg { display: block; touch-action: pan-y; } .md svg text { fill: var(--md-muted); font: 11px "Segoe UI", -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; } .md svg .m-end, .md svg .m-node text { fill: var(--md-ink); }
-  .md .m-tip { position: absolute; z-index: 3; pointer-events: none; background: #302c27; border: 1px solid rgba(240,226,200,.2); border-radius: 7px; padding: 5px 9px; font-size: 12px; line-height: 1.5; color: var(--md-muted); white-space: nowrap; } .md .m-tip b { color: var(--md-ink); font-weight: 600; margin-right: 6px; } .md .m-tip i { display: inline-block; width: 12px; height: 2px; vertical-align: 4px; margin-right: 6px; }
-  .md .m-flow { overflow-x: auto; } .md .m-node rect { fill: #25221e; stroke: rgba(240,226,200,.26); } .md .m-node text { font-size: 12.5px; } .md .m-edge { fill: none; stroke: rgba(241,235,224,.5); stroke-width: 1.4; } .md .m-says rect { fill: #1b1916; }`;
+  .md .m-tip { position: absolute; z-index: 3; pointer-events: none; background: #353148; border: 1px solid rgba(216,208,246,.2); border-radius: 7px; padding: 5px 9px; font-size: 12px; line-height: 1.5; color: var(--md-muted); white-space: nowrap; } .md .m-tip b { color: var(--md-ink); font-weight: 600; margin-right: 6px; } .md .m-tip i { display: inline-block; width: 12px; height: 2px; vertical-align: 4px; margin-right: 6px; }
+  .md .m-flow { overflow-x: auto; } .md .m-node rect { fill: #272436; stroke: rgba(216,208,246,.26); } .md .m-node text { font-size: 12.5px; } .md .m-edge { fill: none; stroke: rgba(240,237,248,.5); stroke-width: 1.4; } .md .m-says rect { fill: #1c1a27; }`;
   let styled = false;
   const E = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
   const V = (tag, at, ...kids) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); e.append(...kids); return e; };
@@ -220,16 +220,16 @@
       const left = Math.max(...ts.map((t) => say(t, unit, true).length)) * 6.3 + 10, ends = pts[pts.length - 1].v, right = Math.max(...ends.map((v) => (v === null ? 0 : say(v, unit, true).length))) * 6.6 + 14;
       const X = (i) => left + (i * (W - left - right)) / (pts.length - 1), Y = (v) => base - ((v - lo) / (hi - lo)) * (base - top);
       const svg = V("svg", { width: W, height: H, role: "img", tabindex: 0, "aria-label": `${fig.querySelector("figcaption span").textContent}: a line from ${pts[0].name} to ${pts[pts.length - 1].name}. The Numbers button lists every value.` });
-      for (const t of ts) svg.append(V("line", { x1: left, x2: W - right, y1: Y(t), y2: Y(t), stroke: "rgba(240,226,200,.12)" }), V("text", { x: left - 7, y: Y(t) + 4, "text-anchor": "end" }, say(t, unit, true)));
+      for (const t of ts) svg.append(V("line", { x1: left, x2: W - right, y1: Y(t), y2: Y(t), stroke: "rgba(216,208,246,.12)" }), V("text", { x: left - 7, y: Y(t) + 4, "text-anchor": "end" }, say(t, unit, true)));
       const n = pts.length - 1, room = Math.max(...pts.map((p) => p.name.length)) * 9.3 + 10, step = Math.max(1, Math.ceil((room * n) / (W - left - right)));
       pts.forEach((p, i) => { if (i === n || i === 0 || (i % step === 0 && n - i >= step)) svg.append(V("text", { x: X(i), y: H - 6, "text-anchor": i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle" }, p.name)); });
       const used = [];
       names.forEach((_, s) => {
         let d = "", up = false; pts.forEach((p, i) => { if (p.v[s] === null) { up = false; return; } d += `${up ? "L" : "M"}${X(i).toFixed(1)} ${Y(p.v[s]).toFixed(1)}`; up = true; });
         svg.append(V("path", { d, fill: "none", stroke: COLOURS[s], "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
-        if (ends[s] !== null) { const y = Y(ends[s]), x = X(pts.length - 1); svg.append(V("circle", { cx: x, cy: y, r: 4, fill: COLOURS[s], stroke: "#1b1916", "stroke-width": 2 })); if (used.every((u) => Math.abs(u - y) > 12)) { svg.append(V("text", { class: "m-end", x: x + 8, y: y + 4 }, say(ends[s], unit, true))); used.push(y); } }
+        if (ends[s] !== null) { const y = Y(ends[s]), x = X(pts.length - 1); svg.append(V("circle", { cx: x, cy: y, r: 4, fill: COLOURS[s], stroke: "#1c1a27", "stroke-width": 2 })); if (used.every((u) => Math.abs(u - y) > 12)) { svg.append(V("text", { class: "m-end", x: x + 8, y: y + 4 }, say(ends[s], unit, true))); used.push(y); } }
       });
-      const hair = V("line", { y1: top, y2: base, stroke: "rgba(241,235,224,.4)", visibility: "hidden" }); svg.append(hair); let at = -1;
+      const hair = V("line", { y1: top, y2: base, stroke: "rgba(240,237,248,.4)", visibility: "hidden" }); svg.append(hair); let at = -1;
       const pick = (i) => {
         at = Math.max(0, Math.min(pts.length - 1, i)); const p = pts[at], x = X(at); hair.setAttribute("x1", x); hair.setAttribute("x2", x); hair.setAttribute("visibility", "visible");
         tip.replaceChildren(E("div", "", p.name), ...names.map((n, s) => { const k = E("i"); k.style.background = COLOURS[s]; return E("div", "", k, E("b", "", p.v[s] === null ? "\u2013" : say(p.v[s], unit)), n); }));
@@ -278,7 +278,7 @@
     rows.forEach((row) => { const h = Math.max(20, ...row.map((x) => x.h)); row.forEach((x) => { x.x += 4 - least; x.y = y + h / 2; }); y += h + (labels ? 54 : 32); });
     const W = Math.max(...rows.flat().map((x) => x.x + x.w / 2)) + (edges.some((e) => e.a === e.b) ? 28 : 4), H = y - (labels ? 54 : 32) + 4, id = "a" + Math.random().toString(36).slice(2, 8);
     const svg = V("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": edges.map((e) => `${e.a.n} leads to ${e.b.n}${e.says ? `, ${e.says}` : ""}`).join(". ") },
-      V("defs", {}, V("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, V("path", { d: "M0 0L8 4L0 8z", fill: "rgba(241,235,224,.7)" }))));
+      V("defs", {}, V("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, V("path", { d: "M0 0L8 4L0 8z", fill: "rgba(240,237,248,.7)" }))));
     const words = [], nth = (a, i) => a[i < 0 ? a.length + i : i]; let far = 0;
     for (const x of all) for (const [k, end, next] of [["from", 0, 1], ["to", -1, -2]]) {        // several lines at one box: side by side, in order
       const here = down.filter((d) => nth(d.way, end) === x).sort((p, q) => nth(p.way, next).x - nth(q.way, next).x || down.indexOf(p) - down.indexOf(q));

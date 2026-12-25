@@ -1,7 +1,9 @@
-// Chronos phone app: keeps the app's own page for when the PC can't be
-// reached (it then says so), and shows notifications. Conversations and
-// everything under /phone/ always come live from the PC, never from here.
-const SHELL = "chronos-shell-v4";
+// Chronos phone app: keeps the app's own page, so it opens at once (and can
+// say so when the PC can't be reached), and shows notifications. A kept page
+// is looked up again behind it, and the page loads itself again if the PC has
+// a newer one. Conversations and everything under /phone/ always come live
+// from the PC, never from here.
+const SHELL = "chronos-shell-v5";
 const FILES = ["/m/", "/m/manifest.webmanifest", "/m/icon-180.png", "/m/icon-192.png", "/m/newsreader.woff2", "/m/cards.js"];
 
 self.addEventListener("install", e => {
@@ -18,10 +20,13 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || !url.pathname.startsWith("/m/")) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(SHELL).then(c => c.put(e.request, copy)); }
-    return r;
-  }).catch(() => caches.match(e.request).then(r => r || caches.match("/m/"))));
+  e.respondWith((async () => {
+    const shell = await caches.open(SHELL), kept = await shell.match(url.pathname);
+    const live = fetch(e.request).then(async r => { if (r.ok) await shell.put(url.pathname, r.clone()); return r; });
+    if (!kept) return live.catch(async err => (e.request.mode === "navigate" && await shell.match("/m/")) || Promise.reject(err));
+    e.waitUntil(live.catch(() => {}));
+    return kept;
+  })());
 });
 
 self.addEventListener("push", e => {

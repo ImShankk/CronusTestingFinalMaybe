@@ -465,6 +465,8 @@ _CHRONOS_LOW = {"current_time", "set_reminder", "list_reminders", "change_remind
                 # how this PC is doing (it only looks), and what Chronos may
                 # bring up by itself (being quieter is always safe)
                 "computer_health", "heads_ups",
+                # the forecast: a place's name goes out, numbers come back
+                "weather",
                 # what it knows about itself: its version, its guide, its settings
                 "about_chronos",
                 # how a name is written and said (never in a question it asks you)

@@ -500,7 +500,7 @@ def test_an_unattended_routine_carries_on_while_you_talk(tmp_path, monkeypatch):
     r = _routine(a)
 
     async def start():
-        a._queue.append({"id": r.id, "due": r.at, "tries": 0, "not_before": 0.0})
+        a._queue.append({"id": r.id, "due": a.routines.get(r.id).at, "tries": 0, "not_before": 0.0})
         await a._routine_tick()
         await asyncio.sleep(0.1)
         assert a.alone and a._queued() == {r.id} and not a.background
@@ -609,3 +609,134 @@ def test_one_that_runs_with_you_waits_until_you_are_here(tmp_path, monkeypatch):
     a.last_activity = time.monotonic() - 3600
     _run(a, a._routine_tick)
     assert a.turn is None and len(a._queue) == 1               # away: it waits
+
+
+# ---- one time, one run ----------------------------------------------------------------------
+
+def _due_now(a, r, late=timedelta(minutes=5)):
+    a.routines._update(r.id, lambda x: setattr(x, "at", (a.now() - late).isoformat(timespec="seconds")))
+    return a.routines.get(r.id)
+
+
+def test_a_slow_disk_never_runs_it_twice(tmp_path, monkeypatch):
+    """It was let go of before its next time was written down, so it was still
+    due: the briefing came twice, and the next day's was skipped."""
+    from chronos import app as app_mod
+    a = _app(tmp_path, monkeypatch)
+    r = _due_now(a, _routine(a))
+    monkeypatch.setattr(app_mod, "TICK_S", .002)
+    monkeypatch.setattr(presence, "idle_seconds", lambda: 900.0)
+    a.last_activity = time.monotonic() - 3600
+    write, read = a.routines.finished, a.routines.all
+
+    def slow(f, s):
+        def go(*x, **k):
+            out = f(*x, **k) if f is read else None      # what was read is old by the time it's used
+            time.sleep(s)
+            return out if f is read else f(*x, **k)
+        return go
+    a.routines.finished, a.routines.all = slow(write, .04), slow(read, .02)
+
+    async def go():
+        loop = asyncio.create_task(a.routine_loop())
+        await asyncio.sleep(.7)
+        a.stopping.set()
+        await loop
+    _run(a, go)
+    assert len(a.brain.asked) == 1
+    assert len(a.routines.notices()) == 1
+    assert timedelta(hours=23) < a.routines.get(r.id).at_dt - a.now() < timedelta(hours=24)       # tomorrow, not the day after
+
+
+def test_a_time_counts_once(tmp_path):
+    s = store(tmp_path)
+    r, _ = s.add(name="Briefing", instruction="tell me", when=NOW + timedelta(hours=1), repeat="daily", now=NOW)
+    due, later = r.at, NOW + timedelta(hours=1, minutes=2)
+    s.finished(r.id, now=later, ok=True, result="first", due=due, tell=("All clear.", None))
+    s.finished(r.id, now=later, ok=True, result="again", due=due, tell=("All clear, again.", None))
+    assert [n["text"] for n in s.notices()] == ["All clear."]
+    r = s.get(r.id)
+    assert r.at_dt == datetime.fromisoformat(due) + timedelta(days=1) and r.last_run["result"] == "first"
+
+
+def test_what_a_run_found_and_that_it_ran_are_written_together(tmp_path, monkeypatch):
+    s = store(tmp_path)
+    r, _ = s.add(name="Briefing", instruction="tell me", when=NOW + timedelta(hours=1), repeat="daily", now=NOW)
+
+    def full(data):
+        raise OSError(28, "No space left on device")
+    with monkeypatch.context() as m, pytest.raises(OSError):
+        m.setattr(s, "_write", full)
+        s.finished(r.id, now=NOW + timedelta(hours=1), ok=True, due=r.at, tell=("All clear.", None))
+    assert s.notices() == [] and s.get(r.id).at == r.at           # neither: it can be run again, and is told once
+
+
+def test_a_run_that_cant_be_written_down_isnt_run_over_and_over(tmp_path, monkeypatch):
+    from chronos import app as app_mod
+    a = _app(tmp_path, monkeypatch)
+    _due_now(a, _routine(a))
+    monkeypatch.setattr(app_mod, "TICK_S", .002)
+    monkeypatch.setattr(app_mod, "WRITE_AGAIN_S", .01)
+    a.last_activity = time.monotonic()
+    tries = []
+
+    def full(*x, **k):
+        tries.append(1)
+        raise OSError(28, "No space left on device")
+    a.routines.finished = full
+
+    async def go():
+        loop = asyncio.create_task(a.routine_loop())
+        await asyncio.sleep(.4)
+        a.stopping.set()
+        await loop
+    _run(a, go)
+    assert len(a.brain.asked) == 1 and len(tries) == 3
+
+
+def test_a_briefing_nobody_heard_makes_way_for_the_next(tmp_path):
+    s = store(tmp_path)
+    r, _ = s.add(template="morning_briefing", when=NOW + timedelta(hours=1), repeat="daily", now=NOW)
+    other, _ = s.add(name="Receipts", instruction="file them", when=NOW + timedelta(hours=1), repeat="daily", now=NOW)
+    s.hold(r, "Friday's.")
+    s.hold(other, "Two receipts.")
+    s.hold(other, "One receipt.")
+    s.hold(r, "Saturday's.")
+    assert [n["text"] for n in s.notices()] == ["Two receipts.", "One receipt.", "Saturday's."]
+
+
+@pytest.mark.parametrize("repeat, at, ran, expect", [
+    ("daily", (27, 8), (25, 9), (26, 8)),              # moved on twice: tomorrow, not Sunday
+    ("daily", (26, 8), (25, 9), (26, 8)),              # as it should be
+    ("daily", (25, 18), (24, 18), (25, 18)),           # later today
+    ("weekdays", (29, 8), (25, 9), (28, 8)),
+    ("weekly:friday", (39, 8), (25, 9), (32, 8)),
+    ("every:3d", (31, 8), (25, 9), (28, 8)),
+    ("every:3h", (27, 8), (25, 9), (27, 8)),           # counted in hours: left alone
+])
+def test_a_next_time_too_far_on_is_mended(tmp_path, repeat, at, ran, expect):
+    s, dec = store(tmp_path), lambda d, h: datetime(2026, 12, 1, h, tzinfo=NOW.tzinfo) + timedelta(days=d - 1)
+    now = dec(25, 11)
+    r, _ = s.add(name="B", instruction="x", when=dec(26, 8), repeat=repeat, now=now)
+
+    def put(x):
+        x.at, x.last_run = dec(*at).isoformat(), {"at": dec(*ran).isoformat(), "ok": True}
+    s._update(r.id, put)
+    s.mend(now)
+    assert s.get(r.id).at_dt == dec(*expect)
+    s._update(r.id, lambda x: setattr(x, "last_run", None))        # one that's yet to start stays where you put it
+    s._update(r.id, lambda x: setattr(x, "at", dec(40, 8).isoformat()))
+    assert s.mend(now) == [] and s.get(r.id).at_dt == dec(40, 8)
+
+
+def test_coming_up_never_says_today_beside_another_day(tmp_path, monkeypatch):
+    a = _app(tmp_path, monkeypatch)
+    now = a.now().replace(hour=11, minute=0)
+    a.store.path = tmp_path / "r.json"
+    s = a.store = ReminderStore(tmp_path / "r.json")
+    for text in ("work today at the cafe, 5:30 to 11", "Tonight: put the bins out", "call Sam today", "today's paper", "today"):
+        s.add(text, now + timedelta(days=1), now=now)
+    got = {i["text"] for i in a.upcoming(now)}
+    assert got == {"work at the cafe, 5:30 to 11", "put the bins out", "call Sam", "today's paper", "today"}
+    assert "work today at the cafe, 5:30 to 11" in {i["text"] for i in a.upcoming(now + timedelta(days=1))}       # and on the day it's right
+    a.mouth.shutdown()

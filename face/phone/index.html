@@ -7,23 +7,24 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Chronos">
-<meta name="theme-color" content="#0b0a09">
+<meta name="theme-color" content="#0c0b12">
 <link rel="manifest" href="/m/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/m/icon-180.png">
 <link rel="icon" href="/m/icon-192.png">
 <link rel="preload" href="/m/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="pages" content="%PAGES%">
 <title>Chronos</title>
 <style>
-  /* Chronos on the phone: a brass instrument in a dark study.
-     Warm night surfaces, one brass accent, ivory ink. Chronos's own words are
-     set in a book face (Newsreader); everything you touch stays the system
-     face, so it still feels like an iPhone. */
+  /* Chronos on the phone: a clock face at night.
+     Dark violet surfaces, one violet accent. Chronos's own words are set in a
+     book face (Newsreader); everything you touch stays the system face, so it
+     still feels like an iPhone. */
   @font-face { font-family: "Newsreader"; src: url("/m/newsreader.woff2") format("woff2");
                font-weight: 200 800; font-style: normal; font-display: swap; }
   :root {
-    --night0: #0b0a09; --night1: #131210; --night2: #1b1916; --night3: #25221e; --night4: #302c27;
-    --rule: rgba(240,226,200,.07); --rule2: rgba(240,226,200,.12); --rule3: rgba(240,226,200,.2);
-    --ink: #f1ebe0; --ink2: rgba(241,235,224,.74); --muted: rgba(241,235,224,.54); --faint: rgba(241,235,224,.34);
+    --night0: #0c0b12; --night1: #14121c; --night2: #1c1a27; --night3: #272436; --night4: #353148;
+    --rule: rgba(216,208,246,.07); --rule2: rgba(216,208,246,.12); --rule3: rgba(216,208,246,.2);
+    --ink: #f0edf8; --ink2: rgba(240,237,248,.74); --muted: rgba(240,237,248,.6); --faint: rgba(240,237,248,.46);
     --brass: #a98bf0; --brass-hi: #c3adff; --brass-ink: #140b26;
     --brass-soft: rgba(169,139,240,.13); --brass-line: rgba(169,139,240,.34);
     --patina: #86c7a8; --patina-soft: rgba(134,199,168,.16);
@@ -95,12 +96,11 @@
   .coming { display: flex; gap: 8px; overflow-x: auto; padding: 0 var(--gutter) 10px; scrollbar-width: none; flex: none;
             scroll-padding: 0 var(--gutter); }
   .coming::-webkit-scrollbar { display: none; }
-  .chip { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px 9px; border-radius: 14px;
-          background: var(--night1); border: 1px solid var(--rule2); max-width: 72vw; }
-  .chip i { font: 600 12px/1.2 var(--ui); font-style: normal; color: var(--brass); font-variant-numeric: tabular-nums;
-            display: flex; align-items: center; gap: 5px; }
-  .chip i svg { width: 12px; height: 12px; stroke-width: 2; }
-  .chip > span { font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { flex: none; display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px 0 11px; border-radius: 18px;
+          background: var(--night1); border: 1px solid var(--rule2); max-width: 82vw; font-size: 14px; white-space: nowrap; }
+  .chip svg { width: 14px; height: 14px; stroke-width: 2; color: var(--brass); }
+  .chip b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; flex: none; }
+  .chip > span { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
 
   /* ---- what it's working on in the background ---------------------------------------------- */
   .work { flex: none; margin: 0 12px 10px; padding: 2px 6px 2px 14px; border-radius: 16px; background: var(--night1); border: 1px solid var(--rule2); }
@@ -116,9 +116,9 @@
   /* ---- a reminder that has just gone off ---------------------------------------------------- */
   .rang { flex: none; margin: 0 12px 10px; padding: 12px 14px 12px; border-radius: 18px; background: var(--brass-soft);
           border: 1px solid var(--brass-line); animation: rise .38s var(--ease) both; }
-  .rang p { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font: 500 14px/1.35 var(--ui); color: var(--brass); }
+  .rang p { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font: 500 15px/1.35 var(--ui); color: var(--ink); }
   .rang p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }          /* it's in full in the conversation */
-  .rang p svg { flex: none; width: 16px; height: 16px; }
+  .rang p svg { flex: none; width: 16px; height: 16px; color: var(--brass); }
   .rang div { display: flex; gap: 8px; }
   .rang button { flex: 1; min-height: 44px; padding: 0 4px; border-radius: 13px; font: 500 14.5px/1.1 var(--ui); background: var(--night3); color: var(--ink); white-space: nowrap; }
   .rang button:active { background: var(--night4); }
@@ -131,37 +131,68 @@
          -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
                  mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
   main > * { flex-shrink: 0; }      /* a scrolling column: nothing in it may be squeezed */
-  .msg { overflow-wrap: anywhere; white-space: pre-wrap; animation: rise .42s var(--ease) both; }
+  .msg { overflow-wrap: anywhere; }
+  .msg.new, .card.new { animation: rise .42s var(--ease) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-  .msg .tag { display: flex; align-items: center; gap: 6px; font: 500 12px/1.3 var(--ui); color: var(--muted); white-space: normal; }
+  .msg .tag { display: flex; align-items: center; gap: 6px; font: 500 13px/1.3 var(--ui); color: var(--muted); }
+  .msg .tag time { margin-left: auto; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .msg .words { white-space: pre-wrap; }
   /* what you said: a compact bubble, right */
   .msg.you { align-self: flex-end; max-width: 84%; margin-top: 22px; padding: 10px 15px; border-radius: 20px 20px 6px 20px;
-             background: var(--night3); color: var(--ink); font-size: 16px; line-height: 1.4; }
-  .msg.you .tag { margin-bottom: 3px; color: var(--faint); }
+             background: var(--night3); color: var(--ink); font-size: 16px; line-height: 1.4; transition: opacity .2s; }
+  .msg.you .tag { margin-bottom: 3px; color: var(--faint); font-size: 12px; }
+  .msg.you.going { opacity: .62; }
+  .msg.you.failed { background: var(--oxide-soft); border: 1px solid rgba(228,139,116,.4); }
+  .msg.you.failed .tag { color: var(--oxide); }
+  .dots { display: inline-flex; gap: 5px; padding: 7px 0 6px; vertical-align: top; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: blink 1.1s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
   /* what Chronos said: its voice, set as prose */
-  .msg.chronos { align-self: flex-start; max-width: 96%; margin-top: 14px; font: 400 18.5px/1.48 var(--voice); color: var(--ink);
+  .msg.chronos { align-self: stretch; margin-top: 14px; font: 400 18.5px/1.48 var(--voice); color: var(--ink);
                  letter-spacing: -.003em; }
-  .msg.you + .msg.chronos { margin-top: 12px; }
-  .msg.chronos .tag { margin-bottom: 4px; color: var(--brass); }
-  .msg.chronos .tag svg { width: 14px; height: 14px; }
+  .msg.you + .msg.chronos { margin-top: 14px; }
+  .msg.chronos .tag { margin-bottom: 6px; color: var(--brass); }
+  .msg.chronos .tag svg { width: 15px; height: 15px; }
+  .msg.chronos[data-of] { margin-top: 26px; }
+  .time + .msg { margin-top: 14px !important; }
   /* a reminder going off */
-  .msg.chronos.remind { align-self: stretch; max-width: none; margin-top: 16px; padding: 12px 14px 13px; border-radius: 16px;
+  .msg.chronos.remind { margin-top: 16px; padding: 12px 14px 13px; border-radius: 16px;
                         background: var(--brass-soft); border: 1px solid var(--brass-line); font-size: 18px; }
-  .msg.note { align-self: center; color: var(--muted); font-size: 13px; padding: 2px 8px; text-align: center; margin-top: 10px; }
-  .day { align-self: stretch; display: flex; align-items: center; gap: 12px; margin: 28px 0 4px; font: 600 11px/1 var(--ui);
-         letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
-  .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
-  main > .day:first-child { margin-top: 6px; }
-  .card { align-self: stretch; margin-top: 14px; background: var(--night1); border: 1px solid var(--rule2); border-radius: 16px;
-          overflow: hidden; animation: rise .42s var(--ease) both; }
-  .card .head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--rule); }
-  .card .head b { flex: 1; font: 500 17px/1.3 var(--voice); }
-  .card .head button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
-  .card .head .copycard { width: auto; padding: 0 10px; font-size: 13px; }
-  .card .md { padding: 12px 14px 14px; font-size: 15px; max-height: 62vh; overflow-y: auto; }
-  .card .head button:active { background: var(--night3); }
-  .card pre { margin: 0; padding: 12px 14px 14px; font: 13.5px/1.55 var(--mono); font-variant-numeric: tabular-nums;
-              white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); max-height: 50vh; overflow-y: auto; }
+  .time { align-self: center; margin: 26px 0 0; font: 400 13px/1.3 var(--ui); color: var(--faint); font-variant-numeric: tabular-nums; }
+  .time b { font-weight: 600; color: var(--muted); }
+  main > .time:first-child { margin-top: 2px; }
+  /* what it's doing about it, where the answer will be */
+  .doing { display: flex; align-items: center; gap: 10px; margin-top: 16px; font: 400 15px/1.4 var(--ui); color: var(--muted); }
+  .doing::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--brass-line); border-top-color: var(--brass-hi);
+                   flex: none; animation: sweep 1s linear infinite; }
+  .card { align-self: stretch; margin-top: 12px; background: var(--night1); border: 1px solid var(--rule2); border-radius: 16px;
+          overflow: hidden; }
+  .card .head { display: flex; align-items: center; gap: 8px; padding: 12px 8px 0 16px; }
+  .card .head b { flex: 1; min-width: 0; font: 600 16px/1.35 var(--ui); overflow-wrap: anywhere; }
+  .card .head .copycard { padding: 6px 10px; border-radius: 10px; font-size: 14px; }
+  .card .head .copycard:active { background: var(--night3); }
+  .card .md { padding: 8px 16px 16px; font-size: 15.5px; }
+  .card pre { margin: 0; padding: 8px 16px 16px; font: 15px/1.5 var(--ui); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+  .card .md .m-code pre { padding: 10px 12px; }
+  /* long words and long cards start folded, and open where they are */
+  .fold > .inside { overflow: hidden; max-height: var(--fold); }
+  .fold.whole > .inside, .fold.open > .inside { max-height: none; }
+  .fold:not(.whole):not(.open) > .inside { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 64px);
+                                                   mask-image: linear-gradient(to top, transparent 0, #000 64px); }
+  .fold.whole > .more { display: none; }
+  .card.fold { --fold: 264px; } .card.fold.old { --fold: 148px; }
+  .card > .more { display: block; width: 100%; min-height: 46px; border-top: 1px solid var(--rule); font: 500 15px/1 var(--ui); color: var(--brass); }
+  .card > .more:active { background: var(--night2); }
+  .msg.fold { --fold: calc(18.5px * 1.48 * 5); }
+  .msg.fold:not(.whole):not(.open) > .inside { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 40px);
+                                                       mask-image: linear-gradient(to top, transparent 0, #000 40px); }
+  .msg > .more { display: block; min-height: 38px; padding: 0 16px 0 0; font: 500 15px/1 var(--ui); color: var(--brass); }
+  .msg.fold:not(.whole) + .card { margin-top: 4px; }
+  /* back to the latest */
+  .jump { position: absolute; right: 16px; bottom: calc(100% + 10px); z-index: 3; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+          background: var(--night3); border: 1px solid var(--rule3); color: var(--ink); box-shadow: 0 8px 22px -6px rgba(0,0,0,.7); }
+  .jump.unseen { background: var(--brass); border-color: var(--brass); color: var(--brass-ink); }
+  .jump svg { width: 20px; height: 20px; }
   .empty { margin: auto; text-align: center; padding: 24px 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .empty svg { width: 76px; height: 76px; margin-bottom: 10px; }
   .empty b { display: block; font: 400 28px/1.2 var(--voice); letter-spacing: -.01em; color: var(--ink); }
@@ -192,7 +223,7 @@
 
   /* ---- bottom: type, or hold to talk ----------------------------------------------------- */
   body.kb footer { padding-bottom: 8px; }
-  footer { padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px) 14px; background: var(--night0);
+  footer { position: relative; padding: 8px 12px calc(max(env(safe-area-inset-bottom) - 8px, 0px) + 10px) 14px; background: var(--night0);
            display: flex; align-items: flex-end; gap: 10px; flex: none; }
   .field { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px; padding: 4px 4px 4px 16px; border-radius: 26px;
            background: var(--night2); border: 1px solid var(--rule2); transition: border-color .2s; }
@@ -271,7 +302,7 @@
   .pill.go { background: var(--brass); color: var(--brass-ink); font-weight: 600; }
   .pill.bad { color: var(--oxide); }
   .switch { width: 51px; height: 31px; border-radius: 16px; background: var(--night4); position: relative; flex: none; transition: background .2s; }
-  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #f4efe6;
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #f4f2fa;
                    box-shadow: 0 2px 6px rgba(0,0,0,.35); transition: left .25s var(--ease); }
   .switch.on { background: var(--brass); }
   .switch.on::after { left: 22px; }
@@ -326,6 +357,8 @@
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></symbol>
   <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4M9.5 2.5h5M18.5 6.5l1.5-1.5"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M5.5 12.5 12 19l6.5-6.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.2 5h11.6L20 13.5V19H4z"/><path d="M4 13.5h4.5a3.5 3.5 0 0 0 7 0H20"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-desk" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/></symbol>
@@ -372,6 +405,7 @@
 </div>
 <div class="sending hidden" id="sending" role="status"><span></span><button aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
 <footer class="hidden" id="bar">
+  <button class="jump hidden" id="jump" aria-label="To the latest"><svg class="i"><use href="#i-down"/></svg></button>
   <div class="field">
     <button class="round attach" id="attach" aria-label="Send a file to the PC">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -421,7 +455,9 @@ const $ = s => document.querySelector(s);
 const H = { "X-Chronos-Phone": "1", "Content-Type": "application/json" };
 const standalone = !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches);
 let me = null, pushKey = "", version = -1, lastClip = 0, firstState = true, histUpTo = 0, polling = null;
-let pages = "";                                    // which version of this page the PC had when it opened
+// Which version of itself this page is (server.py writes it in). It's kept on the phone, to open
+// at once, so it can be older than what the PC has now: then it loads itself again.
+const PAGES = (document.querySelector("meta[name=pages]") || {}).content || "";
 let missed = false, hiddenAt = 0;                  // out of touch long enough to have missed something
 let soundOn = localStorage.getItem("sound") !== "0";
 let busy = false, phoneTurn = false, userName = "";
@@ -441,13 +477,22 @@ function toast(msg, ms = 2600) {
 }
 
 // keep the layout above the keyboard
+const edge = document.createElement("div");         // the parts of the screen the notch and the home bar take
+edge.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)";
+document.body.appendChild(edge);
 function fitViewport() {
-  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  let h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const tall = innerHeight >= innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  // From the Home Screen, an iPhone can leave the height of the status bar out, though the page runs
+  // from the very top of the screen to the very bottom: an empty band under the text box.
+  const e = getComputedStyle(edge), top = parseFloat(e.paddingTop) || 0;
+  if (standalone && top && parseFloat(e.paddingBottom) && Math.abs(tall - h - top) < 3) h = tall;
   document.documentElement.style.setProperty("--vh", h + "px");
   // iOS scrolls the page up when the keyboard opens even though it already fits; pin it back
   if (window.scrollY) window.scrollTo(0, 0);
-  document.body.classList.toggle("kb", h < screen.height * 0.75);
-  document.body.style.top =(window.visualViewport ? visualViewport.offsetTop : 0) + "px";
+  document.body.classList.toggle("kb", h < tall * 0.75);
+  document.body.style.top = (window.visualViewport ? visualViewport.offsetTop : 0) + "px";
+  if (typeof keepUp === "function") keepUp();
 }
 if (window.visualViewport) {
   visualViewport.addEventListener("resize", fitViewport);
@@ -528,84 +573,168 @@ $("#soundBtn").onclick = () => { setSound(!soundOn); toast(soundOn ? "Replies wi
 $("#soundSwitch").onclick = () => setSound(!soundOn);
 
 // ---- conversation -------------------------------------------------------------------
-function atBottom() { const f = $("#feed"); return f.scrollHeight - f.scrollTop - f.clientHeight < 80; }
-function scrollDown(force) { const f = $("#feed"); if (force || atBottom()) requestAnimationFrame(() => f.scrollTop = f.scrollHeight); }
+// The feed is one column: times, words and cards, in the order they came. What belongs
+// together (an answer and what it showed, a briefing and its card) has the same number.
+const feed = $("#feed");
+const make = (tag, cls, ...kids) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...kids); return x; };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "i");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
   use.setAttribute("href", "#i-" + name); svg.appendChild(use); return svg;
 }
+
+// Where the feed stands. It keeps up with what's new until you scroll away, and it stops with
+// the newest message's first line at the top: you read from the start, not back from the end.
+let follow = true, unseen = false, settling = 0;
+const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+const topOf = x => x.getBoundingClientRect().top - feed.getBoundingClientRect().top + feed.scrollTop;
+for (const n of ["touchmove", "wheel"]) feed.addEventListener(n, () => { follow = false; }, { passive: true });
+feed.addEventListener("scroll", () => { if (atBottom()) { follow = true; unseen = false; } jumpButton(); }, { passive: true });
+function newest() {
+  let m = [...feed.children].filter(x => x.matches(".msg, .card")).pop(), x;
+  if (!m) return null;
+  while (m.dataset.turn && (x = m.previousElementSibling) && x.dataset.turn === m.dataset.turn) m = x;      // a card, with its words
+  if (!m.matches(".you") && !m.dataset.of && (x = m.previousElementSibling) && x.matches(".you")) m = x;    // and its question above them
+  const before = m.previousElementSibling;
+  return before && before.className === "time" ? before : m;
+}
+function jumpButton() {
+  const m = newest();
+  const away = !!m && (unseen && !follow || topOf(m) > feed.scrollTop + feed.clientHeight - 30);
+  $("#jump").classList.toggle("hidden", !away); $("#jump").classList.toggle("unseen", unseen);
+}
+function keepUp(open) {
+  if (open) { follow = true; unseen = false; settling = Date.now() + 1200; }      // (letters and pictures still arrive)
+  requestAnimationFrame(() => {
+    if (follow) {
+      const m = newest(), to = Math.min(feed.scrollHeight - feed.clientHeight, m ? topOf(m) - 12 : Infinity);
+      if (Date.now() < settling || to > feed.scrollTop) feed.scrollTop = to;
+    }
+    jumpButton();
+  });
+}
+$("#jump").onclick = () => keepUp(true);
+if (window.ResizeObserver) new ResizeObserver(() => keepUp()).observe(feed);      // the rows above and below it come and go
+
+// Long words and long cards start folded, with a button that opens them where they are.
+const fits = window.ResizeObserver ? new ResizeObserver(es => es.forEach(e => fit(e.target.closest(".fold")))) : null;
+function fit(el) {
+  if (!el || el.classList.contains("open")) return;
+  const inside = el.querySelector(":scope > .inside"), was = el.classList.contains("whole");
+  el.classList.remove("whole");
+  const whole = inside.scrollHeight < inside.clientHeight + 70;       // (no button for the sake of two lines)
+  el.classList.toggle("whole", whole);
+  if (whole !== was) keepUp();
+}
+function fold(el, inside, more, less) {
+  const b = make("button", "more"); b.type = "button";
+  const set = open => { el.classList.toggle("open", open); b.textContent = open ? less : more; b.setAttribute("aria-expanded", open); };
+  b.onclick = () => {
+    follow = false; set(!el.classList.contains("open")); fit(el);
+    if (!el.classList.contains("open") && topOf(el) < feed.scrollTop) feed.scrollTop = topOf(el) - 12;     // closed from its end: back to where it is
+  };
+  el.classList.add("fold", "whole"); el.append(b); set(false);
+  if (fits) fits.observe(inside.firstElementChild); else setTimeout(() => fit(el), 60);
+}
+
 const REMINDER = /^(Reminder( from [^:]+)?|Following up):\s*/;
-function bubble(who, text, tag, tagIcon) {
-  const el = document.createElement("div");
-  el.className = "msg " + who;
+const clockAt = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function put(el, t) { el.dataset.t = t || 0; feed.appendChild(el); if (doing.isConnected) feed.appendChild(doing); return el; }
+function bubble(who, text, { tag = "", sign = "", of = "", turn = 0, t = 0 } = {}) {
+  const el = make("div", "msg " + who);
   const rm = who === "chronos" && REMINDER.exec(text);
   if (rm) {                                         // a reminder going off reads as one, not as chat
     el.classList.add("remind");
-    tag = rm[1].startsWith("Following") ? "Following up" : rm[1]; tagIcon = "bell";
-    text = text.slice(rm[0].length);
-    text = text.charAt(0).toUpperCase() + text.slice(1);
+    tag = rm[1].startsWith("Following") ? "Following up" : rm[1]; sign = "bell";
+    text = cap(text.slice(rm[0].length));
   }
   if (tag) {
-    const t = document.createElement("span"); t.className = "tag";
-    if (tagIcon) t.appendChild(icon(tagIcon));
-    t.appendChild(document.createTextNode(tag)); el.appendChild(t);
+    const h = make("div", "tag");
+    if (sign) h.append(icon(sign));
+    h.append(make("span", "", tag));
+    const above = feed.lastElementChild;           // (not twice, right under the same time)
+    if (of && t && !(above && above.className === "time" && above.textContent.endsWith(clockAt(t)))) h.append(make("time", "", clockAt(t)));
+    el.append(h);
   }
-  el.appendChild(document.createTextNode(text));
-  $("#feed").appendChild(el);
-  return el;
+  if (of) el.dataset.of = of;
+  if (turn) el.dataset.turn = turn;
+  el.append(make("div", "inside", make("div", "words", text)));
+  return put(el, t);
 }
-function setBubble(el, text) { el.lastChild.nodeValue = text; }
-let lastDay = "";
-function dayLine(t) {
-  const d = new Date(t * 1000), label = d.toDateString() === new Date().toDateString() ? "Today"
-    : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
-  if (label !== lastDay) { lastDay = label; const el = document.createElement("div"); el.className = "day"; el.textContent = label; $("#feed").appendChild(el); }
+function setBubble(el, text) { el.querySelector(".words").textContent = text; }
+const SIGN = { task: "list", "heads-up": "bell", page: "bell" };
+const brought = of => ({ tag: of.name, sign: SIGN[of.kind] || "sun", of: of.kind });
+
+let lastAt = 0;
+function timeLine(t) {                              // when the day changes, or after a while without a word
+  const d = new Date(t * 1000), same = lastAt && d.toDateString() === new Date(lastAt * 1000).toDateString();
+  const quiet = t - lastAt > 45 * 60;
+  lastAt = Math.max(lastAt, t);
+  if (same && !quiet) return;
+  const el = make("div", "time"), now = new Date();
+  const day = d.toDateString() === now.toDateString() ? "Today" : d.toDateString() === new Date(now - 864e5).toDateString() ? "Yesterday"
+    : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  el.append(make("b", "", day), " " + clockAt(t));
+  put(el, t);
 }
-async function loadHistory() {
-  let turns;
+const doing = make("div", "doing"); doing.append(make("span", ""));
+function drawDoing(says) {
+  if (!says) { doing.remove(); return; }
+  doing.firstChild.textContent = says;
+  if (!doing.isConnected || feed.lastElementChild !== doing) { feed.appendChild(doing); keepUp(); }
+}
+
+async function loadHistory() {                      // (an older Chronos on the PC doesn't send it along)
   try {
     const r = await fetch("/phone/history?limit=40", { credentials: "same-origin", cache: "no-store" });
     if (!r.ok) return false;
-    turns = (await r.json()).turns || [];
+    drawHistory((await r.json()).turns || []);
+    return true;
   } catch (_) { return false; }
-  const stay = histUpTo && !atBottom() ? $("#feed").scrollTop : -1;      // reading back: leave you where you are
-  $("#feed").innerHTML = ""; lastDay = ""; seenCaps.clear(); seenCards.clear();
+}
+function drawHistory(turns) {
+  const stay = histUpTo && !follow ? feed.scrollTop : -1;      // reading back: leave you where you are
+  feed.replaceChildren(); lastAt = 0; seenCaps.clear(); seenCards.clear(); going = going.filter(g => g.failed);
   try {
-    for (const t of turns) {
-      dayLine(t.t);
+    turns.forEach((t, i) => {
       const own = /^\((routine|task|heads-up|reminder|follow-up)\) ?(.*)$/s.exec(t.you || "");      // something Chronos brought to you
-      if (t.you && !own) bubble("you", t.you, t.source === "phone" ? "" : "on the PC", t.source === "phone" ? "" : "desk");
-      if (t.chronos) bubble("chronos", t.chronos, own ? own[2] : "", own ? ({ task: "list", "heads-up": "bell" }[own[1]] || "sun") : "");
+      timeLine(t.t);
+      if (t.you && !own) bubble("you", t.you, { t: t.t, ...(t.source === "phone" ? {} : { tag: "on the PC", sign: "desk" }) });
+      const turn = "h" + i, el = t.chronos ? bubble("chronos", t.chronos, { t: t.t, turn, ...(own && own[2] ? brought({ kind: own[1], name: own[2] }) : {}) }) : null;
+      for (const c of t.cards || []) addCard({ ...c, turn, ts: t.t }, i < turns.length - 1);
+      if (el && own && (t.cards || []).length) fold(el, el.querySelector(".inside"), "Read it all", "Show less");
       histUpTo = Math.max(histUpTo, t.t || 0);
-    }
+    });
+    going.forEach(g => feed.append(g.el));
     if (!turns.length) {
-      const e = document.createElement("div"); e.className = "empty"; e.id = "emptyNote";
+      const e = make("div", "empty"); e.id = "emptyNote";
       const h = new Date().getHours(), part = h < 5 ? "Still up" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
       e.innerHTML = '<svg><use href="#dial"/></svg><b></b><span>Type, or hold the microphone and talk.</span>';
       e.querySelector("b").textContent = part + (userName ? ", " + userName : "") + ".";
-      $("#feed").appendChild(e);
+      feed.appendChild(e);
     }
-  } catch (_) {}
-  if (stay >= 0) { $("#feed").scrollTop = stay; return true; }
-  scrollDown(true);
+  } catch (e) { console.error(e); (window.mistakes = window.mistakes || []).push(String(e && e.stack || e)); }
+  feed.querySelectorAll(".fold").forEach(fit);
+  if (stay >= 0) { feed.scrollTop = stay; return; }
+  keepUp(true);
   // the book face can arrive after the first layout and make it taller
-  if (document.fonts) document.fonts.ready.then(() => scrollDown(true));
-  setTimeout(() => scrollDown(true), 450);
-  return true;
+  if (document.fonts) document.fonts.ready.then(() => { if (follow) keepUp(true); });
 }
-function addCard(c) {
+function addCard(c, old) {
   if (seenCards.has(c.seq)) return; seenCards.add(c.seq);
-  const el = document.createElement("div"); el.className = "card"; el.dataset.seq = c.seq;
-  const head = document.createElement("div"); head.className = "head";
-  const b = document.createElement("b"); b.textContent = c.title || "On screen";
-  const x = document.createElement("button"); x.setAttribute("aria-label", "Close"); x.appendChild(icon("x"));
-  x.onclick = () => { el.remove(); post("/phone/dismiss", { seq: c.seq }).catch(() => {}); };
-  if (c.file) { head.append(b, x); el.append(head, Cards.contents(c), given(c.file)); }
-  else { head.append(b, Cards.copier(c), x); el.append(head, Cards.contents(c)); }
-  $("#feed").appendChild(el);
-  scrollDown(true);
+  const el = make("article", "card"), inside = make("div", "inside", make("div", "", Cards.contents(c)));
+  el.dataset.seq = c.seq; el.dataset.t = c.ts || 0;
+  el.append(make("div", "head", make("b", "", c.title || "On screen"), ...(c.file ? [] : [Cards.copier(c)])), inside);
+  if (c.file) inside.firstElementChild.append(given(c.file));
+  else { fold(el, inside, "Show it all", "Show less"); el.classList.toggle("old", !!old); }
+  if (c.turn) el.dataset.turn = c.turn;
+  // under the words it came with; or, if it's one from before, where it was
+  const kids = [...feed.children], with_ = c.turn && kids.filter(x => x.dataset.turn === String(c.turn)).pop();
+  const at = with_ || kids.filter(x => x !== doing && +x.dataset.t <= (c.ts || 0)).pop();
+  if (at) at.after(el); else put(el, c.ts);
+  return el;
 }
 
 // a file the PC has put here: fetched when you tap, then handed to the phone's own Save and Share
@@ -639,7 +768,7 @@ function getter(f) {
 function given(f) {
   const d = document.createElement("div"); d.className = "given";
   if (f.kind.startsWith("image/") && f.size < 3e7) {
-    const im = document.createElement("img"); im.alt = f.name; im.onerror = () => im.remove(); im.onload = () => scrollDown(); im.src = "/phone/file?id=" + f.id; d.append(im);
+    const im = document.createElement("img"); im.alt = f.name; im.onerror = () => im.remove(); im.onload = () => keepUp(); im.src = "/phone/file?id=" + f.id; d.append(im);
   }
   d.append(getter(f)); return d;
 }
@@ -684,7 +813,7 @@ $("#files").onchange = () => { const f = [...$("#files").files]; $("#files").val
 $("#sending button").onclick = () => sendingSays("");
 
 const LABEL = { idle: "ready", listening: "listening", thinking: "thinking", speaking: "speaking" };
-let last = null, lastWork = "[]", lastRang = "[]", lastLists = 0;
+let last = null, lastWork = "[]", lastRang = "[]", lastLists = 0, lastComing = "", past = null;
 function drawRang(items) {
   $("#rang").classList.toggle("hidden", !items.length);
   $("#rang").replaceChildren(...items.slice(-2).map(r => {
@@ -702,23 +831,38 @@ function drawRang(items) {
     }));
     box.append(p, row); return box;
   }));
-  scrollDown();
+  keepUp();
 }
 function render(s) {
   s = s || last; if (!s) return; if (s !== last) Cards.clock(s.ts); last = s;
   const empty = $("#emptyNote");
+  let more = false;
   for (const c of s.captions || []) {
     if (c.ts < histUpTo) continue;                   // already in the history above
     const known = seenCaps.get(c.seq);
-    if (known) { if (known.text !== c.text) { setBubble(known.el, c.text); known.text = c.text; scrollDown(); } continue; }
+    if (known) { if (known.text !== c.text) { setBubble(known.el, c.text); known.text = c.text; more = true; } continue; }
     if (empty) empty.remove();
-    dayLine(c.ts);
-    seenCaps.set(c.seq, { el: bubble(c.who === "you" ? "you" : "chronos", c.text), text: c.text });
-    scrollDown(c.who === "you");
+    let el = c.who === "you" ? arrived(c.text) : null;       // what you sent from here is on the screen already
+    if (!el) {
+      timeLine(c.ts);
+      el = bubble(c.who === "you" ? "you" : "chronos", c.text, { t: c.ts, turn: c.turn, ...(c.of && c.of.name ? brought(c.of) : {}) });
+      if (!firstState) el.classList.add("new");
+      const shown = c.turn && [...feed.children].find(x => x.classList.contains("card") && x.dataset.turn === String(c.turn));
+      if (shown) shown.before(el);                   // a card it showed on the way to saying this
+      more = true;
+      if (!follow) unseen = true;
+    }
+    seenCaps.set(c.seq, { el, text: c.text });
   }
-  for (const c of s.cards || []) if (c.ts >= histUpTo || !firstState) addCard(c);
-  const shown = new Set((s.cards || []).map(c => c.seq));
-  document.querySelectorAll(".card").forEach(el => { if (!shown.has(+el.dataset.seq)) el.remove(); });
+  for (const c of s.cards || []) {
+    const el = addCard(c); if (!el) continue;
+    if (empty) empty.remove();
+    if (!firstState) el.classList.add("new");
+    const words = el.previousElementSibling;
+    if (words && words.dataset.of && !words.classList.contains("fold")) fold(words, words.querySelector(".inside"), "Read it all", "Show less");
+    more = true;
+  }
+  if (more) keepUp();
 
   phoneTurn = s.phone_turn;
   const state = playing() ? "speaking" : s.state;
@@ -728,17 +872,20 @@ function render(s) {
   if (s.state === "speaking" && !phoneTurn && !playing()) status = "speaking on the PC";
   $("#status").textContent = status;
   $("#looking").classList.toggle("hidden", !s.looking);
+  drawDoing(s.brain && state === "thinking" && !s.pending ? cap(s.activity || "thinking") + "…" : "");
 
   const coming = s.coming || [];
   $("#coming").classList.toggle("hidden", !coming.length);
-  $("#coming").replaceChildren(...coming.map(i => {
-    const c = document.createElement("div"); c.className = "chip";
-    const w = document.createElement("i"); w.append(icon({ routine: "sun", follow_up: "clock", timer: "timer", focus: "moon" }[i.kind] || "bell"));
-    const at = document.createElement("span"); at.textContent = i.when; if (Cards.ticking(i)) { at.dataset.ends = i.at; at.textContent = Cards.left(i.at); }
-    w.append(at);
-    const t = document.createElement("span"); t.textContent = i.text.replace(/^(Routine|Follow-up): /, "");
-    c.append(w, t); return c;
-  }));
+  const soon = JSON.stringify(coming);
+  if (soon !== lastComing) {
+    lastComing = soon;
+    $("#coming").replaceChildren(...coming.map(i => {
+      const at = make("b", "", cap(i.when.replace(" at ", " ")));
+      if (Cards.ticking(i)) { at.dataset.ends = i.at; at.textContent = Cards.left(i.at); }
+      return make("div", "chip", icon({ routine: "sun", follow_up: "clock", timer: "timer", focus: "moon" }[i.kind] || "bell"), at,
+                  make("span", "", i.text.replace(/^(Routine|Follow-up): /, "")));
+    }));
+  }
 
   if (s.lists !== lastLists) { lastLists = s.lists; if (listsOpen()) loadLists(); }
 
@@ -799,34 +946,47 @@ $("#denyBtn").onclick = () => answer(false);
 
 // ---- the long poll ------------------------------------------------------------------------
 function restartPoll() { if (polling) polling.abort(); }
+const quietNow = s => s.state === "idle" && !s.pending && !ta.value && !holding && !playing() && !going.length;
+async function newerPage() {                         // Chronos was updated on the PC
+  const at = +sessionStorage.getItem("reloaded") || 0;
+  if (Date.now() - at < 60000) return false;         // (once is enough, whatever happens)
+  sessionStorage.setItem("reloaded", Date.now());
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+  location.reload();
+  return true;
+}
+function take(s) {                                   // how things are now, from the PC
+  $("#offline").classList.add("hidden");
+  if (s.turns) { drawHistory(s.turns); missed = false; }
+  if (past !== null && s.past !== past) missed = true;       // something was forgotten: it goes from here, too
+  past = s.past;
+  version = missed ? -1 : s.version;
+  for (const c of s.clips || []) {
+    if (c.seq <= lastClip) continue;
+    lastClip = c.seq;
+    if (!firstState && soundOn && s.phone_turn !== undefined) chain = chain.then(() => playClip(c.seq));
+  }
+  try { render(s); } catch (e) { console.error(e); (window.mistakes = window.mistakes || []).push(String(e && e.stack || e)); }
+  firstState = false;
+}
 async function poll() {
   while (true) {
     if (document.hidden) { await sleep(500); continue; }
     polling = new AbortController();
     try {
-      const r = await fetch(`/phone/state?v=${version}&clip=${lastClip}&voice=${soundOn ? 1 : 0}`,
+      // (only the last few lines come with the state: after a while away, ask for the conversation as well)
+      const r = await fetch(`/phone/state?v=${version}&clip=${lastClip}&voice=${soundOn ? 1 : 0}${missed ? "&turns=40" : ""}`,
                             { credentials: "same-origin", cache: "no-store", signal: polling.signal });
       if (r.status === 401) { showPairing("This phone isn't paired any more."); return; }
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
-      $("#offline").classList.add("hidden");
-      if (missed && await loadHistory() !== false) missed = false;      // only the last few lines come with the state
-      if (s.pages && pages && s.pages !== pages && s.state === "idle" && !s.pending && !ta.value && !holding && !playing())
-        return location.reload();                    // Chronos was updated on the PC
-      pages = pages || s.pages || "";
-      version = s.version;
-      for (const c of s.clips || []) {
-        if (c.seq <= lastClip) continue;
-        lastClip = c.seq;
-        if (!firstState && soundOn && s.phone_turn !== undefined) chain = chain.then(() => playClip(c.seq));
-      }
-      try { render(s); } catch (e) { console.error(e); (window.mistakes = window.mistakes || []).push(String(e && e.stack || e)); }
-      firstState = false;
+      if (PAGES && s.pages && s.pages !== PAGES && quietNow(s) && await newerPage()) return;
+      take(s);
     } catch (e) {
       if (e.name === "AbortError") { version = -1; continue; }
       $("#offline").classList.remove("hidden");
       $("#status").textContent = "offline";
-      missed = true;
+      missed = true; drawDoing("");
       await sleep(3000);
     }
   }
@@ -844,13 +1004,41 @@ const ta = $("#text");
 function grow() { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 140) + "px"; updateButtons(); }
 ta.addEventListener("input", grow);
 ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
-async function send() {
+// What you send is on the screen at once, and stays there faint until the PC has it.
+let going = [];
+function goes(text) {
+  $("#emptyNote") && $("#emptyNote").remove();
+  timeLine(Date.now() / 1000);
+  const g = { el: bubble("you", text || "", { t: Date.now() / 1000 }), text, failed: false };
+  g.el.classList.add("going", "new"); going.push(g);
+  if (!text) g.el.querySelector(".words").append(make("span", "dots", make("i"), make("i"), make("i")));
+  keepUp(true);
+  return g;
+}
+const plainly = s => (s || "").replace(/\s+/g, " ").trim().slice(0, 4000);
+function arrived(text) {
+  const g = going.find(g => !g.failed && g.text !== null && plainly(g.text) === plainly(text)) || going.find(g => !g.failed && g.text === null);
+  if (!g) return null;
+  going = going.filter(x => x !== g); g.el.classList.remove("going"); setBubble(g.el, text);
+  return g.el;
+}
+async function sendIt(g) {
+  try {
+    await post("/phone/ask", { text: g.text });
+    g.el.classList.remove("going"); setTimeout(() => { going = going.filter(x => x !== g); }, 20000);      // (a "yes" isn't always repeated back)
+  } catch (e) {
+    g.failed = true; g.el.classList.remove("going"); g.el.classList.add("failed");
+    const why = make("div", "tag", icon("alert"), make("span", "", "Not sent. Tap to try again")); g.el.prepend(why); keepUp();
+    g.el.onclick = () => { g.el.onclick = null; why.remove(); g.failed = false; g.el.classList.remove("failed"); g.el.classList.add("going"); sendIt(g); };
+  }
+}
+function send() {
   const text = ta.value.trim(); if (!text) return;
   unlockAudio(); stopAudio();
   ta.value = ""; grow();
   if (!$("#attach").disabled) sendingSays("");
   ta.placeholder = "Ask Chronos…";
-  try { await post("/phone/ask", { text }); } catch (e) { toast(e.message); ta.value = text; grow(); }
+  sendIt(goes(text));
 }
 $("#send").onclick = send;
 $("#stop").onclick = async () => { stopAudio(); try { await post("/phone/interrupt"); } catch (_) {} };
@@ -905,15 +1093,17 @@ async function micUp(e) {
   keepMic();
   if (Date.now() - recAt < 400) { toast("Hold the button while you talk"); render(); return; }
   const blob = new Blob(chunks, { type: r.mimeType || "audio/mp4" });
-  $("#status").textContent = "transcribing";
+  $("#status").textContent = "listening back";
   document.body.dataset.state = "thinking";
+  const g = goes(null), gone = () => { going = going.filter(x => x !== g); g.el.remove(); };
   try {
     const resp = await fetch("/phone/listen", { method: "POST", credentials: "same-origin",
       headers: { "X-Chronos-Phone": "1", "Content-Type": blob.type || "application/octet-stream" }, body: blob });
     const j = await resp.json().catch(() => ({}));
-    if (!resp.ok) toast(j.error || "Couldn't send that");
-    else if (!j.text) toast("Sorry, I didn't catch that");
-  } catch (_) { toast("Couldn't reach your PC"); }
+    if (!resp.ok) { gone(); toast(j.error || "Couldn't send that"); }
+    else if (!j.text) { gone(); toast("Sorry, I didn't catch that"); }
+    else if (going.includes(g)) { g.text = j.text; g.el.classList.remove("going"); setBubble(g.el, j.text); setTimeout(() => { going = going.filter(x => x !== g); }, 20000); }
+  } catch (_) { gone(); toast("Couldn't reach your PC"); }
   render();
 }
 const mic = $("#mic");
@@ -1036,7 +1226,7 @@ $("#unpairBtn").onclick = async () => {
 async function start() {
   let hello;
   try {
-    const r = await fetch("/phone/hello", { credentials: "same-origin", cache: "no-store" });
+    const r = await fetch("/phone/hello?turns=40", { credentials: "same-origin", cache: "no-store" });
     hello = await r.json();
   } catch (_) {
     $("#pairing").classList.add("hidden");
@@ -1058,7 +1248,9 @@ async function start() {
   // reminders only reach a closed app as notifications: ask until they're on
   $("#notifTip").classList.toggle("hidden", !(standalone && "PushManager" in window && !me.notifications
                                               && sessionStorage.getItem("notifLater") !== "1"));
-  await loadHistory();
+  if (hello.state && PAGES && hello.state.pages !== PAGES && quietNow(hello.state) && await newerPage()) return;
+  if (hello.turns) { drawHistory(hello.turns); take(hello.state); }
+  else await loadHistory();
   poll();
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/m/sw.js", { scope: "/m/" }).catch(() => {});

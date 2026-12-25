@@ -47,6 +47,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 16: your files, here and on your phone** (below) |
 | Dec 2026 | **Phase 17: everything at once** (below) |
 | Dec 2026 | **Phase 18: tell me when that page changes** (below) |
+| Dec 2026 | **Phase 19: said once, and easy to read** (below) |
 
 ### Phase 1: safety and updates
 
@@ -369,6 +370,19 @@ lost or crashed. `test_nonsense.py` sends every request of the pages and the pho
 
 What it can't do: pages you sign in to, pages that are empty until their scripts have run, and shops that turn
 programs away. It says so when you ask, not three days later.
+
+### Phase 19: said once, and easy to read
+
+| Problem | Now |
+|---|---|
+| The morning briefing came twice, and the next one a day late: the routine was let go of before its next time was written down, so it still looked due | It's let go of afterwards; a time already dealt with doesn't count again; the result and the next time are written in one go; a date that had moved on is put back at start-up |
+| On the phone the cards stood after all the words, and it opened at the end of the last one | Words and card are one thing, folded when long, and you start at the beginning |
+| Opening the phone app took four trips to the PC, and a waiting result up to half a minute more | It opens from its own copy, with one trip; what was waiting comes at once |
+| The briefing's weather step searched the web, and couldn't after reading email | A weather tool of its own (Open-Meteo) |
+| Something forgotten stayed on an open phone's screen | It goes from there too |
+
+The empty band under the text box on the phone was worked out from a screenshot: an iPhone
+that leaves the height of the status bar out. Still to confirm on the phone itself.
 
 ## Next
 

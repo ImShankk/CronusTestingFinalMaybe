@@ -14,15 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 t = Path(sys.argv[1])
 
-from chronos import about, activity, app as A, checkpoint, config, earlier, files, forget, history, log, memory, presence, review  # noqa: E402
-from chronos import report, server, shown, tools, update  # noqa: E402
+from chronos import config  # noqa: E402
 
-config.CONFIG_PATH = t / "chronos.json"
-A.STATE_DIR = server.STATE_DIR = tools.STATE_DIR = update.STATE_DIR = log.STATE_DIR = t
-server.FACE_FILE, log.QUIET, log._file = t / "face.json", True, None
-history.HIST_DIR, activity.ACT_DIR, checkpoint.STATE_FILE, memory.DB_PATH = t / "h", t / "a", t / "c.json", t / "m.db"
-files.LOG, earlier.FOLDER, forget.FOLDER = files.MoveLog(t / "moves.json"), t / "earlier", t / "forgotten"
-review.LOG, forget._claude_home, about.SEEN = review.Learned(t / "learned.jsonl"), lambda: t / "claude", t / "news.json"
+config.STATE_DIR, config.CONFIG_PATH = t, t / "chronos.json"       # before the rest, which works out from it where things go
+from chronos import app as A, forget, log, presence, report, shown, today  # noqa: E402
+
+log.QUIET, forget._claude_home = True, lambda: t / "claude"
+today.FROM = 24                                                      # the same whatever time of day this is run
 A.claude_logged_in, presence.idle_seconds = (lambda: True), (lambda: 1.0)
 report.folder, _save = (lambda: t), report.save
 report.save = lambda health=None: _save(health, show=False)          # not into Downloads, and not opened

@@ -192,7 +192,8 @@ def _in_note(rel: str, text: str, wanted, whole) -> list[Thing]:
 
 def _turn(day: str, e: dict, before: float) -> Thing:
     t = float(e.get("t") or 0)
-    return Thing("turn", day, f"You: {e.get('you') or ''}\nChronos: {e.get('chronos') or ''}",
+    shown = "".join(f"\nOn screen, {c.get('title') or ''}: {c.get('text') or ''}" for c in e.get("cards") or [] if isinstance(c, dict))
+    return Thing("turn", day, f"You: {e.get('you') or ''}\nChronos: {e.get('chronos') or ''}{shown}",
                  datetime.fromtimestamp(t).strftime("%a %d %b, %I:%M %p").replace(" 0", " "), t=t,
                  since=max(before, t - 1800))
 

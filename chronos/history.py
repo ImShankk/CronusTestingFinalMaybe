@@ -17,6 +17,7 @@ from chronos.reminders import _replace, _write_through
 HIST_DIR = STATE_DIR / "conversations"
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _lock = threading.Lock()            # a turn being written while another is taken out
+_last = 0.0                         # when the last one was written: a turn is known by its time, so no two share one
 
 
 def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: bool = False,
@@ -25,10 +26,14 @@ def record(you: str, said: str, tools: list[str] | None = None, *, interrupted: 
     words, so a card can still be read when it's long gone from the screen.
     `began`: when this turn started, so a page knows which of the words it's
     showing live belong to it."""
+    global _last
     d = directory or HIST_DIR
+    with _lock:
+        t = time.time()
+        _last = t = _last + .001 if t <= _last < t + 1 else t           # (Windows' clock moves every 16 ms)
     try:
         d.mkdir(parents=True, exist_ok=True)
-        entry = {"t": time.time(), **({"from": round(began, 3)} if began else {}), "you": you, "chronos": said, "tools": tools or [],
+        entry = {"t": t, **({"from": round(began, 3)} if began else {}), "you": you, "chronos": said, "tools": tools or [],
                  "interrupted": interrupted, "source": source, **({"cards": cards} if cards else {})}
         with _lock, open(d / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")

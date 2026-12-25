@@ -99,6 +99,21 @@ def test_words_that_were_only_on_a_card_can_be_forgotten(tmp_path):
     assert any((t.get("cards") or [{}])[0].get("title") == "Email" for t in history.recent(10))
 
 
+def test_forgetting_one_of_two_things_written_at_the_same_moment(tmp_path, monkeypatch):
+    """Windows' clock moves every 16 ms, and a turn is told from the next by its time."""
+    now = [time.time()]
+    monkeypatch.setattr(history.time, "time", lambda: now[0])
+    for i in range(3):
+        history.record(f"(routine) number {i}", "Something.", [], source="routine")
+    a, b, c = history.recent(3)
+    assert a["t"] < b["t"] < c["t"] < now[0] + .01
+    history.remove(history.days()[-1], {b["t"]})
+    assert [t["you"][-1] for t in history.recent(3)] == ["0", "2"]
+    now[0] -= 3600                                             # the clock was set back: go by it
+    history.record("hello", "Hi.", [])
+    assert history.recent(1)[0]["t"] == now[0]
+
+
 def test_looking_back_says_what_was_on_screen(tmp_path):
     history.record("(routine) Morning briefing", "Nothing on today.", [], source="routine", cards=[dict(CARD, seq=1)])
     assert "Nothing on today.; on screen: Friday" in lookback.told(tmp_path, date.today(), date.today())

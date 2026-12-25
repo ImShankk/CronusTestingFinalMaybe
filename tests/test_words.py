@@ -172,6 +172,28 @@ def test_a_name_over_and_over_is_noise(text, kept):
     assert e.transcribe(np.full(48000, .1, np.float32)) == (text if kept else "")
 
 
+def test_how_a_name_sounds_helps_it_be_written_right():
+    """On some processors Whisper writes "Shivon", though it has been shown Siobhan."""
+    try:
+        words.ready(["Siobhan = shi-vawn", "Ngozi = en-go-zee", "Corin = kor-in", "Mia = mee-uh", "kubectl = cube control"])
+        for said, right in (
+                ("Send the photos to Ngozi and Shivon tonight.", "Send the photos to Ngozi and Siobhan tonight."),
+                ("Is that Shivonne's?", "Is that Siobhan's?"), ("Tell Engozi, please", "Tell Ngozi, please"),
+                ("Ask Karen or Kieran about it", None), ("Tell Mya I said hi", None),       # sounds alike, near enough, isn't enough
+                ("Shivon called. Shivon is late", None), ("He said: \u201cShivon\u201d", None),    # any word has a capital there
+                ("put it on the shivon", None), ("the Shivon-Smith file", None), ("yes", None), ("", None)):
+            assert words.right(said) == (right or said)
+        assert words.right("Ask Shivon", {"siobhan", "shivon"}) == "Ask Shivon"                  # you know one of those, too
+        L = ears.Ears({"name": "Chronos"})
+        L.know(["Siobhan"])
+        L.warm, L._words = lambda: None, lambda audio: "Remind Shivon and Chronos"
+        assert L.transcribe(np.full(32000, .1, np.float32)) == "Remind Siobhan and Chronos"
+        words.ready(["Siobhan"])                                                                # nobody said how it sounds
+        assert words.right("Ask Shivon") == "Ask Shivon"
+    finally:
+        words.ready([])
+
+
 def test_a_short_recording_has_no_room_for_a_long_story():
     e, asked = ears.Ears({"name": "Chronos"}), []
     e.model = types.SimpleNamespace(transcribe=lambda a, **k: (asked.append(k["max_new_tokens"]) or [], None))

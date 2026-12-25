@@ -15,7 +15,7 @@ if not os.environ.get("CHRONOS_REAL_DESKTOP"):
     pytest.skip("downloads the speech model (set CHRONOS_REAL_DESKTOP=1)", allow_module_level=True)
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from chronos import app, console, gate, risk, turns
+from chronos import app, console, gate, risk, turns, words
 from chronos.ears import Ears
 from test_natural_voice import CHRONOS, alone, at_the_desk
 
@@ -97,6 +97,7 @@ def test_names_it_knows_are_written_right(ears):
         t = time.perf_counter()
         print("  not told:", ears.transcribe(x), f"({time.perf_counter() - t:.1f} s)")
         ears.know(many)
+        words.ready(["Siobhan = shi-vawn"])               # (on some processors it's Shivon, shown the name or not)
         t = time.perf_counter()
         said = ears.transcribe(x)
         print("  told:", said, f"({time.perf_counter() - t:.1f} s)")
@@ -115,3 +116,4 @@ def test_names_it_knows_are_written_right(ears):
             assert not any(n in said for n in many)
     finally:
         ears.prompt = before
+        words.ready([])

@@ -18,7 +18,7 @@ from contextlib import contextmanager
 
 import numpy as np
 
-from chronos import sound
+from chronos import sound, words
 from chronos.log import log
 
 RATE = 16000
@@ -175,7 +175,7 @@ class Ears:
             return ""
         log(f"[ears] {dur:.1f}s heard in {time.time() - t:.2f}s (level {rms:.3f})"
             + ("" if text else ", no words"))
-        return text
+        return words.right(text, self.names)
 
     def _words(self, audio: np.ndarray) -> str:
         # A hum can set it writing names until it's full, six times over. Nobody says more than this in so short a time.

@@ -1,5 +1,5 @@
 """Names and words Chronos should know: how they're written, so it hears them
-right, and how they're said, so it says them right.
+right, and how they're said, so it says them right (and knows them by their sound).
 
 The list is `words` in the settings, one entry each: "Ngozi", or
 "Siobhan = shi-vawn". The names of the notes under People count as well, for
@@ -10,6 +10,7 @@ comes out the same.
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 from chronos import gate
@@ -24,6 +25,7 @@ _WRITTEN = re.compile(r"^(?=.*[^\W_])[\w .'\u2019&+-]{1,40}$")
 _SAID = re.compile(r"^(?=.*[^\W\d_])[\w .,'\u2019-]{1,60}$")
 
 _said: dict[str, str] = {}
+_sounds: dict[str, str] = {}
 _find: re.Pattern | None = None
 ON_CHANGE = None            # told when the list has changed
 
@@ -76,11 +78,16 @@ def lines() -> list[str]:
 
 def ready(entries: list[str] | None = None) -> None:
     """Go by the list as it is now."""
-    global _said, _find
+    global _said, _find, _sounds
     said = {w: s for w, s in map(split, lines() if entries is None else entries) if s}
     # one written small is meant however it's written; "Mark" isn't the verb
     how = {k: s for w, s in said.items() for k in {w, w.upper(), *([w[:1].upper() + w[1:]] if w == w.lower() else [])}}
     longest_first = "|".join(re.escape(w) for w in sorted(how, key=len, reverse=True))
+    heard = {}
+    for w, s in said.items():
+        if w[:1].isupper() and " " not in w and len(re.findall(r"[^AIO]", _sound(s))) > 1:      # ("Mia" sounds like half the language)
+            heard.setdefault(_sound(s), w)
+    _sounds = heard
     _said, _find = how, re.compile(rf"(?<!\w)({longest_first})(?!\w)") if how else None
 
 
@@ -118,6 +125,29 @@ def spoken(text: str) -> str:
     """The sentence as it should sound."""
     find, said = _find, _said
     return find.sub(lambda m: said.get(m.group(1), m.group(1)), text) if find else text
+
+
+def _sound(word: str) -> str:
+    """Roughly how it sounds, as letters: "Shivon" and "shi-vawn" are both XIvOn."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", word.lower()) if "a" <= c <= "z")
+    s = re.sub(r"(?<=[^aeiouy])e$", "", s) if re.search(r"[aeiouy].*[^aeiouy]e$", s) else s
+    for was, now in ((r"t?ch", "C"), (r"sh", "X"), (r"th", "T"), (r"ph", "f"), (r"c(?=[eiy])|z", "s"), (r"ck|[cq]", "k"), (r"x", "ks"),
+                     (r"y(?=[aeiou])", "Y"), (r"uh", "A"), (r"aw|au|[ou][aeiouy]*[wh]?", "O"), (r"a[aeiouy]*h?|e[iy]", "A"), (r"[eiy][aeiouy]*h?", "I"),
+                     (r"h", ""), (r"(.)\1+", r"\1")):
+        s = re.sub(was, now, s)
+    return s
+
+
+def right(text: str, others: set[str] = frozenset()) -> str:
+    """What was heard, with a name written as you write it if you've said how
+    it sounds: "Shivon" is Siobhan. Only what's written like a name, and isn't
+    one of the `others` you know."""
+    def one(m: re.Match) -> str:
+        before = text[:m.start()].rstrip(" \"\u201c'(")
+        if not before or before[-1] in ".!?:\u2026" or m.group().lower() in others:         # (any word has a capital at the start)
+            return m.group()
+        return _sounds.get(_sound(m.group()), m.group())
+    return re.sub(r"(?<![\w'\u2019-])[A-Z][^\W\d_]{2,}(?![\w-])", one, text) if _sounds else text
 
 
 def people(vault: str | Path) -> list[str]:

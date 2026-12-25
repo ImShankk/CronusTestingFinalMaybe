@@ -1293,7 +1293,7 @@ class Chronos:
     def _settled(self) -> bool:
         """Quiet, and for long enough that Chronos can bring something up
         itself: the gap between two things you say isn't an opening."""
-        if not self._quiet() or self.key is not None and self.key.is_held():
+        if self.stopping.is_set() or not self._quiet() or self.key is not None and self.key.is_held():
             return False
         if self.confirm and time.monotonic() - self.confirm[1] < 120:
             return False                    # the next words are the answer to something else
@@ -1633,6 +1633,8 @@ class Chronos:
             except asyncio.TimeoutError:
                 pass
             self._opened.clear()
+            if self.stopping.is_set():
+                break
             try:
                 await self._routine_tick()
             except Exception as e:                 # a bad routine must never stop the others
@@ -2536,8 +2538,8 @@ class Chronos:
             self.bus.set_state("idle")
 
         loops = [asyncio.create_task(self.reminder_loop()), asyncio.create_task(self.checkpoint_loop()),
-                 asyncio.create_task(self.routine_loop()), asyncio.create_task(self.watch_loop()),
-                 asyncio.create_task(self.memory_loop())]
+                 asyncio.create_task(self.watch_loop()), asyncio.create_task(self.memory_loop())]
+        bringing = asyncio.create_task(self.routine_loop())
         if self.ears is not None:
             self._start_talk_key()
             if self.mic_mode in ("open", "wake"):
@@ -2564,6 +2566,9 @@ class Chronos:
             self.stopping.set()
             for t in loops:
                 t.cancel()
+            self._opened.set()
+            await asyncio.wait({bringing}, timeout=2)        # what it has just taken up to tell you is told, not lost
+            bringing.cancel()
             await self.cancel_turn()
             await self.tasks.stop_all()
             if self.alone:

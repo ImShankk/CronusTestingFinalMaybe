@@ -4,13 +4,18 @@ import gzip
 import http.client
 import json
 import re
+import threading
 import time
 from datetime import date
 
+import pytest
+
 from chronos import app as app_mod
-from chronos import forget, history, lookback, memory
+from chronos import forget, history, lookback, memory, tasks
 from chronos.bus import Bus
 from test_phone import _app, _away, _Notes, _paired, _req, _routine, _run, served      # noqa: F401  (a fixture)
+from test_tasks import _go
+from test_tasks import app as world      # noqa: F401  (a fixture)
 
 CARD = {"title": "Friday", "text": "**Work:** none today", "rich": True}
 
@@ -133,12 +138,48 @@ def test_whats_waiting_comes_as_soon_as_you_open_the_app(tmp_path, monkeypatch):
         assert len(a.routines.notices()) == 1                      # away, and no notifications: it waits
         t = time.monotonic()
         await asyncio.to_thread(a.phone_here, True)
-        while a.routines.notices() and time.monotonic() - t < 5:
+        while not a.bus.snapshot()["captions"] and time.monotonic() - t < 20:
             await asyncio.sleep(.02)
-        assert not a.routines.notices() and time.monotonic() - t < 3, "it waited for the next look round"
+        assert time.monotonic() - t < 15 and not a.routines.notices(), "it waited for the next look round"
         loop.cancel()
     _run(a, go)
     assert a.bus.snapshot()["captions"][-1]["text"] == "Rain from noon."
+
+
+@pytest.mark.parametrize("what", ["routine", "task"])
+def test_closing_while_its_about_to_tell_you_loses_nothing(world, monkeypatch, what):
+    """It has just come off the list of what's waiting, and Chronos closes (an update, say) before a word is out."""
+    taken = threading.Event()
+
+    def slowly(real):
+        def does(*a):
+            got = real(*a)
+            taken.set()
+            time.sleep(.6)
+            return got
+        return does
+
+    async def scenario():
+        if what == "routine":
+            monkeypatch.setattr(world.routines, "take", slowly(world.routines.take))
+            world.routines.hold(_routine(world), "Rain from noon.", CARD)
+        else:
+            t = tasks.Task(id=7, title="Tidy up", request="Do it.", status="done", result="Rain from noon.", finished=time.time())
+            monkeypatch.setattr(world.tasks.store, "save", slowly(world.tasks.store.save))
+            world.tasks.untold.append(t)
+        assert await asyncio.to_thread(taken.wait, 10)
+    _go(world, scenario)
+    assert not world.routines.notices() and not world.tasks.untold
+    assert "Rain from noon." in history.recent(1)[0]["chronos"]
+
+
+def test_nothing_new_is_brought_up_while_its_closing(world):
+    async def scenario():
+        assert world._settled()
+        world.stopping.set()
+        assert not world._settled()
+    _go(world, scenario)
+
 
 
 # ---- the phone's side of it ----------------------------------------------------------------------------

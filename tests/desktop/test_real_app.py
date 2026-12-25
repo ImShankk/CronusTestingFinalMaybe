@@ -93,6 +93,7 @@ def test_every_page_works_and_makes_no_mistake(tmp_path):
     print(json.dumps(out, indent=1))
     assert "error" not in out
     assert all(out["ready"]) and all(out["drawn"].values()) and not any(out["ran"])
+    assert out["said"] == [True, True], "what you say isn't in the conversation at once, or not once"
     assert out["brought"] == [True, True], "a briefing's words and its card aren't together, or not once"
     assert out["rang"] and all(out["chip"]) and out["cursor"] == "ask" and out["let_go"] and all(out["asked"].values())
     assert out["report"] == [True, True, False, False]

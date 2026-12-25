@@ -176,6 +176,14 @@ let a page stay open while the engine restarts:
 has a number (`bus.new_turn`); its captions and cards carry it, and `history.record` keeps the
 cards with the words. `_tell` puts the words up first, then the card, once each.
 
+**The conversation on the PC is live.** `app.html` draws two things: the record (`/api/history`),
+and what's being said now (`drawNow`), from the captions and cards in the state. A turn in the
+record says when it began (`from`), so the page leaves out the live words it already covers.
+Quick answers that are never recorded ("It's ten past four") keep their place by time.
+
+**Settings in words.** `api.SETTINGS` is what can be set and to what; `api.SECTIONS` and
+`api.offers` are how the page puts it. A test holds them together.
+
 **The phone.** It keeps the page itself (`sw.js`) and opens from that, so it can be older than
 the PC's: `server.py` writes `info.pages` into it, and a page that finds another number loads
 itself again. Opening is one request (`/phone/hello?turns=40`: the conversation and the state).

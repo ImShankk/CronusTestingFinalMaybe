@@ -809,11 +809,11 @@ class Chronos:
                 d.look.times.append((t0 - 3, time.time() + 1))
                 d.turn = turn
             if here:
-                history.record(*FORGOT, source=source)
+                history.record(*FORGOT, source=source, began=t0)
                 self._from_thread("forgot")
             elif not self.joining:               # (if so, the whole sentence gets a turn of its own)
                 history.record((shown or text) + (f" [with: {along.label}]" if along else ""), plain(" ".join(spoken)), tools, interrupted=not finished, source=source,
-                               cards=self.bus.cards_of(turn))
+                               cards=self.bus.cards_of(turn), began=t0)
             self._active()
             self.mouth.set_ticking(False)
             self.bus.set_activity("")
@@ -1588,7 +1588,7 @@ class Chronos:
         """Hand over what was found beside the conversation: spoken on the PC
         or the phone, or (to="away") sent as a notification. Either way it's
         kept in the conversation, and the conversation's session is told."""
-        turn = self.bus.new_turn()
+        turn, began = self.bus.new_turn(), time.time()
         self.bus.caption("chronos", text, turn=turn, of={"kind": kind, "name": name})
         for c in cards:
             self.bus.card(c.get("title", ""), c.get("text", ""), rich=True, turn=turn)
@@ -1598,7 +1598,7 @@ class Chronos:
             say(f"[{self.name.lower()}] {text}")
             self.speak(text, caption=False, to=to)
             self._active()
-        history.record(f"({kind}) {name}", text, [], source=kind, cards=self.bus.cards_of(turn))
+        history.record(f"({kind}) {name}", text, [], source=kind, cards=self.bus.cards_of(turn), began=began)
         shown = "".join(f" [On screen, {c.get('title')}: {str(c.get('text'))[:1500]}]" for c in cards)
         self.told.append(f"From the {kind} \u201c{name}\u201d: {text}{shown}")
 

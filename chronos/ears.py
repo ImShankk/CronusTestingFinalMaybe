@@ -57,6 +57,17 @@ def _add_cuda_dll_dirs() -> None:
                 pass
 
 
+def mics() -> list[str]:
+    """The microphones plugged in, by name, once each (Windows lists every one
+    again for each of its sound systems)."""
+    try:
+        import sounddevice as sd
+        api = sd.query_devices(kind="input")["hostapi"]
+        return list(dict.fromkeys(d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0 and d["hostapi"] == api))
+    except Exception:
+        return []
+
+
 def find_mic(name: str):
     """Input device index by name: exact first, then substring. None = default."""
     if not name:

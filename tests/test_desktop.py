@@ -107,6 +107,36 @@ def test_settings_show_the_tiers_and_checkpoints_are_adjustable(tmp_path):
         coerce("checkpoint_idle_minutes", 9999)
 
 
+def test_every_setting_has_its_place_and_plain_words(tmp_path, monkeypatch):
+    from chronos import api as mod, ears
+    monkeypatch.setattr(ears, "mics", lambda: ["Headset", "Webcam"])
+    placed = [k for _, keys in mod.SECTIONS for k in keys]
+    assert sorted(placed) == sorted(mod.SETTINGS) and len(set(placed)) == len(placed)
+    cfg = {"vault_dir": str(tmp_path), "permission_mode": "ask", "ptt_key": "f12", "voice": "bm_george,bf_emma", "mic_device": "Old mic", "stt_device": "auto"}
+    s = DesktopApi(SimpleNamespace(cfg=cfg)).get("/api/settings", {})
+    says = {x["key"]: x["says"] for x in s["settings"]}
+    assert [name for name, _ in s["sections"]][0] == "You"
+    for key, (kind, options, *_) in mod.SETTINGS.items():
+        if kind == "choice":                                        # every one of them is put in words
+            assert set(options) <= set(says[key]) and not any(says[key][o] == o for o in options), key
+        for value in says[key]:                                     # and whatever can be picked can be saved
+            if key not in ("ptt_key", "mic_device"):
+                assert str(coerce(key, value)) == value
+    assert says["ptt_key"]["f12"] == "f12" and says["ptt_key"]["right_ctrl"] == "Right Ctrl"      # what it is now is there, listed or not
+    assert says["voice"]["bm_george,bf_emma"] == "George and Emma (British blend)" and says["voice"]["bf_lily"] == "Lily (British woman)"
+    assert says["mic_device"] == {"": "The one Windows uses", "Headset": "Headset", "Webcam": "Webcam", "Old mic": "Old mic"}
+    monkeypatch.setattr(ears, "mics", lambda: [])
+    assert mod.offers("mic_device", "") == {} and mod.offers("user_name", "Sam") == {}             # no list: a box to type in
+
+
+def test_the_activity_page_puts_every_kind_in_words():
+    """What's recorded under a name the page doesn't know would only show as names and values."""
+    root = Path(__file__).resolve().parents[1]
+    kinds = {k for f in (root / "chronos").glob("*.py") for k in re.findall(r"""activity\.record\(\s*["']([a-z_]+)["']""", f.read_text(encoding="utf-8"))}
+    page = (root / "face" / "app.html").read_text(encoding="utf-8")
+    assert len(kinds) > 10 and not [k for k in kinds if f'e.kind === "{k}"' not in page]
+
+
 def test_api_requires_the_token_even_to_read(tmp_path):
     from chronos.bus import Bus
     from chronos.server import FaceServer

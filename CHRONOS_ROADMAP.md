@@ -48,6 +48,7 @@ Reliability and safety come before features, and these don't bend:
 | Dec 2026 | **Phase 17: everything at once** (below) |
 | Dec 2026 | **Phase 18: tell me when that page changes** (below) |
 | Dec 2026 | **Phase 19: said once, and easy to read** (below) |
+| Dec 2026 | **Phase 20: the PC app, page by page** (below) |
 
 ### Phase 1: safety and updates
 
@@ -383,6 +384,19 @@ programs away. It says so when you ask, not three days later.
 
 The empty band under the text box on the phone was worked out from a screenshot: an iPhone
 that leaves the height of the status bar out. Still to confirm on the phone itself.
+
+### Phase 20: the PC app, page by page
+
+Every page was filled with made-up content, photographed at two window sizes, and gone through.
+
+| Problem | Now |
+|---|---|
+| What you typed only appeared once the answer was finished, and a card stood in the conversation and beside it | The conversation is live: your words at once, the answer as it comes, a card once, under its words. Only a card without words goes beside it |
+| Words that didn't get through were gone | They're back in the box, and it says so |
+| Settings showed the program's own codes ("ptt", "bm_george", "cuda") in one long list | Sections, and choices in words. Voices and microphones by name |
+| Times came from Windows on some pages and from the time zone in Settings on others, some of them in 24 hours | One way to put a time, in your zone |
+| A card or a reminder lay over the clock, and in the PC app's corner it was squashed | The clock takes the room that's free |
+| Activity showed some things as raw data | Every kind is put in words, and a test keeps it so |
 
 ## Next
 

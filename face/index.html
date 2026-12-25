@@ -566,12 +566,17 @@ function frame(now) {
   }
 
   // with cards on the right, the dial steps left to make room
-  const side = (S.cards || []).length && W > 820 ? Math.min(420, W * .34) + 26 : 0;
+  const cards = VIEW !== "mini" && (S.cards || []).length > 0, side = cards && W > 820 ? Math.min(420, W * .34) + 26 : 0;
   shift += (side - shift) * Math.min(1, dt * 5);
-  const narrowCard = W <= 820 && (S.cards || []).length > 0;
-  const X = (W - shift) / 2, Y = H * (narrowCard ? .27 : W <= 820 ? .42 : .45);
-  const R = Math.min((W - shift) * .4, H * (narrowCard ? .34 : .62)) * .5;
+  if (now - lookedAt > 200) { lookedAt = now; room = roomFor(cards && W <= 820); }
+  const X = (W - shift) / 2, most = VIEW === "mini" ? Math.min(W, H) * .36 : Math.min((W - shift) * .4, H * .62) * .5;
+  const fits = Math.min(most, (room[1] - room[0]) / 2 / 1.28);
+  const wantY = Math.max(room[0] + fits * 1.28, Math.min(room[1] - fits * 1.28, H * (VIEW === "mini" ? .51 : W <= 820 ? .42 : .45)));
+  const ease = dialR ? 1 - Math.exp(-dt * 7) : 1;
+  dialR += (Math.max(1, fits) - dialR) * ease; dialY += (wantY - dialY) * ease; dialA += ((fits < 34 ? 0 : 1) - dialA) * ease;
+  const Y = dialY, R = dialR;
 
+  cx.globalAlpha = dialA;                         // (too little room for it: it steps out altogether)
   // halo
   const halo = cx.createRadialGradient(X, Y, R * .1, X, Y, R * 1.5);
   halo.addColorStop(0, rgba(col, .10 + env * .12)); halo.addColorStop(1, rgba(col, 0));
@@ -706,8 +711,21 @@ function frame(now) {
   cx.fillStyle = core; cx.beginPath(); cx.arc(0, 0, cr * 1.9, 0, 6.283); cx.fill();
   cx.strokeStyle = rgba(col, .6); cx.lineWidth = 1; cx.beginPath(); cx.arc(0, 0, cr * 1.15, 0, 6.283); cx.stroke();
 
-  cx.restore();
+  cx.restore(); cx.globalAlpha = 1;
   requestAnimationFrame(frame);
+}
+/* What's free for the dial, from top to bottom: it moves up, down or closer in
+   for a card, a question or a reminder, rather than sit behind them. */
+let lookedAt = -1e9, room = [0, 1e4], dialR = 0, dialY = 0, dialA = 1;
+function roomFor(card) {
+  if (VIEW === "mini") return [0, H];
+  let top = VIEW === "companion" ? 44 : 0, end = H;
+  for (const id of [...(card ? ["cards"] : []), "perm", "rang", "lower"]) {
+    const r = $(id).getBoundingClientRect();
+    if (r.height < 4) continue;
+    if (r.top + r.height / 2 < H / 2 && id === "cards") top = Math.max(top, r.bottom); else end = Math.min(end, r.top);
+  }
+  return [top, Math.max(top, end)];
 }
 function hand(a, len, w, color) {
   cx.save(); cx.rotate(a); cx.fillStyle = color;

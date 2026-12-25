@@ -97,7 +97,9 @@ def go():
     try:
         out["ready"] = [bool(until(lambda: w.evaluate_js("typeof poll === 'function' && !!window.Cards"), 40)) for w in wins.values()]
         a._from_thread("typed", "hello")
-        until(lambda: main.evaluate_js("(S.captions || []).length > 1"))
+        # what you say is in the conversation at once, and is still there once when it's in the record
+        once = "[...document.querySelectorAll('#log .you')].filter(x => x.textContent.trim() === 'hello').length === 1"
+        out["said"] = [bool(until(lambda: main.evaluate_js(once))), bool(until(lambda: main.evaluate_js(f"!document.querySelector('#log .now .you') && {once}")))]
         a.bus.card("Drawn", CARD, rich=True)
         a.bus.card("As it is", "Remove-Item *.log # not **bold**")
         out["drawn"] = {n: bool(until(lambda: w.evaluate_js(
@@ -110,7 +112,8 @@ def go():
         # something Chronos brings: its words, and right under them its card, once
         a._tell("routine", "Morning briefing", "A longer line about today. " * 30, [{"title": "Friday", "text": "- one\n" * 40}], "pc", tag="routine-1")
         out["brought"] = [bool(until(lambda: main.evaluate_js(
-            "loadHistory(), [...document.querySelectorAll('#log .turn')].some(t => t.innerText.includes('A longer line') && t.querySelector('.shown').innerText.includes('Friday'))"))),
+            "(told => told.length === 1 && told[0].querySelector('.shown').innerText.includes('Friday') && !document.querySelector('#cards').innerText.includes('Friday'))"
+            "([...document.querySelectorAll('#log .turn')].filter(t => t.innerText.includes('A longer line')))"))),
             bool(until(lambda: phone.evaluate_js("""(() => {
                 const told = [...feed.querySelectorAll('.msg')].filter(m => m.textContent.includes('A longer line')), card = told[0] && told[0].nextElementSibling;
                 const shut = x => x.classList.contains('fold') && !x.classList.contains('whole') && !x.classList.contains('open');

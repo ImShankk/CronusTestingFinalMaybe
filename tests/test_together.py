@@ -104,6 +104,19 @@ def test_looking_back_says_what_was_on_screen(tmp_path):
     assert "Nothing on today.; on screen: Friday" in lookback.told(tmp_path, date.today(), date.today())
 
 
+def test_the_record_says_when_a_turn_began(tmp_path, monkeypatch):
+    """So the page knows which of the words it's showing live are in it."""
+    a = _app(tmp_path, monkeypatch)
+
+    async def go():
+        a._tell("routine", "Morning briefing", "Nothing on today.", [CARD], "pc", tag="routine-1")
+    _run(a, go)
+    kept, line = history.recent(1)[0], a.bus.snapshot()["captions"][-1]
+    assert kept["from"] - .01 <= line["ts"] <= kept["t"]
+    history.record("hello", "Hi.", [])
+    assert "from" not in history.recent(1)[0]
+
+
 # ---- what Chronos brings to you --------------------------------------------------------------------
 def test_a_briefing_is_words_first_then_its_card(tmp_path, monkeypatch):
     a = _app(tmp_path, monkeypatch)

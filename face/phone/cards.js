@@ -7,7 +7,7 @@
    iPhones can't read it, and would lose the whole file. */
 "use strict";
 (function () {
-  const COLOURS = ["#e24d8b", "#338ced", "#d28e05", "#00a888"];       // checked for colour blindness, in this order
+  const COLOURS = ["#9a7bea", "#c98a10", "#1f9fd0", "#e0557f"];       // checked for colour blindness, in this order
   const CSS = `
   .md { --md-ink: #f0edf8; --md-soft: rgba(240,237,248,.78); --md-muted: rgba(240,237,248,.6); --md-line: rgba(216,208,246,.14);
     --md-fill: rgba(216,208,246,.07); --md-accent: var(--accent, #a98bf0); color: var(--md-soft); font: 13.5px/1.55 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;

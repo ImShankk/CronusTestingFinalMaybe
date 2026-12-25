@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from chronos import activity, earlier, history, memory, review
+from chronos import activity, clock, earlier, history, memory, review
 from chronos.config import ROOT, STATE_DIR
 from chronos.log import log, rewrite as rewrite_log
 from chronos.reminders import _replace
@@ -814,7 +814,7 @@ def back_phrase() -> tuple[str, str]:
     except ForgetError:
         return "put back what was forgotten", ""
     many = f"{d['n']} things" if d["n"] != 1 else "one thing"
-    return f"put back what I last forgot ({many})", f"{many}, forgotten {time.strftime('%a %d %b at %H:%M', time.localtime(d['t']))}"
+    return f"put back what I last forgot ({many})", f"{many}, forgotten {clock.spoken_when(datetime.fromtimestamp(d['t']).astimezone(), datetime.now().astimezone())}"
 
 
 def put_back_last(index: memory.MemoryIndex, *, tasks=None) -> str:

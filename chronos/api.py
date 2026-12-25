@@ -41,7 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from chronos import (about, activity, approvals, backup, calendars, clock, earlier, files, forget, health, history, keys, memory, pages, plan, qr, review, routines,
+from chronos import (about, activity, approvals, backup, calendars, clock, earlier, ears, files, forget, health, history, keys, memory, pages, plan, qr, review, routines,
                      tailscale, tasks, update, waiting, watch, words)
 from chronos.config import STATE_DIR, save_key
 
@@ -50,7 +50,7 @@ LOG_FILE = STATE_DIR / "chronos.log"
 # key: (kind, options, label, applies) ; applies: "live" or "restart"
 SETTINGS = {
     "user_name": ("text", None, "What Chronos calls you", "restart"),
-    "timezone": ("text", None, "Time zone (IANA, blank = this PC's)", "restart"),
+    "timezone": ("text", None, "Time zone (blank = this PC's)", "restart"),
     "voice": ("text", None, "Voice", "live"),
     "words": ("lines", None, "Names and words to know, one on each line. To say how one sounds: Siobhan = shi-vawn", "live"),
     "speed": ("number", [0.8, 1.5], "Speaking rate", "live"),
@@ -61,14 +61,14 @@ SETTINGS = {
     "tap_to_type": ("bool", None, "Tap the talk key twice to type, along with whatever you've selected", "live"),
     "listen_for_answers": ("bool", None, "In push to talk, listen for 8 seconds after I ask you something", "live"),
     "dictate": ("bool", None, "Hold Shift with the talk key to have what you say typed where the cursor is", "live"),
-    "mic_device": ("text", None, "Microphone device (blank = default)", "restart"),
+    "mic_device": ("text", None, "Which microphone (blank = Windows' own choice)", "restart"),
     "thinking_tick": ("bool", None, "Tick while thinking", "live"),
     "model": ("text", None, "Claude model", "restart"),
-    "effort": ("choice", ["low", "medium", "high"], "Reasoning effort", "restart"),
+    "effort": ("choice", ["low", "medium", "high"], "How long it thinks", "restart"),
     "deep_model": ("text", None, "Model for \u201cthink harder\u201d (blank = same)", "restart"),
-    "stt_model": ("choice", ["tiny.en", "base.en", "small.en", "medium.en"], "Speech recognition model", "restart"),
-    "stt_device": ("choice", ["auto", "cuda", "cpu"], "Speech recognition device", "restart"),
-    "tts_device": ("choice", ["auto", "cuda", "cpu"], "Voice device", "restart"),
+    "stt_model": ("choice", ["tiny.en", "base.en", "small.en", "medium.en"], "Speech recognition", "restart"),
+    "stt_device": ("choice", ["auto", "cuda", "cpu"], "Speech recognition runs on", "restart"),
+    "tts_device": ("choice", ["auto", "cuda", "cpu"], "Voice runs on", "restart"),
     "resume_last_session": ("bool", None, "Pick up the last conversation", "restart"),
     "resume_within_hours": ("number", [0, 168], "\u2026if it's newer than (hours)", "restart"),
     "checkpoint_idle_minutes": ("number", [0, 240], "Memory checkpoint after this many quiet minutes (0 = off)", "live"),
@@ -85,6 +85,50 @@ SETTINGS = {
     "day_start": ("bool", None, "Say what's on today, the first time you're here in the morning", "live"),
     "away_detection": ("bool", None, "Hold routine results and follow-ups until you're at the computer", "live"),
 }
+# How the Settings page puts them: under what, and in words.
+SECTIONS = [
+    ("You", ["user_name", "timezone", "words"]),
+    ("Talking", ["voice", "speed", "mic_mode", "ptt_key", "mic_device", "talk_over", "listen_for_answers", "draw_to_ask", "tap_to_type",
+                 "dictate", "thinking_tick"]),
+    ("What it may do", ["computer_control", "screen_access", "chrome_browser", "tasks", "routines"]),
+    ("Bringing things up", ["heads_ups", "follow_ups", "day_start", "away_detection"]),
+    ("Memory", ["resume_last_session", "resume_within_hours", "checkpoint_idle_minutes", "search_by_meaning", "keep_history_days", "backup_dir"]),
+    ("Under the hood", ["model", "effort", "deep_model", "stt_model", "stt_device", "tts_device"]),
+]
+_WHERE = {"auto": "The graphics card if it can", "cuda": "The graphics card", "cpu": "The processor"}
+SAYS = {
+    "mic_mode": {"ptt": "Only while I hold the talk key", "wake": "When I say its name", "open": "All the time"},
+    "effort": {"low": "Briefly, for quick answers", "medium": "A bit longer", "high": "At length"},
+    "stt_model": {"tiny.en": "Quickest, misses the most", "base.en": "Quick", "small.en": "Accurate (recommended)", "medium.en": "Most accurate, slower"},
+    "stt_device": _WHERE, "tts_device": _WHERE,
+    "ptt_key": {"right_ctrl": "Right Ctrl", "right_alt": "Right Alt", "right_shift": "Right Shift", "caps_lock": "Caps Lock", "scroll_lock": "Scroll Lock",
+                "pause": "Pause", "home": "Home", "insert": "Insert", **{f"f{n}": f"F{n}" for n in (4, 6, 7, 8, 9, 10)}},
+}
+
+
+def voice_name(v: str) -> str:
+    """bm_george: George (British man)."""
+    parts = [p.strip() for p in str(v).split(",") if valid_voice(p)]
+    if not parts:
+        return str(v)
+    who = " and ".join(p[3:].capitalize() for p in parts)
+    return f"{who} ({'British' if parts[0][0] == 'b' else 'American'} {'blend' if len(parts) > 1 else 'man' if parts[0][1] == 'm' else 'woman'})"
+
+
+def offers(key: str, now) -> dict[str, str]:
+    """What can be picked for a setting, and how it's put. What it is now is always among it."""
+    if key == "voice":
+        said = {v: voice_name(v) for v in KOKORO_UK}
+    elif key == "mic_device":
+        said = {n: n for n in ears.mics()}
+        said = {"": "The one Windows uses", **said} if said else {}
+    else:
+        said = dict(SAYS.get(key, {}))
+    if said and now and str(now) not in said:
+        said[str(now)] = voice_name(now) if key == "voice" else str(now).replace("_", " ")
+    return said
+
+
 TIERS = [
     {"tier": "low", "asks": "never",
      "what": "Reading, searching, the web, Chronos's own tools, writing memory notes, arranging windows, showing you where to click, "
@@ -227,8 +271,9 @@ class DesktopApi:
             return {"text": text}
         if path == "/api/settings":
             cfg = self.app.cfg
-            return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3],
+            return {"settings": [{"key": k, "kind": s[0], "options": s[1], "label": s[2], "applies": s[3], "says": offers(k, cfg.get(k)),
                                   "value": words.lines() if k == "words" else cfg.get(k)} for k, s in SETTINGS.items()],
+                    "sections": SECTIONS,
                     "permissions": cfg.get("permission_mode", "ask"), "tiers": TIERS}
         if path == "/api/memory/search":
             q_text = str(q.get("q", "")).strip()[:300]
@@ -650,7 +695,7 @@ class DesktopApi:
         d = {k: v for k, v in vars(r).items() if isinstance(v, (str, int, float, bool, type(None)))}
         try:
             due = r.due_dt.astimezone(self.app.tz)
-            d["due_local"] = due.strftime("%a %d %b, %H:%M")
+            d["due_local"] = f"{due:%A}, {due:%B} {due.day}"
             d["due_edit"] = due.strftime("%Y-%m-%dT%H:%M")
             d["when"], d["at"] = clock.spoken_when(due, self.app.now()), due.timestamp()
             if r.wait_for:
@@ -689,7 +734,7 @@ class DesktopApi:
             pass
         eng = self.app.mouth.engine
         current = getattr(eng, "voice", None) or self.app.cfg.get("voice")
-        return {"current": current, "saved": self.app.cfg.get("voice"), "speed": self.app.cfg.get("speed"),
+        return {"names": {v: voice_name(v) for v in {*KOKORO_UK, current, *(r.get("voice") for r in lab)} if v}, "current": current, "saved": self.app.cfg.get("voice"), "speed": self.app.cfg.get("speed"),
                 "engine": getattr(eng, "name", None), "kokoro": KOKORO_UK,
                 "lab": [r for r in lab if not r.get("error")], "lab_page": (STATE_DIR / "voicelab" / "audition.html").exists()}
 

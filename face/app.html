@@ -27,6 +27,7 @@
   body { display: grid; grid-template-columns: 236px 1fr; overflow: hidden; -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; }
   ::selection { background: rgba(169,139,240,.32); }
+  a { color: var(--accent-hi); text-underline-offset: 2px; }
   body { caret-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   svg.i { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -130,8 +131,10 @@
   .dayBar button:focus-visible { outline: 2px solid var(--accent); } .dayBar button:disabled { opacity: .3; cursor: default; }
   .dayBar input { background: transparent; border-color: transparent; color: var(--muted); font: 400 12.5px var(--ui, inherit); font-variant-numeric: tabular-nums; padding: 3px 6px; }
   .turn.found { outline: 1px solid var(--accent); outline-offset: 10px; border-radius: 12px; }
-  .log { flex: 1; overflow: auto; padding: 26px 36px 12px; display: flex; flex-direction: column; gap: 26px; }
-  .turn { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 720px; margin: 0 auto; }
+  .log { flex: 1; overflow: auto; padding: 22px 36px 26px; display: flex; flex-direction: column; gap: 30px;
+         -webkit-mask-image: linear-gradient(transparent, #000 20px); mask-image: linear-gradient(transparent, #000 20px); }
+  .turn { position: relative; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 720px; margin: 0 auto; }
+  .turn .me + .me { margin-top: -4px; }
   .turn .you { align-self: flex-end; background: var(--bg3); padding: 9px 14px; border-radius: 16px 16px 5px 16px; color: var(--ink); max-width: 80%; white-space: pre-wrap; }
   .turn .me { padding: 0 2px; color: var(--ink); white-space: pre-wrap; font: 400 17.5px/1.55 var(--voice); letter-spacing: -.003em; max-width: 64ch; }
   .turn .shown { border: 1px solid var(--line2); border-radius: 12px; background: var(--bg1); }      /* what it put on screen with it */
@@ -141,12 +144,13 @@
   .turn .shown[open] summary::before { transform: rotate(45deg); }
   .turn .shown summary b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
   .turn .shown > div { padding: 2px 16px 14px; } .turn .shown pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
-  .turn .meta { font-size: 11.5px; color: var(--faint); display: flex; gap: 8px; flex-wrap: wrap; }
-  .turn .tool { font-family: var(--mono); font-size: 11px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
-  .turn .cut { color: var(--warn); }
-  .day { align-self: stretch; display: flex; align-items: center; gap: 14px; width: 100%; max-width: 720px; margin: 8px auto 0;
-         font: 600 11px/1 var(--ui); letter-spacing: .1em; color: var(--faint); text-transform: uppercase; }
-  .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .turn .meta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .turn .cut { font-size: 12px; color: var(--warn); }
+  .turn .more { position: absolute; top: calc(100% + 5px); left: 2px; right: 0; display: flex; gap: 10px; font-size: 12px; line-height: 18px; color: var(--muted);
+                white-space: nowrap; opacity: 0; transition: opacity .12s; }                      /* in the space under it, so nothing moves */
+  .turn .more i { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+  .turn:hover .more, .turn .more:focus-within { opacity: 1; }
+  .day { text-align: center; margin: 4px auto -6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; } .day b { font-weight: 600; color: var(--ink2); }
   .live { color: var(--accent); font: italic 400 16px var(--voice); min-height: 22px; padding: 0 36px; width: 100%; max-width: 792px; margin: 0 auto; }
   .compose { display: flex; gap: 10px; padding: 10px 36px 22px; width: 100%; max-width: 792px; margin: 0 auto; }
   /* what goes along with your next question: a box you drew, or words you'd selected */
@@ -166,11 +170,13 @@
   .card h4 { margin: 0; font: 500 16px var(--voice); color: var(--ink); }
   .card pre { margin: 8px 0 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--ink2); max-height: 50vh; overflow: auto; }
   .card a { color: var(--accent); }
+  .soon { padding: 7px 0; border-top: 1px solid var(--line); color: var(--ink2); overflow-wrap: anywhere; } .soon:first-child { border-top: 0; padding-top: 0; } .soon:last-child { padding-bottom: 0; }
   .x { all: unset; cursor: pointer; color: var(--faint); } .x:hover { color: var(--ink); }
 
   /* tables */
   table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { text-align: left; font: 500 12.5px var(--ui); color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  #remRows td:nth-child(2), #rtRows td:nth-child(2) { min-width: 168px; } th { white-space: nowrap; }
   td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   tr:hover td { background: rgba(216,208,246,.025); }
 
@@ -218,24 +224,24 @@
   .fact .w a { color: var(--muted); cursor: pointer; } .fact .w a:hover { color: var(--accent); }
   .fact .out-of { color: var(--warn); }
   .fact .row { display: flex; gap: 6px; } .fact .row .btn { padding: 3px 10px; font-size: 12.5px; }
-  .turn .drop { all: unset; cursor: pointer; color: var(--faint); opacity: 0; transition: opacity .15s; }
-  .turn:hover .drop, .turn .drop:focus-visible, .turn .drop[data-armed="1"] { opacity: 1; } .turn .drop:hover, .turn .drop[data-armed="1"] { color: var(--bad); }
+  .turn .drop { all: unset; cursor: pointer; flex: none; } .turn .drop:hover, .turn .drop[data-armed="1"] { color: var(--bad); } .turn .drop:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
   .notes { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .notes .filter { padding: 14px; border-bottom: 1px solid var(--line); }
   .notes .filter input { width: 100%; }
   .notes ul { list-style: none; margin: 0; padding: 6px 8px 20px; overflow: auto; flex: 1; }
-  .notes li.folder { padding: 12px 8px 4px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  .notes li.folder { padding: 14px 8px 4px; font-size: 12.5px; color: var(--muted); }
   .notes li.note { padding: 6px 10px; border-radius: 7px; cursor: pointer; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .notes li.note:hover { background: var(--bg2); }
   .notes li.note.on { background: var(--accent-dim); color: var(--ink); }
   .editor { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .editor.none > * { display: none !important; } .editor .pick { display: none; margin: auto; max-width: 38ch; padding: 24px; text-align: center; color: var(--muted); } .editor.none > .pick { display: block !important; }
   .notes { min-width: 0; }
   .editor .bar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
   .editor .bar .path { font-family: var(--mono); font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .editor .bar select { width: 158px; }
   @media (max-width: 1040px) { .editor .bar { flex-wrap: wrap; } .editor .bar .path { flex: 1 1 100%; } .editor .bar select { flex: 1 1 90px; width: 90px; } }
   .editor textarea { flex: 1; border: 0; border-radius: 0; background: var(--bg0); padding: 18px 22px; font: 13px/1.65 var(--mono); resize: none; color: var(--ink2); }
-  .notes li.sec { padding: 12px 8px 4px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .notes li.sec { padding: 14px 8px 4px; font-size: 12.5px; color: var(--accent); }
   .notes li.hit { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; margin-bottom: 2px; }
   .notes li.hit:hover { background: var(--bg2); border-color: var(--line); }
   .notes .ht { color: var(--ink); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -248,12 +254,14 @@
   .idxbar .btn { padding: 3px 8px; font-size: 12px; }
 
   /* settings */
+  .field.flip { grid-template-columns: 1fr auto; } .field.flip .note { min-width: 0; grid-column: 2; grid-row: 1; justify-self: end; margin-right: 50px; } .field.flip > span:has(.switch) { grid-column: 2; grid-row: 1; justify-self: end; }
+  #settingsList { display: grid; gap: 16px; } .field:last-of-type { border-bottom: 0; }
   .field { display: grid; grid-template-columns: 260px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .field label { color: var(--ink2); }
   .field .note { font-size: 12px; color: var(--faint); min-width: 120px; max-width: 240px; text-align: right; }
   @media (max-width: 1040px) {                 /* a small window: the name of a setting above it, not beside it */
     .field { grid-template-columns: 1fr auto; gap: 6px 14px; }
-    .field > label:first-child { grid-column: 1 / -1; }
+    .field:not(.flip) > label:first-child { grid-column: 1 / -1; }
   }
   .field .note.ok { color: var(--good); } .field .note.bad { color: var(--bad); } .field .note.later { color: var(--warn); }
   .switch { position: relative; width: 38px; height: 22px; display: inline-block; }
@@ -269,7 +277,7 @@
   .voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
   .voice { background: var(--bg1); border: 1px solid var(--line2); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .voice.cur { border-color: var(--accent); background: var(--accent-dim); }
-  .voice b { font-family: var(--mono); font-weight: 400; color: var(--ink); }
+  .voice b { font: 500 17px var(--voice); color: var(--ink); }
   .voice .row { display: flex; gap: 6px; }
   .lab iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: var(--bg0); }
 
@@ -277,10 +285,10 @@
   .logview { font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--muted); }
   .logview .t { color: var(--ink2); } .logview .e { color: var(--bad); } .logview .k { color: var(--accent); }
   .tabs { display: flex; gap: 4px; }
-  .tabs button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; }
+  .tabs button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
   .tabs button.on { background: var(--accent-dim); color: var(--ink); }
   input[type=time], input[type=date], input[type=datetime-local], input[type=checkbox] { color-scheme: dark; accent-color: var(--accent); }
-  .tier { display: inline-block; white-space: nowrap; min-width: 52px; text-align: center; font: 600 10.5px var(--ui); letter-spacing: .1em; text-transform: uppercase; border-radius: 6px; padding: 2px 6px; border: 1px solid var(--line2); color: var(--muted); }
+  .tier { display: inline-block; white-space: nowrap; min-width: 52px; text-align: center; font: 600 11.5px var(--ui); border-radius: 6px; padding: 2px 6px; border: 1px solid var(--line2); color: var(--muted); }
   .tier.low { color: var(--good); border-color: rgba(134,199,168,.32); }
   .tier.medium { color: var(--accent); border-color: var(--accent-line); }
   .tier.high { color: var(--warn); border-color: var(--warn-line); }
@@ -303,10 +311,11 @@
   .news ul { margin: 0; padding-left: 17px; font-size: 13px; line-height: 1.5; color: var(--ink2); } .news li { margin: 3px 0; } .news li::marker { color: var(--accent); }
 
   /* health */
-  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; }
-  .kv span:nth-child(odd) { color: var(--faint); }
+  .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; font-size: 13px; margin-top: 10px; }
+  .kv span:nth-child(odd) { color: var(--muted); } .kv span:nth-child(even) { overflow-wrap: anywhere; } .kv:empty { display: none; }
   .meter { height: 6px; border-radius: 6px; background: var(--bg3); overflow: hidden; margin-top: 8px; }
   .meter i { display: block; height: 100%; background: var(--accent); }
+  .woes p { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; } .woes p:last-child { margin: 0; } .woes .muted { font-size: 12px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--faint); }
   .dot.ok { background: var(--good); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
 </style>
@@ -359,14 +368,14 @@
       <div class="live" id="live"></div>
       <div id="shown" role="status"><span id="shownWhat"></span><button id="unshow" title="Ask without it" aria-label="Ask without it">&times;</button></div>
       <div class="compose"><input type="text" id="ask" placeholder="Type to Chronos…" autocomplete="off">
-        <button class="btn" id="stop" title="Stop talking / cancel">Stop</button></div>
+        <button class="btn" id="go">Send</button></div>
     </div>
     <div class="side">
       <div class="panel" id="news" style="display:none"><h3>New in Chronos</h3><div class="news"></div>
         <button class="btn" id="newsSeen" style="margin-top:12px">Got it</button></div>
       <div class="panel" id="going" style="display:none"><h3>Working on</h3><div id="goingRows"></div></div>
-      <div class="panel"><h3>On screen</h3><div id="cards"><div class="faint">Things Chronos shows you appear here.</div></div></div>
-      <div class="panel"><h3>Coming up</h3><div id="soon" class="faint">Nothing scheduled.</div></div>
+      <div class="panel" id="onScreen" style="display:none"><h3>On screen</h3><div id="cards"></div></div>
+      <div class="panel"><h3>Coming up</h3><div id="soon"></div></div>
     </div>
   </section>
 
@@ -468,8 +477,9 @@
     <div class="memtabs"><div class="tabs" id="memTabs"><button data-t="notes" class="on">Notes</button><button data-t="review">Review</button><button data-t="forget">Forget</button></div></div>
     <div class="notes"><div class="filter"><input type="text" id="noteFilter" placeholder="Search memory…" title="Searches every note and past conversation"></div><ul id="noteList"></ul>
       <div class="idxbar"><span id="idxStats"></span><button class="btn" id="idxDupes" title="Notes that look written twice (nothing is changed)">Duplicates</button><button class="btn" id="idxRebuild" title="Rebuild the search index from the vault">Rebuild</button></div></div>
-    <div class="editor">
-      <div class="bar"><span class="path" id="notePath">Pick a note. This is Chronos's memory: plain markdown in the vault, yours to read and edit.</span>
+    <div class="editor none" id="editor">
+      <p class="pick">Pick a note to read it. These are what Chronos remembers, as ordinary text files on this PC: change or delete what you like.</p>
+      <div class="bar"><span class="path" id="notePath"></span>
         <select id="noteEarlier" aria-label="Earlier versions of this note" title="What it said before it was changed, for a month" hidden></select>
         <button class="btn danger" id="noteDelete" disabled>Delete</button><button class="btn" id="noteReload" disabled>Reload</button><button class="btn primary" id="noteSave" disabled>Save</button></div>
       <textarea id="noteText" spellcheck="false" disabled></textarea>
@@ -489,16 +499,15 @@
     <div class="panel" style="margin-bottom:16px">
       <h3>Current voice</h3>
       <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
-        <div><b id="vCur" style="font-family:var(--mono)">-</b> <span class="muted" id="vEng"></span></div>
+        <div><b id="vCur" style="font:500 19px var(--voice)">-</b> <span class="muted" id="vEng"></span></div>
         <label class="muted">Rate <input type="range" id="vSpeed" min="0.8" max="1.5" step="0.05" style="vertical-align:middle;accent-color:var(--accent)"> <b id="vSpeedVal"></b></label>
         <span class="muted" id="vNote"></span>
       </div>
     </div>
-    <h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.14em;text-transform:uppercase">British voices</h3>
-    <p class="muted" style="margin-top:4px">Try plays a sample in that voice right now; Use keeps it.</p>
+    <p class="muted" style="margin:0 0 12px">Try plays a sample in that voice right now. Use keeps it.</p>
     <div class="voices" id="voiceList"></div>
     <div class="lab" id="labWrap" style="margin-top:24px;display:none">
-      <h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.14em;text-transform:uppercase">Voice lab: every engine compared</h3>
+      <h3>Voice lab: every engine compared</h3>
       <iframe id="labFrame" title="Voice lab"></iframe>
     </div>
   </section>
@@ -507,8 +516,8 @@
     <div id="settingsList"></div>
     <div class="panel" id="deskSettings" style="margin-top:20px;display:none">
       <h3>Desktop app</h3>
-      <div class="field"><label>Companion always on top</label><span><label class="switch"><input type="checkbox" id="sTop"><span></span></label></span><span class="note"></span></div>
-      <div class="field"><label>Launch at login</label><span><label class="switch"><input type="checkbox" id="sLogin"><span></span></label></span><span class="note">Task Manager &gt; Startup apps</span></div>
+      <div class="field flip"><label>Companion always on top</label><span><label class="switch"><input type="checkbox" id="sTop"><span></span></label></span><span class="note"></span></div>
+      <div class="field flip"><label>Launch at login</label><span><label class="switch"><input type="checkbox" id="sLogin"><span></span></label></span><span class="note">Task Manager &gt; Startup apps</span></div>
       <div class="field"><label>Engine</label><span><button class="btn" id="sRestart">Restart engine</button></span><span class="note">applies settings marked "after restart"</span></div>
     </div>
     <div class="panel" style="margin-top:20px">
@@ -524,7 +533,7 @@
     <div style="display:flex;gap:10px;margin-bottom:12px;align-items:center">
       <div class="tabs" id="actTabs"><button data-t="actions" class="on">Actions</button><button data-t="moves">File moves</button><button data-t="log">Engine log</button></div>
       <select id="actKind" title="Show"><option value="">Everything</option><option value="permission">Permission decisions</option><option value="tool">Tools that ran</option><option value="problems">Problems</option><option value="memory">Memory</option><option value="computer">Computer and screen</option><option value="tasks">Tasks</option><option value="routines">Routines</option><option value="heads">Heads-ups</option><option value="phone">Phone</option></select>
-      <input type="text" id="actFilter" placeholder="Filter…" style="flex:1"><button class="btn" id="actRefresh">Refresh</button></div>
+      <input type="text" id="actFilter" placeholder="Filter…" style="flex:1 1 160px;min-width:120px"><button class="btn" id="actRefresh">Refresh</button></div>
     <table class="acts" id="actTable"><tbody id="actRows"></tbody></table>
     <div id="actMoves" style="display:none"></div>
     <div class="logview" id="actLog" style="display:none"></div>
@@ -590,9 +599,25 @@ function cardEl(c, open = true) {           // open: with a cross to close it
   }
   el.append(head, Cards.contents(c)); return el;
 }
-function linkify(s) { return esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
-const when = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const day = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+function linkify(s) {
+  return esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => {
+    const end = /(?:[.,;:!?]|&quot;|\)(?![^(]*\())+$/.exec(u), url = end ? u.slice(0, end.index) : u;      // the full stop after it isn't part of it
+    return `<a href="${url}" target="_blank" rel="noopener">${url}</a>${end ? end[0] : ""}`;
+  });
+}
+/* A moment as the clock where you are puts it: the time zone in Settings, like the clock face and the reminders, or else this PC's. */
+let zone = "", inZone = null;
+function here(t = Date.now() / 1000) {
+  const tz = (S.info && S.info.tz) || "";
+  if (tz !== zone) {
+    zone = tz; inZone = null;
+    try { if (tz) inZone = new Intl.DateTimeFormat("en-US", { timeZone: tz, dateStyle: "short", timeStyle: "medium" }); } catch (e) { /* not one it knows: this PC's */ }
+  }
+  const d = new Date(t * 1000);
+  return inZone ? new Date(inZone.format(d).replace(/\u202f/g, " ")) : d;
+}
+const when = (t) => here(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = (t) => here(t).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 
 /* ---------- navigation ---------- */
 const TITLES = { chat: "Conversation", reminders: "Reminders", lists: "Lists", tasks: "Tasks", routines: "Routines", watch: "Heads-ups", phone: "Phone", memory: "Memory", voice: "Voice", settings: "Settings", activity: "Activity", health: "Health" };
@@ -631,6 +656,7 @@ async function poll() {
     S = await (await fetch("/state", { cache: "no-store", headers: { "X-Chronos-Token": TOKEN } })).json();
     if (S.locked) { const had = TOKEN; await askApp(); if (TOKEN !== had) show(view); }     // now load for real
     Cards.clock(S.ts);
+    if (((S.info && S.info.tz) || "") !== zone) tick();                                    // the clock in the corner, in your zone
     if (updated()) return;
   } catch (e) { $("live").textContent = "Chronos is restarting…"; return setTimeout(poll, 250); }
   try { renderLive(); } catch (e) { oops(e); }
@@ -643,8 +669,9 @@ function renderLive() {
   $("fModel").textContent = (i.model || "-").replace("claude-", "") + (i.effort ? " · " + i.effort : "");
   const caps = S.captions || [];
   const cur = caps.length ? caps[caps.length - 1] : null;
-  $("live").textContent = S.state === "thinking" ? (S.activity ? S.activity + "…" : "Thinking…")
-    : S.state === "speaking" && cur ? cur.text : S.state === "listening" ? "Listening…" : "";
+  $("live").textContent = S.state === "thinking" ? (S.activity ? S.activity[0].toUpperCase() + S.activity.slice(1) + "…" : "Thinking…")
+    : S.state === "speaking" && cur && chatDay ? cur.text : S.state === "listening" ? "Listening…" : "";
+  goButton();
   if (lastState && lastState !== "idle" && S.state === "idle" && view === "chat") setTimeout(loadHistory, 400);
   lastState = S.state;
   // permission
@@ -677,13 +704,7 @@ function renderLive() {
       try { const a = await api("/api/reminders/again", { id: +b.dataset.again, when: b.dataset.when }); if (a.when) toast("Again " + a.when); } catch (e) { toast(e.message); }
     });
   }
-  // cards
-  const key = JSON.stringify((S.cards || []).map((c) => c.seq));
-  if (key !== lastCards) {
-    lastCards = key;
-    $("cards").innerHTML = (S.cards || []).length ? "" : `<div class="faint">Things Chronos shows you appear here.</div>`;
-    $("cards").append(...(S.cards || []).slice().reverse().map((c) => cardEl(c)));
-  }
+  drawNow();
   // work going on beside the conversation
   const wk = JSON.stringify(S.tasks || []);
   if (wk !== lastWork) {
@@ -703,7 +724,7 @@ function renderLive() {
     lastRem = rk;
     const rs = S.reminders || [];
     $("remCount").textContent = rs.filter((r) => r.kind !== "routine").length || "";
-    $("soon").innerHTML = rs.length ? rs.map((r) => `<div style="padding:4px 0;border-top:1px solid var(--line)"><div>${esc(r.text)}</div><div class="faint" style="font-size:12px">${Cards.ticking(r) ? `<span data-ends="${r.at}">${Cards.left(r.at)}</span> left` : esc(r.when)}</div></div>`).join("") : "Nothing scheduled.";
+    $("soon").innerHTML = rs.length ? rs.map((r) => `<div class="soon"><div>${esc(r.text)}</div><div class="muted" style="font-size:12px">${Cards.ticking(r) ? `<span data-ends="${r.at}">${Cards.left(r.at)}</span> left` : esc(r.when)}</div></div>`).join("") : `<span class="muted">Nothing scheduled.</span>`;
     if (view === "reminders") loadReminders();
     if (view === "routines") loadRoutines();
   }
@@ -732,40 +753,37 @@ function minuteOf(s) { const m = /^(\d+):(\d+) ([AP])M$/.exec(s || ""); return m
 function lookAt(d, find = "") { chatDay = d === ymd(new Date()) && !find ? "" : d; chatFind = find; lastHist = ""; return loadHistory(); }
 $("dayBack").onclick = () => lookAt($("dayBack").dataset.d);
 $("dayOn").onclick = () => lookAt($("dayOn").dataset.d);
-$("dayNow").onclick = () => { delete $("log").dataset.seen; lookAt(""); };
+$("dayNow").onclick = () => { follow = true; lookAt(""); };
 $("dayPick").onchange = () => lookAt($("dayPick").value);
 async function loadHistory() {
   try {
     const want = chatDay, r = await api("/api/history?" + (want ? "day=" + want : "limit=300")), { turns } = r;
     if (want !== chatDay) return;                 // another day was asked for meanwhile
-    const key = want + ":" + turns.length + ":" + (turns.length ? turns[turns.length - 1].t : 0);
+    here();
+    const key = want + ":" + zone + ":" + turns.length + ":" + (turns.length ? turns[turns.length - 1].t : 0);
     if (key === lastHist) return;
     const today = ymd(new Date()), at = want || today;
     const near = want ? r : { before: (await api("/api/history?day=" + today)).before, after: "" };
     $("dayBack").dataset.d = near.before; $("dayBack").disabled = !near.before; $("dayOn").dataset.d = near.after; $("dayOn").disabled = !near.after;
     $("dayPick").max = today; $("dayPick").value = at; $("dayNow").hidden = !want; $("dayBar").classList.toggle("then", !!want);
     lastHist = key;
-    const log = $("log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    let html = "", lastDay = "";
+    const log = $("log");
+    turnsNow = want ? [] : turns;
+    let html = "", at_ = 0;
     for (const t of turns) {
-      const d = day(t.t);
-      if (d !== lastDay) { html += `<div class="day">${esc(d)}</div>`; lastDay = d; }
-      const tools = (t.tools || []).map((x) => `<span class="tool">${esc(toolChip(x))}</span>`).join("");
+      html += timeLine(t.t, at_); at_ = t.t;
+      const tools = [...new Set((t.tools || []).map(toolChip))].join(", ");
       const own = /^\((routine|task|heads-up|reminder|follow-up)\) ?(.*)$/s.exec(t.you || "");      // something Chronos brought to you
       const asked = own ? `<div class="meta"><span class="chip" style="margin-left:0">${own[1]}</span><span>${esc(own[2])}</span></div>`
         : `<div class="you">${esc(t.you)}${t.source === "phone" ? ' <span class="chip">on the phone</span>' : ""}</div>`;
-      html += `<div class="turn" data-at="${minute(new Date(t.t * 1000).getHours(), new Date(t.t * 1000).getMinutes())}">${asked}
-        <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>
-        <div class="meta"><span>${when(t.t)}</span>${tools}${t.interrupted ? '<span class="cut">interrupted</span>' : ""}<button class="drop" data-t="${t.t}">Forget this</button></div></div>`;
+      html += `<div class="turn" data-t="${t.t}" data-at="${minute(new Date(t.t * 1000).getHours(), new Date(t.t * 1000).getMinutes())}">${asked}
+        <div class="me">${t.chronos ? linkify(t.chronos) : '<span class="faint">(no reply)</span>'}</div>${t.interrupted ? '<div class="cut">You stopped it here</div>' : ""}
+        <div class="more"><span>${when(t.t)}</span>${tools ? `<i>${esc(tools)}</i>` : ""}<button class="drop" data-t="${t.t}">Forget this</button></div></div>`;
     }
-    log.innerHTML = html || (want ? `<div class="empty">Nothing was said on ${esc(day(new Date(want + "T12:00").getTime() / 1000))}.</div>` : "") || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
+    lastNow = "";
+    log.innerHTML = html || (want ? `<div class="empty">Nothing was said on ${esc(new Date(want + "T12:00").toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))}.</div>` : "") || `<div class="empty">No conversations yet. Say something, or type below.</div>`;
     const rows = [...log.querySelectorAll(".turn")];
-    turns.forEach((t, i) => (t.cards || []).forEach((c) => {
-      const d = document.createElement("details"), s = document.createElement("summary"), b = document.createElement("b"), body = document.createElement("div");
-      d.className = "shown"; d.open = i === turns.length - 1; b.textContent = c.title || "On screen"; s.append(b);
-      if (!c.file) s.append(Cards.copier(c));
-      body.append(Cards.contents(c)); d.append(s, body); rows[i].lastElementChild.before(d);
-    }));
+    turns.forEach((t, i) => (t.cards || []).forEach((c) => rows[i].lastElementChild.before(folded(c, i === turns.length - 1))));
     log.querySelectorAll(".drop").forEach((b) => b.onclick = async () => {
       if (!armed(b, "Forget it?")) return;
       await letGo({ kind: "turn", t: +b.dataset.t }); lastHist = ""; loadHistory();
@@ -774,15 +792,104 @@ async function loadHistory() {
     chatFind = "";
     if (found) { found.classList.add("found"); found.scrollIntoView({ block: "center" }); }
     else if (want) log.scrollTop = 0;
-    else if (atBottom || !log.dataset.seen) log.scrollTop = log.scrollHeight;
-    log.dataset.seen = "1";
+    else { drawNow(); settle(); }
+    if (document.fonts) document.fonts.ready.then(() => { if (!chatDay) settle(); });
   } catch (e) { $("log").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
-$("ask").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && $("ask").value.trim()) { if (chatDay) $("dayNow").click(); api("/ask", { text: $("ask").value.trim() }).catch(() => {}); $("ask").value = ""; }
+function timeLine(t, was) {                       // when the day changes, or after a while without a word (as on the phone)
+  const d = here(t), same = was && d.toDateString() === here(was).toDateString();
+  if (same && t - was < 45 * 60) return "";
+  const days = Math.round((here().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  return `<div class="day"><b>${esc(days === 0 ? "Today" : days === 1 ? "Yesterday" : day(t))}</b> ${when(t)}</div>`;
+}
+function folded(c, open) {                        // a card, under the words it came with
+  const d = document.createElement("details"), s = document.createElement("summary"), b = document.createElement("b"), body = document.createElement("div");
+  d.className = "shown"; d.open = open; b.textContent = c.title || "On screen"; s.append(b);
+  if (!c.file) s.append(Cards.copier(c));
+  body.append(Cards.contents(c)); d.append(s, body);
+  return d;
+}
+
+/* What's being said right now, before it's in the record; and what never goes
+   in it, like "It's ten past four". Each has its place by when it was said. */
+const said = new Map(), nowCards = new Map();
+let turnsNow = [], lastNow = "", saidPast = null, lastSaid = "";
+const same = (a, b) => (a || "").replace(/\s+/g, " ").trim().startsWith(b.replace(/\s+/g, " ").trim());
+function drawNow() {
+  const seen_ = JSON.stringify([S.past, S.state, chatDay, view, lastHist, (S.captions || []).map((c) => c.seq + c.text), (S.cards || []).map((c) => c.seq)]);
+  if (seen_ === lastSaid && lastNow) return;      // four times a second, and mostly nothing's new
+  lastSaid = seen_;
+  if (S.past !== saidPast) {                      // something was forgotten: it goes from here as well
+    if (saidPast !== null) { said.clear(); lastHist = ""; if (view === "chat") loadHistory(); }
+    saidPast = S.past;
+  }
+  for (const c of S.captions || []) said.set(c.seq + ":" + c.ts, c);
+  const cards = S.cards || [], busy = S.state !== "idle", log = $("log");
+  const recorded = (c) => turnsNow.some((t) => c.ts <= t.t && (c.ts >= (t.from || t.t - 1) - .1 || c.who === "you" && (t.from || t.t) - c.ts < 60 && same(t.you, c.text)));
+  const mine = [...said.values()].filter((c) => c.who === "you").pop();       // you've just cut in: it's not part of what it was saying
+  const cutIn = mine && busy && turnsNow.some((t) => t.t - mine.ts < 30 && t.t >= mine.ts) && !turnsNow.some((t) => same(t.you, mine.text) && t.t >= mine.ts) ? mine : null;
+  const live = new Set((S.captions || []).map((c) => c.seq + ":" + c.ts)), old = said.size - 300;
+  [...said].forEach(([k, c], i) => { if (!live.has(k) && c !== cutIn && (i < old || recorded(c))) said.delete(k); });      // it's in the record now
+  const groups = [];
+  if (!chatDay && view === "chat") {
+    for (const c of [...said.values()].filter((c) => c === cutIn || !recorded(c)).sort((a, b) => a.ts - b.ts)) {
+      const g = groups[groups.length - 1];
+      if (g && c.who !== "you" && !c.of && !g.of && c.ts - g.t < 180) { g.lines.push(c); g.t = c.ts; } else groups.push({ lines: [c], cards: [], of: c.of, from: c.ts, t: c.ts });
+    }
+  }
+  const held = turnsNow.flatMap((t) => t.cards || []), left = [];
+  for (const c of cards) {
+    if (!chatDay && held.some((h) => h.seq === c.seq && h.title === c.title)) continue;
+    const g = groups.find((g) => c.turn && g.lines.some((l) => l.turn === c.turn)) || (busy && c.turn ? groups[groups.length - 1] : null);
+    if (g) g.cards.push(c); else left.push(c);
+  }
+  const key = JSON.stringify([lastHist, chatDay, groups.map((g) => [g.lines.map((l) => l.seq + l.text), g.cards.map((c) => c.seq)])]);
+  if (key !== lastNow) {
+    lastNow = key;
+    log.querySelectorAll(".now").forEach((x) => x.remove());
+    if (groups.length) log.querySelectorAll(".empty").forEach((x) => x.remove());
+    for (const g of groups) {
+      const rows = [...log.querySelectorAll(".turn")].filter((x) => +x.dataset.t <= g.from), before = rows.pop(), hold = document.createElement("div");
+      hold.innerHTML = timeLine(g.from, before ? +before.dataset.t : 0).replace('class="day"', 'class="day now"') + `<div class="turn now" data-t="${g.t}">${g.of ? `<div class="meta"><span class="chip" style="margin-left:0">${esc(g.of.kind)}</span><span>${esc(g.of.name)}</span></div>` : ""}` +
+        g.lines.map((l) => l.who === "you" ? `<div class="you">${esc(l.text)}</div>` : `<div class="me">${linkify(l.text)}</div>`).join("") + "</div>";
+      for (const c of g.cards) { if (!nowCards.has(c.seq)) nowCards.set(c.seq, folded(c, true)); hold.lastElementChild.append(nowCards.get(c.seq)); }
+      if (before) before.after(...hold.childNodes); else log.prepend(...hold.childNodes);
+    }
+    if (groups.length) settle();
+  }
+  const ck = JSON.stringify(left.map((c) => c.seq));
+  if (ck !== lastCards) {
+    lastCards = ck;
+    $("onScreen").style.display = left.length ? "" : "none";
+    $("cards").replaceChildren(...left.slice().reverse().map((c) => cardEl(c)));
+  }
+}
+/* Following along: the newest is in view, from where it starts if it's long. Scroll back, and it stays where you are. */
+let follow = true, setTo = -1;
+function settle() {
+  const log = $("log"), last = log.lastElementChild;
+  if (!follow || !last) return;
+  log.scrollTop = Math.min(log.scrollHeight, last.offsetTop - log.offsetTop - 24); setTo = log.scrollTop;
+}
+$("log").addEventListener("scroll", () => {
+  const log = $("log");
+  if (!chatDay && Math.abs(log.scrollTop - setTo) > 3) follow = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 });
+async function send() {
+  const text = $("ask").value.trim();
+  if (!text) return;
+  if (chatDay) $("dayNow").click();
+  $("ask").value = ""; follow = true; goButton();
+  try { await api("/ask", { text }); } catch (e) { if (!$("ask").value) $("ask").value = text; toast("That didn't get through. Try again in a moment."); goButton(); }
+}
+function goButton() {                             // stops it while it's busy, unless you've typed something
+  const stop = S.state !== "idle" && S.state !== "listening" && !$("ask").value.trim(), b = $("go");
+  if ((b.dataset.stop === "1") !== stop) { b.dataset.stop = stop ? "1" : ""; b.textContent = stop ? "Stop" : "Send"; b.title = stop ? "Stop talking or working on it" : ""; }
+}
+$("go").onclick = () => { if ($("go").dataset.stop === "1") api("/interrupt", {}).catch(() => {}); else { send(); $("ask").focus(); } };
+$("ask").addEventListener("input", goButton);
+$("ask").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) send(); });
 $("unshow").onclick = () => { api("/unshow", {}).catch(() => {}); $("ask").focus(); };
-$("stop").onclick = () => api("/interrupt", {}).catch(() => {});
 
 /* ---------- reminders ---------- */
 let remEdit = 0;                            // the one being changed: don't draw over it
@@ -792,7 +899,7 @@ async function loadReminders() {
     const { reminders } = await api("/api/reminders");
     $("remEmpty").style.display = reminders.length ? "none" : "block";
     $("remRows").innerHTML = reminders.map((r) => Cards.ticking(r) ? `<tr><td>${esc(r.text)}</td><td><span class="ends" data-ends="${r.at}">${Cards.left(r.at)}</span><div class="faint" style="font-size:12px">until ${esc(r.when.replace(/^today at /, ""))}</div></td>
-      <td class="muted">${r.kind === "focus" ? "only reminders and timers come through" : ""}</td><td style="text-align:right;white-space:nowrap">${[[-300, "-5 min"], [300, "+5 min"]].map(([s, l]) => s > 0 || r.at - S.ts > 360 ? `<button class="btn" data-later="${s}" data-of="${r.id}">${l}</button> ` : "").join("")}<button class="btn danger" data-id="${r.id}">${r.kind === "focus" ? "End" : "Cancel"}</button></td></tr>` : `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
+      <td class="muted">${r.kind === "focus" ? "only reminders and timers come through" : ""}</td><td style="text-align:right;white-space:nowrap">${[[-300, "\u22125 min"], [300, "+5 min"]].map(([s, l]) => s > 0 || r.at - S.ts > 360 ? `<button class="btn" data-later="${s}" data-of="${r.id}">${l}</button> ` : "").join("")}<button class="btn danger" data-id="${r.id}">${r.kind === "focus" ? "End" : "Cancel"}</button></td></tr>` : `<tr><td>${esc(r.text)}</td><td>${esc(r.when || r.due_local || r.due)}<div class="faint" style="font-size:12px">${esc(r.due_local || "")}</div></td>
       <td class="muted">${esc(r.repeats ?? r.repeat ?? "")}</td><td style="text-align:right;white-space:nowrap">${r.repeat ? `<button class="btn" data-skip="${r.id}" title="Leave out the next one; the ones after it stay">Skip next</button> ` : ""}<button class="btn" data-edit="${r.id}">Change</button> <button class="btn danger" data-id="${r.id}">Cancel</button></td></tr>`).join("");
     const change = async (body, said) => { try { const r = await api("/api/reminders/change", body); remEdit = 0; toast(said + " " + r.when); loadReminders(); } catch (e) { toast(e.message); } };
     $("remRows").querySelectorAll("[data-later]").forEach((b) => b.onclick = () => change({ id: +b.dataset.of, later: +b.dataset.later }, "Changed. It ends"));
@@ -894,9 +1001,9 @@ async function loadTasks() {
         ${t.asking ? `<p class="waits">Waiting for your yes to ${esc(t.asking)}.</p>` : ""}${planHtml(t)}</div>`;
     }).join("");
     const past = tasks.filter((t) => !live(t));
-    $("tkPast").innerHTML = past.length ? `<h3 class="muted" style="font:600 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;margin:24px 0 8px">Earlier</h3>` + past.map((t) =>
+    $("tkPast").innerHTML = past.length ? `<h3 style="margin:26px 0 10px;font:500 19px var(--voice)">Earlier</h3>` + past.map((t) =>
       `<details class="past" data-id="${t.id}"${openTasks.has(t.id) ? " open" : ""}><summary><span>${esc(t.title)}</span><span class="out ${esc(t.status)}">${esc(OUTCOME[t.status] || t.status)}</span>
-        <span class="faint" style="font-size:12px">${esc(new Date(t.finished * 1000).toLocaleDateString([], { month: "short", day: "numeric" }))}, ${esc(when(t.finished))}</span></summary>
+        <span class="faint" style="font-size:12px">${esc(here(t.finished).toLocaleDateString([], { month: "short", day: "numeric" }))}, ${esc(when(t.finished))}</span></summary>
         <div class="body">${t.told ? `<p class="said">${linkify(t.told)}</p>` : ""}
         ${t.did.length ? `<p class="needs">Changed: ${esc(t.did.join("; "))}</p>` : ""}${planHtml(t)}
         <div class="made"></div>
@@ -954,13 +1061,13 @@ async function loadWatch(all = true) {
       $("waTopics").querySelectorAll("[data-topic]").forEach((x) => x.onchange = () =>
         waSet({ muted: [...$("waTopics").querySelectorAll("[data-topic]")].filter((y) => !y.checked).map((y) => y.dataset.topic) }));
     }
-    $("waRows").innerHTML = w.notices.map((n) => `<tr><td class="when" title="${esc(new Date(n.t * 1000).toLocaleString())}">${esc(stamp(n.t))}</td>
+    $("waRows").innerHTML = w.notices.map((n) => `<tr><td class="when" title="${esc(here(n.t).toLocaleString())}">${esc(stamp(n.t))}</td>
       <td>${esc(n.line)}</td><td style="white-space:nowrap;text-align:right" class="${n.state === "waiting" ? "muted" : "faint"}">${esc(n.became)}${n.told ? `, ${esc(stamp(n.told))}` : ""}</td></tr>`).join("");
     $("waEmpty").style.display = w.notices.length ? "none" : "";
     if (all) loadWatchPc();
   } catch (e) { toast(e.message); }
 }
-const stamp = (t) => { const d = new Date(t * 1000), far = Date.now() - d; return (d.toDateString() === new Date().toDateString() ? "" :
+const stamp = (t) => { const d = here(t), far = Date.now() - t * 1000; return (d.toDateString() === here().toDateString() ? "" :
   d.toLocaleDateString([], far < 6 * 864e5 ? { weekday: "short" } : { day: "numeric", month: "short" }) + " ") + when(t); };
 async function loadWatchPc() {
   try {
@@ -1024,8 +1131,8 @@ async function loadPhone() {
     const offBtn = document.getElementById("phOff");
     if (offBtn) offBtn.onclick = async () => { if (!armed(offBtn, "Confirm: turn off")) return; try { await api("/api/phone/off", {}); toast("Phone access is off"); } catch (e) { toast(e.message); } loadPhone(); };
     $("phEmpty").style.display = p.devices.length ? "none" : "block";
-    const ago = (t) => !t ? "-" : (Date.now() / 1000 - t < 120 ? "just now" : when(t) + " · " + new Date(t * 1000).toLocaleDateString());
-    $("phRows").innerHTML = p.devices.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(new Date(d.created * 1000).toLocaleDateString())}</td><td>${esc(ago(d.last_seen))}</td>
+    const ago = (t) => !t ? "-" : (Date.now() / 1000 - t < 120 ? "just now" : when(t) + " · " + here(t).toLocaleDateString());
+    $("phRows").innerHTML = p.devices.map((d) => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(here(d.created).toLocaleDateString())}</td><td>${esc(ago(d.last_seen))}</td>
       <td>${d.notifications ? '<span class="ok">on</span>' : '<span class="faint">off</span>'}</td>
       <td style="text-align:right;white-space:nowrap">${d.notifications ? `<button class="btn" data-test="${d.id}">Test</button> ` : ""}<button class="btn danger" data-rm="${d.id}">Unpair</button></td></tr>`).join("");
     $("phRows").querySelectorAll("[data-test]").forEach((b) => b.onclick = async () => { try { await api("/api/phone/test", { id: +b.dataset.test }); toast("Sent"); } catch (e) { toast(e.message); } });
@@ -1098,7 +1205,7 @@ async function letGo(what) {      // forget something: from a list, or one thing
   try { const r = await api("/api/memory/forget", what); toast(`${r.said} You can put it back for a week.`); return true; }
   catch (e) { toast(e.message); return false; }
 }
-const days = (t) => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t * 1000).setHours(0, 0, 0, 0)) / 864e5 + .01); return d < 1 ? "today" : d < 2 ? "yesterday" : `${d} days ago`; };
+const days = (t) => { const d = Math.floor((here().setHours(0, 0, 0, 0) - here(t).setHours(0, 0, 0, 0)) / 864e5 + .01); return d < 1 ? "today" : d < 2 ? "yesterday" : `${d} days ago`; };
 async function loadReview() {
   try {
     const r = await api("/api/memory/review"), said = (s) => s.replace(/^\s*([-*+]|\d+[.)])\s+/, "");
@@ -1167,7 +1274,7 @@ async function loadNotes() {
 async function loadIndexStats() {
   try {
     const s = await api("/api/memory/stats");
-    $("idxStats").textContent = `${s.notes} notes · ${s.conversation_days} days of conversation`;
+    $("idxStats").textContent = `${s.notes} note${s.notes === 1 ? "" : "s"}, ${s.conversation_days} day${s.conversation_days === 1 ? "" : "s"} of conversation`;
     $("idxStats").title = { on: s.to_learn ? `Learning the meaning of ${s.to_learn} new pieces` : "Searched by words and by meaning", waiting: "Searched by words; the model for searching by meaning is still being fetched", off: "Searched by words only (Settings)" }[s.meaning] || "";
   } catch (e) { $("idxStats").textContent = "index unavailable"; }
 }
@@ -1197,13 +1304,15 @@ function renderNotes() {
   if (f) html += `<li class="sec">Note names</li>` + (named.map(noteItem).join("") || `<li class="faint" style="padding:8px 10px">No names match.</li>`);
   else {
     let folder = null;
-    for (const n of named) {
-      const dir = n.path.split("/").slice(0, -1).join(" / ") || "Vault";
+    const dirOf = (n) => n.path.split("/").slice(0, -1).join(" / ");
+    for (const n of named.sort((a, b) => dirOf(a).localeCompare(dirOf(b)) || a.path.localeCompare(b.path))) {      // what's in no folder comes first
+      const dir = dirOf(n) || "Notes";
       if (dir !== folder) { html += `<li class="folder">${esc(dir)}</li>`; folder = dir; }
       html += noteItem(n);
     }
   }
   $("noteList").innerHTML = html;
+  $("editor").classList.toggle("none", !openNote);
   $("noteList").querySelectorAll(".note").forEach((li) => li.onclick = () => openNoteAt(li.dataset.p));
   $("noteList").querySelectorAll(".hit").forEach((li) => li.onclick = () =>
     li.dataset.src === "conversation" ? (show("chat"), lookAt(li.dataset.p.replace(/\.jsonl$/, "").split("/").pop(), minuteOf(li.dataset.h))) : openNoteAt(li.dataset.p, li.dataset.h));
@@ -1292,25 +1401,22 @@ addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "s" && view === 
 async function loadVoices() {
   try {
     const v = await api("/api/voices");
-    $("vCur").textContent = v.current || "-";
-    $("vEng").textContent = v.engine ? `(${v.engine}${v.saved && v.saved !== v.current ? `, saved: ${v.saved}` : ""})` : "(voice engine loading)";
+    const called = (n) => (v.names[n] || n).split(" (")[0], kind = (n) => ((v.names[n] || "").split(" (")[1] || "").replace(")", "");
+    $("vCur").textContent = v.current ? called(v.current) : "-";
+    $("vEng").textContent = !v.engine ? "getting ready" : v.saved && v.saved !== v.current ? `${called(v.saved)} from the next start` : kind(v.current);
     $("vSpeed").value = v.speed || 1; $("vSpeedVal").textContent = (+v.speed || 1).toFixed(2);
     const lab = {}; for (const r of v.lab || []) if (r.engine === "kokoro") lab[r.voice] = r;
     const blends = (v.lab || []).filter((r) => r.engine === "kokoro" && r.voice.includes(",")).map((r) => r.voice);
     $("voiceList").innerHTML = [...v.kokoro, ...blends].map((name) => {
       const r = lab[name];
       const m = r ? `${r.first_audio_s}s to first word${r.accuracy != null ? ` · ${r.accuracy}% heard right` : ""}` : "";
-      return `<div class="voice${name === v.current ? " cur" : ""}"><b>${esc(name)}</b><span class="faint" style="font-size:12px">${esc(describe(name))}${m ? "<br>" + esc(m) : ""}</span>
-        <div class="row"><button class="btn" data-try="${esc(name)}">Try</button><button class="btn${name === v.saved ? "" : " primary"}" data-use="${esc(name)}" ${name === v.saved ? "disabled" : ""}>${name === v.saved ? "In use" : "Use"}</button></div></div>`;
+      return `<div class="voice${name === v.current ? " cur" : ""}"><b title="${esc(name)}">${esc(called(name))}</b><span class="muted" style="font-size:12.5px">${esc(kind(name))}${m ? "<br>" + esc(m) : ""}</span>
+        <div class="row"><button class="btn" data-try="${esc(name)}">Try</button><button class="btn" data-use="${esc(name)}" ${name === v.saved ? "disabled" : ""}>${name === v.saved ? "In use" : "Use"}</button></div></div>`;
     }).join("");
     $("voiceList").querySelectorAll("[data-try]").forEach((b) => b.onclick = () => api("/api/voice/try", { voice: b.dataset.try }).then(() => { toast("Playing a sample…"); setTimeout(loadVoices, 300); }).catch((e) => toast(e.message)));
     $("voiceList").querySelectorAll("[data-use]").forEach((b) => b.onclick = () => api("/api/settings", { key: "voice", value: b.dataset.use }).then((r) => { toast(r.applied === "live" ? "Voice changed" : "Voice saved; restart the engine to hear it"); loadVoices(); }).catch((e) => toast(e.message)));
     if (v.lab_page) { $("labWrap").style.display = "block"; if (!$("labFrame").src) $("labFrame").src = "/voicelab/audition.html"; }
   } catch (e) { toast(e.message); }
-}
-function describe(n) {
-  if (n.includes(",")) return "blend of " + n.split(",").join(" + ");
-  return (n[1] === "m" ? "British male" : "British female");
 }
 $("vSpeed").oninput = () => $("vSpeedVal").textContent = (+$("vSpeed").value).toFixed(2);
 $("vSpeed").onchange = () => api("/api/settings", { key: "speed", value: +$("vSpeed").value }).then(() => toast("Rate saved")).catch((e) => toast(e.message));
@@ -1318,7 +1424,7 @@ $("vSpeed").onchange = () => api("/api/settings", { key: "speed", value: +$("vSp
 /* ---------- settings ---------- */
 async function loadSettings() {
   try {
-    const { settings, permissions, tiers } = await api("/api/settings");
+    const { settings, sections, permissions, tiers } = await api("/api/settings");
     const auto = permissions === "auto";
     $("permMode").innerHTML = auto ? `<span class="dot warn"></span>Ordinary changes go ahead without asking; risky ones are still asked`
       : `<span class="dot ok"></span>Asking before anything that changes your computer or the outside world`;
@@ -1330,21 +1436,27 @@ async function loadSettings() {
     $("permKept").querySelectorAll("[data-drop]").forEach((b) => b.onclick = async () => {
       try { await api("/api/approvals/drop", { key: b.dataset.drop }); toast("Chronos will ask next time"); loadSettings(); } catch (e) { toast(e.message); }
     });
-    $("settingsList").innerHTML = `<div class="panel"><h3>Chronos</h3>${settings.map((s) => {
-      let input;
-      if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
+    const field = (s) => {
+      let input; const says = Object.entries(s.says || {});
+      if (says.length) input = `<select data-k="${s.key}" style="max-width:min(420px,100%)">${says.map(([v, l]) => `<option value="${esc(v)}" ${v === String(s.value ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+      else if (s.kind === "bool") input = `<label class="switch"><input type="checkbox" data-k="${s.key}" ${s.value ? "checked" : ""}><span></span></label>`;
       else if (s.kind === "choice") input = `<select data-k="${s.key}">${s.options.map((o) => `<option ${o === s.value ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
       else if (s.kind === "number") input = `<input type="number" data-k="${s.key}" value="${esc(s.value)}" min="${s.options[0]}" max="${s.options[1]}" step="any" style="width:120px">`;
       else if (s.kind === "lines") input = `<textarea data-k="${s.key}" rows="${Math.min(12, Math.max(3, (s.value || []).length + 1))}" spellcheck="false" style="width:min(420px,100%);resize:vertical">${esc((s.value || []).join("\n"))}</textarea><br><button class="btn" id="hearWords" style="margin-top:6px">Hear them</button>`;
       else input = `<input type="text" data-k="${s.key}" value="${esc(s.value)}" style="width:min(420px,100%)">`;
-      return `<div class="field"><label>${esc(s.label)}</label><span>${input}</span><span class="note" id="n-${s.key}">${s.applies === "restart" ? "after restart" : ""}</span></div>`;
-    }).join("")}</div>`;
+      return `<div class="field${s.kind === "bool" ? " flip" : ""}"><label>${esc(s.label)}</label><span>${input}</span><span class="note" id="n-${s.key}">${s.applies === "restart" ? "after restart" : ""}</span></div>`;
+    };
+    const of = Object.fromEntries(settings.map((s) => [s.key, s]));
+    $("settingsList").innerHTML = sections.map(([name, keys]) => `<div class="panel"><h3>${esc(name)}</h3>${keys.map((k) => field(of[k])).join("")}</div>`).join("") +
+      `<datalist id="zones">${(Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).map((z) => `<option value="${z}">`).join("")}</datalist>`;
+    document.querySelector('[data-k="timezone"]').setAttribute("list", "zones");
     $("settingsList").querySelectorAll("[data-k]").forEach((el) => el.onchange = async () => {
       const k = el.dataset.k, note = $("n-" + k);
       const value = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value;
       try {
         const r = await api("/api/settings", { key: k, value });
-        note.textContent = r.applied === "live" ? "saved, applied" : "saved; restart to apply"; note.className = "note " + (r.applied === "live" ? "ok" : "later");
+        note.textContent = r.applied === "live" ? "saved" : "saved, from the next start"; note.className = "note " + (r.applied === "live" ? "ok" : "later");
+        if (r.applied !== "live" && desk()) { const b = document.createElement("button"); b.className = "btn"; b.textContent = "Restart now"; b.onclick = $("sRestart").onclick; note.append(document.createElement("br"), b); }
       } catch (e) { note.textContent = e.message; note.className = "note bad"; }
     });
     $("hearWords").onclick = async () => {
@@ -1376,7 +1488,7 @@ async function loadActivity() {
     renderActivity();
   } catch (e) { toast(e.message); }
 }
-const shortTool = (t) => String(t || "").replace(/^mcp__chronos__/, "").replace(/^mcp__[^_]+__/, "");
+const shortTool = (t) => String(t || "").replace(/^mcp__chronos__/, "").replace(/^mcp__[^_]+__/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, (_, a, b) => a + " " + b.toLowerCase());
 const COMPUTER_TOOL = /^mcp__chronos__(list_windows|window|open_app|open|media|look_at_screen|read_window|use_window|type_text|press_keys|click)$/;
 function toolChip(x) {
   const t = String(x || "").split("(")[0];
@@ -1444,7 +1556,13 @@ function describeEvent(e) {
     return [`<span class="tier low">files</span>`, "Files put back", e.result, `<span class="ok">done</span>${e.by === "app" ? ` <span class="faint">· in the app</span>` : ""}`, false];
   if (e.kind === "memory_edit")
     return [`<span class="tier low">memory</span>`, `You edited ${String(e.path || "").split("/").pop()}`, e.path, `<span class="faint">in the app</span>`, false];
-  return [`<span class="faint">${esc(e.kind)}</span>`, JSON.stringify(e), "", "", false];
+  if (e.kind === "day")
+    return [`<span class="tier low">morning</span>`, "The start of your day", e.what, `<span class="ok">told you</span> <span class="faint">· ${esc({ pc: "out loud", phone: "on the phone" }[e.via] || e.via || "")}</span>`, false];
+  if (e.kind === "shown")
+    return [`<span class="tier low">shown</span>`, `You showed it ${e.what || (e.kind_of === "text" ? "some words" : "a picture")}`, e.where && !String(e.what || "").includes(e.where) ? `from ${e.where}` : "", `<span class="ok">asked about it</span>`, false];
+  // one this page doesn't know yet: in words, all the same
+  return [`<span class="tier low">${esc(String(e.kind).replace(/_/g, " "))}</span>`, String(e.what || e.name || e.event || "").replace(/^./, (x) => x.toUpperCase()) || "Something happened",
+    Object.entries(e).filter(([k, v]) => !["t", "kind", "what", "name", "event"].includes(k) && v !== "" && v != null).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · "), "", false];
 }
 function renderMoves() {
   const f = $("actFilter").value.toLowerCase();
@@ -1503,7 +1621,7 @@ function renderActivity() {
     if (kind === "heads" && e.kind !== "heads_up" && !/heads_ups|read_calendar|computer_health/.test(e.tool || "")) continue;
     if (kind === "phone" && e.kind !== "phone" && !/phone/.test(e.by || "")) continue;
     if (f && !(main + " " + (detail || "") + " " + (e.tool || "")).toLowerCase().includes(f)) continue;
-    rows.push(`<tr><td class="when" title="${esc(new Date(e.t * 1000).toLocaleString())}">${esc(when(e.t))}</td><td style="width:1%">${tier}</td>
+    rows.push(`<tr><td class="when" title="${esc(here(e.t).toLocaleString())}">${esc(when(e.t))}</td><td style="width:1%">${tier}</td>
       <td>${esc(main)}${detail ? `<div class="det">${esc(String(detail).slice(0, 400))}</div>` : ""}</td><td style="white-space:nowrap;text-align:right">${outcome}</td></tr>`);
     if (rows.length >= 500) break;
   }
@@ -1528,9 +1646,9 @@ async function loadHealth() {
   try {
     const [h, news] = await Promise.all([api("/api/health"), api("/api/news")]);
     const up = h.uptime_s > 3600 ? `${(h.uptime_s / 3600).toFixed(1)} h` : `${Math.round(h.uptime_s / 60)} min`;
-    const kv = (o) => `<div class="kv">${Object.entries(o).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v ?? "-")}</span>`).join("")}</div>`;
+    const kv = (o) => `<div class="kv">${Object.entries(o).filter(([, v]) => v != null && v !== "" && v !== "-").map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("")}</div>`;
     const panels = [
-      ["Engine", `<span class="dot ok"></span>running` + kv({ uptime: up, process: h.pid, "desktop app": h.desktop ? "yes" : "no" })],
+      ["Engine", `<span class="dot ok"></span>running` + kv({ "up for": up, "desktop app": h.desktop ? "yes" : "no" })],
       ["Brain", `<span class="dot ${h.brain.ok ? "ok" : "warn"}"></span>${h.brain.ok ? "connected" : "not connected yet"}` + kv({ model: h.brain.model, effort: h.brain.effort, permissions: h.permissions })],
       ["Voice", `<span class="dot ${h.voice.engine ? "ok" : "warn"}"></span>${esc(h.voice.engine || "loading")}` + kv({ voice: h.voice.voice, device: h.voice.device })],
       ["Ears", `<span class="dot ${h.ears.device ? "ok" : "warn"}"></span>${esc(h.ears.mode)}` + kv({ model: h.ears.model, device: h.ears.device, "talk over it": { sure: "yes", learning: "once it has talked for a few seconds", off: "switched off" }[h.ears.talk_over] || "with the talk key" })],
@@ -1539,13 +1657,13 @@ async function loadHealth() {
     const files = u.held && u.held.files.length ? `<details><summary class="faint">which files</summary><div class="logview">${u.held.files.map(esc).join("<br>")}</div></details>` : "";
     panels.push(["Updates", `<span class="dot ${went || held ? "warn" : "ok"}"></span>${esc(held ? "a new version is waiting" : u.reopen ? "updated; the app itself follows when it opens again" : !u.on ? "switched off" : went ? "went back to the last good version" : u.status === "trying" ? "trying a new version" : "automatic")}` +
       (held ? `<p style="margin:8px 0">${esc(held)}, so it wasn't put in.</p>` : "") + files +
-      kv({ version: u.version || "-", checked: u.checked ? when(u.checked) : "not yet", last: u.why || "-", ...(u.kept ? { "your changes": (u.together ? "still in; a copy is on the branch " : "on the branch ") + u.kept } : {}) }) +
+      kv({ version: u.version, checked: u.checked ? when(u.checked) : "not yet", last: u.why, ...(u.kept ? { "your changes": (u.together ? "still in; a copy is on the branch " : "on the branch ") + u.kept } : {}) }) +
       (h.desktop ? `<button class="btn" id="updateNow" style="margin-top:12px">${held ? "Update, and keep my changes" : u.reopen ? "Open again now" : "Look for one now"}</button>` : "")]);
     if (h.gpu) panels.push(["Graphics card", `${esc(h.gpu.name)}<div class="meter"><i style="width:${(100 * h.gpu.used_mb / h.gpu.total_mb).toFixed(0)}%"></i></div>` +
       kv({ "in use": `${h.gpu.used_mb} of ${h.gpu.total_mb} MB`, Chronos: `${h.gpu.chronos_mb} MB` })]);
     const plan = Object.entries(h.plan || {});
     if (plan.length) panels.push(["Claude plan", plan.map(([name, p]) => `<div class="meter"><i style="width:${Math.min(100, 100 * p.used).toFixed(0)}%"></i></div>` +
-      kv({ [`used ${name}`]: `${(100 * p.used).toFixed(0)}%`, "starts again": new Date(p.resets * 1000).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) })).join("")]);
+      kv({ [`used ${name}`]: `${(100 * p.used).toFixed(0)}%`, "starts again": here(p.resets).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) })).join("")]);
     panels.push(["Reminders and routines", kv({ reminders: h.reminders, routines: h.routines })]);
     const bk = h.backup || {}, nb = bk.newest;
     panels.push(["Backup", `<span class="dot ${nb && !bk.trouble ? "ok" : "warn"}"></span>${esc(nb ? `the newest is from ${nb.when}` : "the first one is made at the next quiet moment")}` +
@@ -1553,8 +1671,8 @@ async function loadHealth() {
       kv({ ...(nb ? { holds: `${nb.counts.memory} notes, ${nb.counts.talk} days of conversation`, size: nb.size } : {}), kept: bk.kept, "copied to": bk.folder || "nowhere else (Settings can add a folder)" }) +
       `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="bkMake">Back up now</button>${nb ? `<button class="btn" id="bkBack">Put something back…</button>` : ""}</div>`]);
     if (h.memory) panels.push(["Memory index", h.memory.error ? `<span class="dot bad"></span>${esc(h.memory.error)}`
-      : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} days`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
-    panels.push(["Recent problems", h.recent_problems.length ? `<div class="logview">${h.recent_problems.map((l) => `<div class="e">${esc(l)}</div>`).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
+      : `<span class="dot ok"></span>searchable` + kv({ notes: h.memory.notes, conversations: `${h.memory.conversation_days} day${h.memory.conversation_days === 1 ? "" : "s"}`, sections: h.memory.sections, size: `${h.memory.size_kb} KB` })]);
+    panels.push(["Recent problems", h.recent_problems.length ? `<div class="woes">${h.recent_problems.map((l) => { const m = /^(\S+) (\d+:\d+):\d+ \[[^\]]*\] ?(.*)$/s.exec(l); return m ? `<p><span class="muted">${esc(day(Date.parse(m[1] + "T" + m[2]) / 1000))}, ${esc(when(Date.parse(m[1] + "T" + m[2]) / 1000))}</span><br>${esc(m[3].charAt(0).toUpperCase() + m[3].slice(1))}</p>` : `<p>${esc(l)}</p>`; }).join("")}</div>` : `<span class="dot ok"></span>none in the recent log`]);
     panels.push(["Something wrong?", `<p style="margin:0 0 12px">Make a report about it: how Chronos is doing, its settings and its log, without what you've said, your notes, names or addresses. It's saved in Downloads and opened, so you can read it before you send it to anyone.</p><button class="btn" id="mkReport">Make a report</button>`]);
     if (news.all.length) panels.push(["What's new", `<div class="news">${newsHtml(news.all.slice(0, 4))}</div>`]);
     const html = panels.map(([t, b]) => `<div class="panel"><h3>${esc(t)}</h3>${b}</div>`).join("");
@@ -1632,7 +1750,7 @@ function deskReady() {
 }
 addEventListener("pywebviewready", deskReady); deskReady();
 
-function tick() { $("clock").textContent = new Date().toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
+function tick() { $("clock").textContent = here().toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
 setInterval(tick, 10000); tick();
 setInterval(() => { if (view === "chat") loadHistory(); else if (view === "health") loadHealth(); }, 5000);
 setInterval(() => { if (view === "watch") loadWatch(false); }, 10000);

@@ -4,6 +4,12 @@ Newest first, in plain words. The app shows what came with an update (on the
 Conversation page, until you press **Got it**, and on the Health page), and
 Chronos reads it when you ask "what's new?".
 
+## 25 December 2026: The app on your PC, tidied up
+- What you say or type is in the conversation at once, and my answer grows under it. A card is shown once, under the words it came with. If something you typed didn't get through, it's back in the box.
+- Settings are sorted, and in plain words: "Only while I hold the talk key" instead of "ptt", voices and microphones by name, and a button to restart when a change needs it.
+- Reminders, Activity, Health, Voice and Memory are easier to read, and every time shown is in your time zone.
+- The clock moves out of the way of a card or a reminder instead of sitting behind it. Charts are purple too.
+
 ## 25 December 2026: Said once, and easier to read on your phone
 - The morning briefing could come twice, and then skip a day. It comes once now, and a briefing that was set a day too far on has been put right.
 - On your phone, what I say and the card that goes with it are together, and you start at the beginning. Long ones are folded: tap to read it all. Cards stay in the conversation, on the PC too.
